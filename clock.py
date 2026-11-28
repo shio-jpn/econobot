@@ -21,9 +21,11 @@ from datetime import datetime, timedelta, timezone
 JST = timezone(timedelta(hours=9))
 SLOTS = [  # (名前, 起動の時刻, 取り戻しの締め切り)
     ("morning", (7, 0), (12, 0)),
+    ("stocks", (7, 40), (12, 0)),
     ("evening", (17, 15), (23, 30)),
 ]
-SLOT_LABEL = {"morning": "朝(7:25取得・8:00投稿)", "evening": "夕方(17:30の更新)"}
+SLOT_LABEL = {"morning": "朝(7:25取得・8:00投稿)", "stocks": "銘柄の割安・割高の判断", "evening": "夕方(17:30の更新)"}
+SLOT_WORKFLOW = {"stocks": ("stocks.yml", {})}   # econobot.yml 以外を起動する slot
 BUDGET = 5 * 3600 + 40 * 60   # 1回の時計が待つ長さの上限(ジョブの上限6時間より短く)
 API = "https://api.github.com"
 
@@ -102,7 +104,8 @@ def other_clocks(own_id):
 
 def fire(name):
     print(f"⏰ {SLOT_LABEL[name]} を起動する")
-    if not dispatch("econobot.yml", {"slot": name}):
+    wf, inputs = SLOT_WORKFLOW.get(name, ("econobot.yml", {"slot": name}))
+    if not dispatch(wf, inputs):
         print(f"❌ {SLOT_LABEL[name]} を起動できなかった")
         return False
     return True

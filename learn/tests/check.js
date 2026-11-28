@@ -231,4 +231,13 @@ ok('ニュースアプリ型: 看板の数値・分野のタブ・下の5つの�
   var tp = src.match(/var TOPICS = (\[[^;]+\]);/)[1];   // 上のタブは話題、下のボタンは画面(重ねない)
   ['なぜ', 'データ', 'この先'].forEach(function (w) { assert(tp.indexOf("'" + w + "'") < 0, '上のタブに画面名 ' + w); });
 });
+
+ok('銘柄検索: 下の帯に「銘柄」、並びはティッカー→チャート→判断→理由→インジケーター', function () {
+  var src = fs.readFileSync(path.join(root, 'js/app.js'), 'utf8');
+  assert(src.indexOf("['stock', '銘柄', 'search']") >= 0, '下の帯');
+  var f = src.slice(src.indexOf('function viewStock('), src.indexOf('/* ================= 画面: チャート演習'));
+  var order = ['st-head', 'st-chart', 'st-judge', '理由(なぜそう判断したか)', 'インジケーター等'].map(function (k) { var i = f.indexOf(k); assert(i > 0, k); return i; });
+  for (var i = 1; i < order.length; i++) assert(order[i] > order[i - 1], '並び ' + i);
+  assert(fs.existsSync(path.join(root, 'DESIGN_STOCK.md')));
+});
 console.log('\n' + n + '件のチェックに合格。レッスン ' + lessons.length + ' / 問題 ' + lessons.reduce(function (a, l) { return a + l.quiz.length; }, 0) + ' / 用語 ' + K.glossary.length + ' / 因果マップ ' + K.macro.length + ' / チャート ' + K.charts.length + ' / 人物 ' + K.traders.length + ' / ケース ' + K.cases.length);

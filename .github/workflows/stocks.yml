@@ -1,0 +1,37 @@
+name: 銘柄の割安・割高の判断(毎朝、約170銘柄)
+
+# stocks.py が決めた銘柄の日足と公開の時系列を取り、割安・割高を判断して JSON を作る。
+# 結果は履歴を持たないブランチ stock-data に置く(毎日置き換えるのでリポジトリが太らない)。
+# 画面は raw.githubusercontent.com/<repo>/stock-data/ から読む。時計(clock.py)が毎朝7:40に起動する。scheduleは予備
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 1 * * 2-6'   # UTC 1:23 = JST 10:23(予備。時計が先に動いていれば同じ日の分を作り直すだけ)
+
+concurrency:
+  group: stocks
+  cancel-in-progress: false
+
+jobs:
+  stocks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: 銘柄の判断を作る
+        run: python -u stocks.py stock-out
+      - name: 履歴の無いブランチ stock-data に置く
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd stock-out
+          git init -q
+          git checkout -q -b stock-data
+          git add -A
+          git -c user.name="econobot" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "銘柄の判断 $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push -q -f "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" stock-data

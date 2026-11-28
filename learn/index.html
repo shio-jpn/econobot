@@ -779,6 +779,36 @@
   .nf-th.grid6 em { padding: 1px 2px; overflow: hidden; }
   .nf-th.grid6 em span { font-size: 0.56rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
   .nf-th.grid6 em b { font-size: 0.66rem; white-space: nowrap; }
+  /* 銘柄検索(DESIGN_STOCK.md) */
+  .nbar { grid-template-columns: repeat(6, 1fr); }
+  .nbar a, .nbar button { font-size: 0.7rem; }
+  .stock-form { display: flex; gap: 8px; margin-top: 6px; }
+  .stock-form input { flex: 1; min-width: 0; height: 48px; padding: 0 14px; border: 1px solid #141414; border-radius: 2px; font-size: 1.05rem; background: #fff; }
+  .slist { list-style: none; margin: 0; padding: 0; }
+  .slist li { border-bottom: 1px solid var(--line); }
+  .slist a { display: flex; align-items: center; gap: 8px; padding: 10px 2px; color: var(--ink); text-decoration: none !important; }
+  .slist a .pill { margin-left: auto; }
+  .slist.sug { border: 1px solid var(--line); border-top: 0; }
+  .slist.sug a { padding: 10px 12px; }
+  .st-head { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; align-items: center; }
+  .st-sym { font-family: var(--serif); font-size: 2rem; font-weight: 700; color: #141414; background: #141414; color: #fff; padding: 2px 12px; }
+  .st-name { display: flex; flex-direction: column; } .st-name b { font-size: 1.1rem; color: #141414; }
+  .st-px { grid-column: 1 / -1; font-variant-numeric: tabular-nums; } .st-px > b { font-size: 1.7rem; color: #141414; }
+  .st-chart { padding-top: 10px !important; } .st-chart .seg { align-self: flex-end; }
+  .schart { width: 100%; height: auto; display: block; }
+  .sc-t { font-size: 11px; fill: #6e6e73; font-family: var(--sans); }
+  .sc-leg { font-size: 0.78rem; color: var(--muted); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .lg { display: inline-block; width: 18px; height: 0; border-top: 2px solid #141414; } .lg.l-50 { border-color: #8a6100; } .lg.l-200 { border-top: 2px dashed #1d5fa8; }
+  .st-label { font-family: var(--serif); font-size: 2.4rem; font-weight: 700; margin: 0; line-height: 1.2; color: #141414; }
+  .st-label.up { color: var(--up); } .st-label.down { color: var(--down); }
+  .st-meter { display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px; }
+  .st-meter span { text-align: center; font-size: 0.74rem; padding: 7px 2px; background: #efefef; color: #6e6e73; font-weight: 700; white-space: nowrap; }
+  .st-meter span.on { background: #141414; color: #fff; } .st-meter span.on.up { background: var(--up); } .st-meter span.on.down { background: var(--down); }
+  .st-tech { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .st-sum { font-family: var(--serif); font-size: 1.05rem; line-height: 1.8; color: #222; }
+  .st-why { padding-left: 1.3em; display: flex; flex-direction: column; gap: 12px; }
+  .st-why li p { margin: 2px 0 0; }
+  .st-t td:nth-child(3), .st-t td:nth-child(4) { font-size: 0.8rem; }
 </style>
 </head>
 <body>
