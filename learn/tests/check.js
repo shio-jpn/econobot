@@ -221,4 +221,12 @@ ok('自動更新で描き直す画面に、データ・戦略が入っている(
   ['home', 'why', 'data', 'plan', 'outlook', 'track'].forEach(function (k) { assert(m.indexOf(k + ':') >= 0, k); });
   assert(m.indexOf('flow:') < 0);
 });
+
+ok('ニュースアプリ型: 看板の数値・分野のタブ・下の5つのボタン・ホームの紙面', function () {
+  var src = fs.readFileSync(path.join(root, 'js/app.js'), 'utf8');
+  assert(html.indexOf('id="ctabs"') >= 0 && html.indexOf('id="mstrip"') >= 0, '看板とタブ');
+  assert(src.indexOf("class=\"nbar\"") >= 0 && src.indexOf('id="menu-btn2"') >= 0, '下の5つのボタン(IDは上の帯と別)');
+  assert(src.indexOf('function newsFeed(') >= 0 && src.indexOf('nf-hero chart') >= 0, 'トップ記事(グラフ)と記事の列');
+  assert(fs.existsSync(path.join(root, 'DESIGN_NEWS.md')));
+});
 console.log('\n' + n + '件のチェックに合格。レッスン ' + lessons.length + ' / 問題 ' + lessons.reduce(function (a, l) { return a + l.quiz.length; }, 0) + ' / 用語 ' + K.glossary.length + ' / 因果マップ ' + K.macro.length + ' / チャート ' + K.charts.length + ' / 人物 ' + K.traders.length + ' / ケース ' + K.cases.length);
