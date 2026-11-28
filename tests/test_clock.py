@@ -16,17 +16,18 @@ def jst(h, m, d=27):
 class ClockPlanTest(unittest.TestCase):
     def test_next_fire(self):
         self.assertEqual(C.next_fire(jst(6, 0)), (jst(7, 0), "morning"))
-        self.assertEqual(C.next_fire(jst(7, 0)), (jst(17, 15), "evening"))
+        self.assertEqual(C.next_fire(jst(7, 0)), (jst(7, 40), "stocks"))      # 銘柄の判断(2026-11-28)
+        self.assertEqual(C.next_fire(jst(7, 40)), (jst(17, 15), "evening"))
         self.assertEqual(C.next_fire(jst(21, 50)), (jst(7, 0, 28), "morning"))
 
     def test_plan_waits_or_relays(self):
         self.assertEqual(C.plan(jst(3, 0)), ([], jst(7, 0), "morning"))          # 4時間後 → 待って起動
-        self.assertEqual(C.plan(jst(8, 0)), (["morning"], jst(13, 40), None))      # 取り戻しの窓の中。夕方は9時間後 → 5時間40分で引き継ぎ
+        self.assertEqual(C.plan(jst(8, 0)), (["morning", "stocks"], jst(13, 40), None))   # 取り戻しの窓の中。夕方は9時間後 → 5時間40分で引き継ぎ
         self.assertEqual(C.plan(jst(13, 40)), ([], jst(17, 15), "evening"))
 
     def test_catch_up_window(self):
         self.assertEqual(C.plan(jst(21, 50))[0], ["evening"])
-        self.assertEqual(C.plan(jst(10, 0))[0], ["morning"])
+        self.assertEqual(C.plan(jst(10, 0))[0], ["morning", "stocks"])
         self.assertEqual(C.plan(jst(23, 45))[0], [])
         self.assertEqual(C.plan(jst(12, 30))[0], [])
 
@@ -52,6 +53,8 @@ class ClockPlanTest(unittest.TestCase):
         rc, fired, end = self._run(jst(21, 50), relay=False)
         self.assertEqual(rc, 0)
         self.assertEqual(fired[0], ("econobot.yml", {"slot": "evening"}))
+        _, fired2, _ = self._run(jst(7, 10), relay=True)
+        self.assertEqual(fired2[0], ("stocks.yml", {}))                         # 銘柄の判断は別のワークフロー
         self.assertEqual(fired[-1], ("clock.yml", {"relay": "true"}))
         self.assertEqual(end, jst(3, 30, 28))                                    # 21:50 + 5:40
 

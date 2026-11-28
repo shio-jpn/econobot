@@ -1352,6 +1352,142 @@
     return h;
   }
 
+  /* ================= 画面: 銘柄検索(割安・割高の判断。DESIGN_STOCK.md) ================= */
+  var STOCK_BASE = (function () {
+    var h = (typeof location !== 'undefined' && location.hostname) || '', m = h.match(/^([^.]+)\.github\.io$/), repo = (location.pathname || '').split('/')[1];
+    return m && repo ? 'https://raw.githubusercontent.com/' + m[1] + '/' + repo + '/stock-data/' : 'stocks-local/';
+  })();
+  var SIDX = null, sidxP = null, SDOC = {}, stockRange = 252;
+  function loadStockIndex() {
+    if (!sidxP) sidxP = fetch(STOCK_BASE + 'index.json?t=' + Math.floor(Date.now() / 600000)).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; })
+      .then(function (d) { SIDX = d; if (curName === 'stock') route(); return d; });
+    return sidxP;
+  }
+  function loadStock(sym) {
+    if (SDOC[sym]) return;
+    SDOC[sym] = 'loading';
+    fetch(STOCK_BASE + 's/' + encodeURIComponent(sym) + '.json?t=' + Math.floor(Date.now() / 600000)).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; })
+      .then(function (d) { SDOC[sym] = d || 'none'; if (curName === 'stock') route(); });
+  }
+  function normSym(q) {
+    q = String(q || '').trim(); if (!q) return '';
+    var u = q.toUpperCase().replace(/\s+/g, '').replace(/^([A-Z]+)\.([A-Z])$/, '$1-$2');
+    if (/^\d{4}$/.test(u)) u += '.T';
+    if (SIDX && SIDX.stocks) {
+      if (SIDX.stocks.some(function (x) { return x.sym === u; })) return u;
+      var hit = SIDX.stocks.filter(function (x) { return x.name.indexOf(q) >= 0 || x.en.toUpperCase().indexOf(q.toUpperCase()) >= 0; });
+      if (hit.length === 1) return hit[0].sym;
+    }
+    return u;
+  }
+  function stockMatches(q) {
+    if (!SIDX || !SIDX.stocks) return [];
+    q = String(q || '').trim(); if (!q) return [];
+    var U = q.toUpperCase();
+    return SIDX.stocks.filter(function (x) { return x.sym.indexOf(U) === 0 || x.sym.replace('.T', '') === U || x.name.indexOf(q) >= 0 || x.en.toUpperCase().indexOf(U) >= 0; }).slice(0, 8);
+  }
+  var LABEL_POS = { '割安': 0, 'やや割安': 1, '妥当': 2, 'やや割高': 3, '割高': 4 };
+  function labelCls(l) { return /割安/.test(l || '') ? 'up' : /割高/.test(l || '') ? 'down' : ''; }
+  function stockChart(px, n) {
+    var d = px.slice(-n), W = 640, H = 300, VH = 46, pad = 8;
+    if (d.length < 2) return '';
+    var cl = d.map(function (r) { return r[4]; }), all = px.map(function (r) { return r[4]; });
+    var smaAt = function (k, i) { var j = px.length - d.length + i; if (j + 1 < k) return null; var sum = 0; for (var t = j - k + 1; t <= j; t++) sum += all[t]; return sum / k; };
+    var s50 = d.map(function (_, i) { return smaAt(50, i); }), s200 = d.map(function (_, i) { return smaAt(200, i); });
+    var vals = cl.concat(s50, s200).filter(function (x) { return x != null; }), lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
+    var X = function (i) { return pad + i * (W - pad * 2) / (d.length - 1); }, Y = function (v) { return pad + (hi - v) / (hi - lo || 1) * (H - VH - pad * 2); };
+    var line = function (xs) { var p = ''; xs.forEach(function (v, i) { if (v == null) return; p += (p ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(v).toFixed(1); }); return p; };
+    var vmax = Math.max.apply(null, d.map(function (r) { return r[5] || 0; })) || 1;
+    var up = cl[cl.length - 1] >= cl[0];
+    var area = line(cl) + 'L' + X(d.length - 1).toFixed(1) + ' ' + (H - VH - pad) + 'L' + X(0).toFixed(1) + ' ' + (H - VH - pad) + 'Z';
+    var bars = d.map(function (r, i) { var hgt = (r[5] || 0) / vmax * (VH - 6); return '<rect x="' + (X(i) - 1).toFixed(1) + '" y="' + (H - hgt).toFixed(1) + '" width="2" height="' + hgt.toFixed(1) + '" fill="' + (i && r[4] < d[i - 1][4] ? '#c4122f' : '#0a7d3c') + '" opacity="0.35"/>'; }).join('');
+    var ticks = '', last = '';
+    d.forEach(function (r, i) { var m = r[0].slice(0, 7); if (m !== last && i > 3 && i < d.length - 4) { ticks += '<text x="' + X(i).toFixed(1) + '" y="' + (H - VH - 1) + '" class="sc-t">' + Number(r[0].slice(5, 7)) + '月</text>'; } last = m; });
+    return '<svg viewBox="0 0 ' + W + ' ' + H + '" class="schart" role="img" aria-label="株価の推移">' +
+      '<path d="' + area + '" fill="' + (up ? 'rgba(10,125,60,0.08)' : 'rgba(196,18,47,0.07)') + '"/>' + bars +
+      '<path d="' + line(s200) + '" fill="none" stroke="#1d5fa8" stroke-width="1.5" stroke-dasharray="5 4"/>' +
+      '<path d="' + line(s50) + '" fill="none" stroke="#8a6100" stroke-width="1.5"/>' +
+      '<path d="' + line(cl) + '" fill="none" stroke="#141414" stroke-width="2"/>' + ticks +
+      '<text x="' + (W - pad) + '" y="' + (pad + 10) + '" class="sc-t" text-anchor="end">' + fmtN(hi) + '</text><text x="' + (W - pad) + '" y="' + (H - VH - pad - 4) + '" class="sc-t" text-anchor="end">' + fmtN(lo) + '</text></svg>' +
+      '<p class="sc-leg"><span class="lg l-c"></span>終値 <span class="lg l-50"></span>50日線 <span class="lg l-200"></span>200日線(点線) ・ 下は出来高</p>';
+  }
+  function viewStock(arg) {
+    var h = '<div class="page-head"><h1>銘柄検索</h1><p class="page-q">この銘柄は今、割安か割高か</p>' +
+      '<form id="stock-form" class="stock-form" autocomplete="off" role="search"><input id="stock-q" type="search" inputmode="search" placeholder="ティッカー・社名(例: NVDA、7203、トヨタ)" value="' + esc(arg ? arg : '') + '" aria-label="銘柄を検索"><button type="submit" class="btn">調べる</button></form><div id="stock-sug"></div></div>';
+    loadStockIndex();
+    if (!arg) {
+      var ex = ['NVDA', 'AAPL', 'MSFT', 'TSLA', 'AMZN', '7203.T', '8306.T', '6758.T', '8035.T'];
+      h += '<section><h2>' + ico('search') + '例</h2><div class="chips">' + ex.map(function (x) { return '<a class="chip" href="#stock-' + x + '">' + x + '</a>'; }).join('') + '</div>';
+      if (SIDX && SIDX.stocks) {
+        var cheap = SIDX.stocks.filter(function (x) { return x.label === '割安'; }).sort(function (a, b) { return b.score - a.score; }).slice(0, 8);
+        var rich = SIDX.stocks.filter(function (x) { return x.label === '割高'; }).sort(function (a, b) { return a.score - b.score; }).slice(0, 8);
+        var row = function (x) { return '<li><a href="#stock-' + x.sym + '"><b>' + esc(x.sym) + '</b> ' + esc(x.name) + '<span class="sub"> ' + esc(x.sector) + '</span><span class="pill ' + labelCls(x.label) + '">' + esc(x.label) + '</span></a></li>'; };
+        h += '<p class="sub">対象は米国と日本の主要な ' + SIDX.n + ' 銘柄(毎朝7:40ごろに更新。最終 ' + esc((SIDX.updated || '').slice(5, 16).replace('-', '/').replace('T', ' ')) + ')。</p></section>' +
+          '<div class="dash"><section class="span-6"><h2>' + ico('target') + '今日、割安と判断した銘柄</h2><ul class="slist">' + cheap.map(row).join('') + '</ul></section>' +
+          '<section class="span-6"><h2>' + ico('target') + '今日、割高と判断した銘柄</h2><ul class="slist">' + rich.map(row).join('') + '</ul></section></div>';
+      } else h += '<p class="sub">銘柄の一覧を読み込み中…(初回の更新の前は表示されません)</p></section>';
+      return h;
+    }
+    var sym = normSym(arg);
+    if (sym !== arg && SIDX) { location.replace('#stock-' + sym); return h; }
+    var d = SDOC[sym];
+    if (!d) { loadStock(sym); return h + '<section><p class="sub">' + esc(sym) + ' を読み込み中…</p></section>'; }
+    if (d === 'loading') return h + '<section><p class="sub">' + esc(sym) + ' を読み込み中…</p></section>';
+    if (d === 'none') {
+      var sg = stockMatches(arg);
+      return h + '<section><h2>' + ico('search') + '「' + esc(arg) + '」は対象の銘柄にありません</h2><p>今は米国と日本の主要な約170銘柄を毎朝判断しています。' + (sg.length ? '近い候補:' : '') + '</p>' + (sg.length ? '<div class="chips">' + sg.map(function (x) { return '<a class="chip" href="#stock-' + x.sym + '">' + esc(x.sym) + ' ' + esc(x.name) + '</a>'; }).join('') + '</div>' : '') + '</section>';
+    }
+    var i = d.ind || {}, v = d.val || {}, j = d.judge || {}, sc = d.sec || {}, cur = d.cur === 'JPY' ? '円' : d.cur === 'USD' ? 'ドル' : (d.cur || '');
+    // 1. ティッカー
+    h += '<section class="st-head"><div class="st-sym">' + esc(d.sym) + '</div><div class="st-name"><b>' + esc(d.name) + '</b><span class="sub">' + esc(d.en) + ' ・ ' + esc(d.exch || '') + ' ・ ' + esc(d.sector) + '</span></div>' +
+      '<div class="st-px"><b>' + fmtN(i.last) + '</b><span class="sub">' + esc(cur) + '</span> <span class="' + (i.chg1 > 0 ? 'up' : i.chg1 < 0 ? 'down' : '') + '">' + pctS(i.chg1) + '</span><span class="sub"> ・ ' + esc(mdDate(i.date)) + 'の終値</span></div></section>';
+    // 2. チャート
+    h += '<section class="st-chart"><div class="seg small" role="group" aria-label="期間">' + [[63, '3か月'], [126, '6か月'], [252, '1年']].map(function (x) { return '<button type="button" data-srange="' + x[0] + '" class="' + (stockRange === x[0] ? 'on' : '') + '">' + x[1] + '</button>'; }).join('') + '</div>' + stockChart(d.px || [], stockRange) + '</section>';
+    // 3. 割安・割高の判断
+    var pos = LABEL_POS[j.label];
+    h += '<section class="st-judge"><h2>' + ico('target') + '割安・割高の判断</h2>' + (j.label ? '<p class="st-label ' + labelCls(j.label) + '">' + esc(j.label) + '</p>' +
+      '<div class="st-meter" aria-label="割安から割高の目盛り">' + ['割安', 'やや割安', '妥当', 'やや割高', '割高'].map(function (x, k) { return '<span class="' + (k === pos ? 'on ' + labelCls(x) : '') + '">' + x + '</span>'; }).join('') + '</div>' : '<p class="st-label">判断できません</p>') +
+      '<p class="sub">確信度 ' + esc(j.conf || '—') + ' ・ 業績から見た値段(時間軸は数か月〜数年)。点数 ' + (j.score == null ? '—' : (j.score > 0 ? '+' : '') + j.score) + '(割安側+2〜割高側−2)</p>' +
+      '<div class="st-tech"><span class="pill ' + (j.tech && j.tech.trend === '上昇トレンド' ? 'up' : j.tech && j.tech.trend === '下落トレンド' ? 'down' : 'flat') + '">値位置: ' + esc(j.tech ? j.tech.trend : '—') + '</span>' + (j.tech && j.tech.stretch ? '<span class="pill flat">' + esc(j.tech.stretch) + '</span>' : '') + '<span class="sub">' + esc(j.tech ? j.tech.notes.join(' ・ ') : '') + '(買い時かどうかは別の軸。時間軸は数日〜数週)</span></div>' +
+      '<p class="st-sum">' + esc(j.summary || '') + '</p></section>';
+    // 4. 理由
+    var pts = j.parts || [];
+    h += '<section><h2>' + ico('chat') + '理由(なぜそう判断したか)</h2><ol class="st-why">' + pts.map(function (p) {
+      var sd = p.score == null ? '' : p.score > 0 ? '割安側 +' + p.score : p.score < 0 ? '割高側 ' + p.score : '中立';
+      return '<li><div class="cause-h"><strong>' + esc(p.name) + '</strong>' + (sd ? '<span class="pill ' + (p.score > 0 ? 'up' : p.score < 0 ? 'down' : 'flat') + '">' + sd + '</span>' : '') + (p.w ? '<span class="sub">重み ' + p.w + '</span>' : '') + '</div><p>' + esc(p.text) + '</p></li>';
+    }).join('') + '</ol>' +
+      '<div class="fviews"><ul class="fv-l"><li class="fv-trader"><span class="fv-h"><b>プロのトレーダーなら</b><span class="sub">数日〜数週</span></span><p>' + esc(j.trader || '') + '</p></li>' +
+      '<li class="fv-investor"><span class="fv-h"><b>プロの投資家なら</b><span class="sub">数か月〜数年</span></span><p>' + esc(j.investor || '') + '</p></li>' +
+      '<li class="fv-analyst"><span class="fv-h"><b>判断が変わる条件</b><span class="sub">ここを見張る</span></span><p>' + (j.changes || []).map(esc).join('。<br>') + (j.changes && j.changes.length ? '。' : '') + '</p></li></ul></div></section>';
+    // 5. インジケーター等
+    var row = function (k, a, b, c) { return '<tr><td class="l">' + k + '</td><td>' + a + '</td><td class="sub">' + (b || '') + '</td><td class="sub">' + (c || '') + '</td></tr>'; };
+    var x = function (n, dd, u) { return n == null ? '—' : fmtN(n, dd) + (u || ''); };
+    var mc = v.mcap == null ? '—' : d.cur === 'JPY' ? fmtN(v.mcap / 1e12, 2) + '兆円' : fmtN(v.mcap / 1e9, 1) + '億ドル'.replace('億', '0億').replace('0億ドル', '億ドル');
+    if (v.mcap != null && d.cur !== 'JPY') mc = fmtN(v.mcap / 1e8, 0) + '億ドル';
+    var tbl = function (title, head, rows) { return '<h3 class="mini-h">' + title + '</h3><div class="table-wrap"><table class="num st-t"><thead><tr><th class="l">指標</th><th>この銘柄</th><th>' + head[0] + '</th><th>' + head[1] + '</th></tr></thead><tbody>' + rows.join('') + '</tbody></table></div>'; };
+    h += '<section><h2>' + ico('grid') + 'インジケーター等</h2>' +
+      tbl('バリュエーション(値段の高さ)', ['業種の中央値', '自分の過去'], [
+        row('実績PER', x(v.pe, 1, '倍'), x(sc.pe, 1, '倍'), v.pe_med ? '中央値 ' + x(v.pe_med, 1, '倍') + (v.pe_pct != null ? ' ・ 下から' + v.pe_pct + '%' : '') : ''),
+        row('予想PER', x(v.fpe, 1, '倍'), '', ''), row('PEG', x(v.peg, 2), '', '1未満=成長に比べ割安'),
+        row('PBR', x(v.pb, 2, '倍'), x(sc.pb, 2, '倍'), ''), row('PSR', x(v.ps, 1, '倍'), x(sc.ps, 1, '倍'), v.ps_pct != null ? '下から' + v.ps_pct + '%' : ''),
+        row('EV/EBITDA', x(v.ev_ebitda, 1, '倍'), x(sc.ev_ebitda, 1, '倍'), ''), row('EV/売上', x(v.ev_rev, 1, '倍'), '', ''),
+        row('FCF利回り', x(v.fcf_yield, 1, '%'), '', '4%以上=現金の面で割安'), row('時価総額', mc, '', '')]) +
+      tbl('業績', ['', ''], [row('EPSの前年比(四半期)', v.eps_yoy == null ? '—' : sgnN(v.eps_yoy, 0, '%'), '', ''), row('売上の前年比(四半期)', v.rev_yoy == null ? '—' : sgnN(v.rev_yoy, 0, '%'), '', ''),
+        row('EPS(直近4四半期の合計)', x(v.eps_ttm, 2), '', ''), row('純利益率(年間)', x(v.margin, 1, '%'), '', '')]) +
+      tbl('値位置・テクニカル', ['', '読み方'], [
+        row('52週の高値・安値', x(i.hi52) + ' / ' + x(i.lo52), '', i.pos52 != null ? 'その中の' + Math.round(i.pos52) + '%の位置' : ''),
+        row('高値から', sgnN(i.from_hi, 1, '%'), '', ''),
+        row('50日線', x(i.sma50), '', i.d50 != null ? '乖離 ' + sgnN(i.d50, 1, '%') : ''), row('200日線', x(i.sma200), '', (i.d200 != null ? '乖離 ' + sgnN(i.d200, 1, '%') : '') + (i.s200_up == null ? '' : i.s200_up ? ' ・ 上向き' : ' ・ 下向き')),
+        row('RSI(14日)', x(i.rsi, 0), '', '70超=買われ過ぎ・30未満=売られ過ぎ'), row('MACDのヒストグラム', x(i.macd_hist, 2), '', i.macd_cross ? 'シグナルを' + i.macd_cross : (i.macd_hist > 0 ? '上向きの勢い' : '下向きの勢い')),
+        row('ATR(14日の平均の値幅)', x(i.atr, 2, '%'), '', '損切りの幅の目安は2倍'), row('変動率(20日・年率)', x(i.vol20, 0, '%'), '', ''),
+        row('騰落 1か月 / 3か月', sgnN(i.r1m, 1, '%') + ' / ' + sgnN(i.r3m, 1, '%'), '', ''), row('騰落 6か月 / 1年', sgnN(i.r6m, 1, '%') + ' / ' + sgnN(i.r12m, 1, '%'), '', ''),
+        row('指数との差(3か月)', sgnN(i.rel3m, 1, '%'), '', d.mkt === 'us' ? 'S&P 500(SPY)と比べて' : 'TOPIX(1306)と比べて'), row('出来高(50日平均の何倍)', x(i.vratio, 2, '倍'), '', '')]) +
+      tbl('需給', ['', ''], [d.mkt === 'us' ? row('空売りの比率(直近数日の出来高)', d.short_ratio == null ? '取れませんでした' : d.short_ratio + '%', '', 'FINRAの日々の空売り出来高') :
+        row('信用買い残・売り残(銘柄別)', '未対応', '', 'JPXの公開形式の都合。市場全体はデータの画面'),
+        row('市場全体の需給', '<a href="#data">データ ›</a>', '', 'オプション・出来高・大口の持ち高')]) + '</section>';
+    h += '<p class="disclaimer">数値はYahoo Financeの公開データ(日足・バリュエーションの時系列)とFINRAから毎朝自動で集計し、規則にもとづいて判断したものです(AIは使っていません)。アナリストの目標株価・日本株の銘柄別の信用残は扱っていません。特定の銘柄の売買をすすめるものではありません。更新 ' + esc((d.updated || '').replace('T', ' ').slice(0, 16)) + '</p>';
+    return h;
+  }
   /* ================= 画面: チャート演習 ================= */
   var drill = null, drillMode = 'pattern', drillOpt = { ma: true, vol: true, rsi: false };
   var CAT_REASONS = { '継続パターン': ['contraction', 'volume', 'trend'], '反転パターン': ['level', 'volume', 'momentum'], '支持・抵抗': ['level', 'volume'], '出来高': ['volume', 'trend'], '移動平均線': ['ma', 'trend'], 'トレンド': ['trend', 'ma'], '下落の形': ['trend', 'level', 'volume'] };
@@ -1684,7 +1820,7 @@
   var AREA_ICON = { market: 'globe', company: 'doc', chart: 'candle', risk: 'shield', strategy: 'target', base: 'compass' };
   function aico(id) { return '<span class="aico a-' + id + '">' + ico(AREA_ICON[id]) + '</span>'; }
   function ico(name) { return '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">' + ICON[name] + '</svg>'; }
-  var TITLES = { home: '今日の市場', market: '指標とチャート', why: 'なぜ動いたか', data: 'データ', plan: '戦略', track: '記録と答え合わせ', outlook: 'この先', search: '検索', drill: 'チャート演習', library: '学ぶ', macro: '因果マップ', charts: 'チャート図鑑', traders: 'トレーダー研究', review: '復習', tools: 'ツール', ask: '質問する', glossary: '用語集' };
+  var TITLES = { home: '今日の市場', market: '指標とチャート', why: 'なぜ動いたか', data: 'データ', plan: '戦略', track: '記録と答え合わせ', outlook: 'この先', search: '検索', stock: '銘柄検索', drill: 'チャート演習', library: '学ぶ', macro: '因果マップ', charts: 'チャート図鑑', traders: 'トレーダー研究', review: '復習', tools: 'ツール', ask: '質問する', glossary: '用語集' };
   var NAV_OF = { track: 'outlook', market: 'data', lesson: 'library', topic: 'library', course: 'library', chart: 'charts', trader: 'traders', search: 'ask' };
   function navHTML(cur) {
     var due = dueList().length;
@@ -1744,6 +1880,7 @@
       case 'market': html = viewMarket(); break;
       case 'why': html = viewWhy(); break;
       case 'plan': html = viewPlan(); break;
+      case 'stock': html = viewStock(decodeURIComponent(arg || '')); break;
       case 'data': html = viewData(); break;
       case 'track': html = viewTrack(); break;
       case 'outlook': html = viewOutlook(); break;
@@ -1772,7 +1909,7 @@
     if (typeof document !== 'undefined') document.title = (name === 'home' ? '' : (TITLES[name] || (name === 'lesson' && lessonById[arg] ? lessonById[arg].t.split(':')[0] : '')) + (name === 'home' ? '' : ' | ')) + '株トレ道場';
     if (name === 'plan') fsUpdate();
     var nav = NAV_OF[name] || name;
-    var BAR = [['home', '今日', 'grid'], ['why', 'なぜ', 'flow'], ['data', 'データ', 'pulse'], ['outlook', 'この先', 'compass']];
+    var BAR = [['home', '今日', 'grid'], ['why', 'なぜ', 'flow'], ['stock', '銘柄', 'search'], ['data', 'データ', 'pulse'], ['outlook', 'この先', 'compass']];
     var inBar = BAR.some(function (b) { return b[0] === nav; });
     $('#dock').innerHTML = '<div class="nbar">' + BAR.map(function (n) { return '<a href="#' + n[0] + '"' + (n[0] === nav ? ' aria-current="page"' : '') + '>' + ico(n[2]) + '<span>' + n[1] + '</span></a>'; }).join('') +
       '<button type="button" id="menu-btn2"' + (!inBar ? ' aria-current="page"' : '') + ' aria-label="その他(メニュー)">' + ico('abc') + '<span>その他</span></button></div>';
@@ -1819,7 +1956,7 @@
     if (viaAsk || looksLikeQuestion(v)) { $('#q').value = ''; sendAsk(v); } else goSearch(v);
   });
   document.addEventListener('click', function (e) {
-    var t = e.target.closest('#ms-toggle,#ol-run,#menu-btn,#menu-btn2,#search-open,#search-close,[data-term],[data-q],[data-ask],[data-goto],.opt,[data-review],#next-q,button[data-candle],[data-dmode],[data-whyh],[data-news],[data-tab],#dr-next,#dr-skip,#sim-run,#sheet-close,#bk-out,#bk-in,[data-reload],#ask-clear,#ask-stop');
+    var t = e.target.closest('#ms-toggle,#ol-run,#menu-btn,#menu-btn2,#search-open,#search-close,[data-term],[data-q],[data-ask],[data-goto],.opt,[data-review],#next-q,button[data-candle],[data-dmode],[data-whyh],[data-news],[data-tab],#dr-next,#dr-skip,#sim-run,#sheet-close,#bk-out,#bk-in,[data-reload],#ask-clear,#ask-stop,[data-srange]');
     if (!t) { if (e.target.id === 'sheet') closeSheet(); return; }
     if (t.id === 'ms-toggle') { stripOpen = !stripOpen; renderStrip(); return; }
     if (t.id === 'ol-run') { runOutlookAI(); return; }
@@ -1840,6 +1977,7 @@
     if (t.dataset.candle) { state.candle = t.dataset.candle; save(); route(); return; }
     if (t.dataset.news) { e.preventDefault(); var sec = document.querySelector('#why-news-sec details'); if (sec) { sec.open = true; var li = document.getElementById('news-' + t.dataset.news); (li || sec).scrollIntoView({ behavior: 'smooth', block: 'center' }); if (li) { li.classList.add('flash'); setTimeout(function () { li.classList.remove('flash'); }, 1600); } } return; }
     if (t.dataset.tab) { var tp = t.dataset.tab.split(':'); TAB[tp[0]] = tp[1]; if (tp[0] === 'fsm') fsMkt = tp[1]; var y2 = window.scrollY; route(); window.scrollTo(0, y2); return; }
+    if (t.dataset.srange) { stockRange = +t.dataset.srange; var y2 = window.scrollY; route(); window.scrollTo(0, y2); return; }
     if (t.dataset.whyh) { whyH = t.dataset.whyh; var y = window.scrollY; route(); window.scrollTo(0, y); return; }
     if (t.dataset.dmode) { drillMode = t.dataset.dmode; drill = null; route(); return; }
     if (t.id === 'dr-next' || t.id === 'dr-skip') { drill = null; route(); return; }
@@ -1867,6 +2005,7 @@
     if (e.target.id === 'ask-form') { e.preventDefault(); var a = $('#ask-in'); var v = a.value; a.value = ''; sendAsk(v); }
     else if (e.target.id === 'ask-mini') { e.preventDefault(); sendAsk($('#ask-mini-in').value); }
     else if (e.target.id === 'drill-form') { e.preventDefault(); submitDrill(); }
+    else if (e.target.id === 'stock-form') { e.preventDefault(); var q = ($('#stock-q') || {}).value || ''; if (q.trim()) location.hash = '#stock-' + encodeURIComponent(normSym(q)); }
   });
   document.addEventListener('input', function (e) {
     var id = e.target.id || '';
@@ -1874,6 +2013,11 @@
     else if (id.indexOf('fs-') === 0) fsUpdate();
     else if (id.indexOf('sim-') === 0) simUpdate();
     else if (id.indexOf('lab-') === 0) labUpdate();
+    else if (id === 'stock-q') {   // 入力中の候補
+      var sg = $('#stock-sug'); if (!sg) return;
+      var xs = stockMatches(e.target.value);
+      sg.innerHTML = xs.length ? '<ul class="slist sug">' + xs.map(function (x) { return '<li><a href="#stock-' + x.sym + '"><b>' + esc(x.sym) + '</b> ' + esc(x.name) + '<span class="sub"> ' + esc(x.en) + '</span>' + (x.label ? '<span class="pill ' + labelCls(x.label) + '">' + esc(x.label) + '</span>' : '') + '</a></li>'; }).join('') + '</ul>' : '';
+    }
     else if (id === 'mk-note') { var r = MK && K.mkt.regime(MK); if (r) { state.notes[r.date] = e.target.value; save(); } }
   });
   document.addEventListener('change', function (e) {
