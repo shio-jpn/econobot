@@ -228,5 +228,7 @@ ok('ニュースアプリ型: 看板の数値・分野のタブ・下の5つの�
   assert(src.indexOf("class=\"nbar\"") >= 0 && src.indexOf('id="menu-btn2"') >= 0, '下の5つのボタン(IDは上の帯と別)');
   assert(src.indexOf('function newsFeed(') >= 0 && src.indexOf('nf-hero chart') >= 0, 'トップ記事(グラフ)と記事の列');
   assert(fs.existsSync(path.join(root, 'DESIGN_NEWS.md')));
+  var tp = src.match(/var TOPICS = (\[[^;]+\]);/)[1];   // 上のタブは話題、下のボタンは画面(重ねない)
+  ['なぜ', 'データ', 'この先'].forEach(function (w) { assert(tp.indexOf("'" + w + "'") < 0, '上のタブに画面名 ' + w); });
 });
 console.log('\n' + n + '件のチェックに合格。レッスン ' + lessons.length + ' / 問題 ' + lessons.reduce(function (a, l) { return a + l.quiz.length; }, 0) + ' / 用語 ' + K.glossary.length + ' / 因果マップ ' + K.macro.length + ' / チャート ' + K.charts.length + ' / 人物 ' + K.traders.length + ' / ケース ' + K.cases.length);
