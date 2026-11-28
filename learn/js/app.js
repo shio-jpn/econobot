@@ -415,9 +415,7 @@
     var key = JSON.stringify(d) + stripOpen;
     if (key === stripKey) return;
     stripKey = key;
-    el.innerHTML = '<div class="ms-head"><span>' + esc(d.head) + '</span><span class="ms-upd">更新 ' + esc(d.upd) + '</span>' +
-      (d.more.length ? '<button type="button" class="ms-more" id="ms-toggle" aria-expanded="' + stripOpen + '">' + (stripOpen ? '閉じる' : 'すべて表示(+' + d.more.length + ')') + '</button>' : '') + '</div>' +
-      '<div class="ms-grid">' + d.main.join('') + (stripOpen ? d.more.join('') : '') + '</div>';
+    el.innerHTML = '<div class="ms-grid">' + d.main.join('') + d.more.join('') + '</div><div class="ms-head"><span>' + esc(d.head) + '</span><span class="ms-upd">更新 ' + esc(d.upd) + '</span></div>';
     el.hidden = false;
   }
 
@@ -546,6 +544,61 @@
     return '<section class="shelf"><a class="shelf-head" href="#library-' + a.id + '">' + aico(a.id) + '<strong>' + esc(a.name) + '</strong><span class="shelf-n">' + d + ' / ' + ls.length + '<i>›</i></span></a><div class="shelf-row">' + tiles + '</div></section>';
   }
   /* ホーム = 今日の市場。学ぶ画面は、わからない時に開く場所 */
+  /* ================= ホーム: ニュースアプリ型の紙面(DESIGN_NEWS.md) ================= */
+  function agoText(updated) {
+    var t = Date.parse((updated || '').length <= 16 ? updated + ':00+09:00' : updated);
+    if (!t || isNaN(t)) return '';
+    var m = Math.max(0, Math.round((Date.now() - t) / 60000));
+    return m < 60 ? m + '分前' : m < 60 * 24 ? Math.round(m / 60) + '時間前' : mdDate(updated.slice(0, 10));
+  }
+  function nfMeta(ago, cat) { return '<p class="nf-meta">' + (ago ? '<span>' + esc(ago) + '</span><i></i>' : '') + '<span>' + esc(cat) + '</span></p>'; }
+  function nfItem(href, thumb, title, ago, cat) {
+    return '<li><a href="#' + href + '">' + thumb + '<div class="nf-b"><h3 class="nf-h">' + esc(title) + '</h3>' + nfMeta(ago, cat) + '</div></a></li>';
+  }
+  function pctS(v) { return v == null ? '—' : (v > 0 ? '+' : '') + Number(v).toFixed(2) + '%'; }
+  function newsFeed(an) {
+    var c = an.ai && an.ai.chief, ago = agoText(an.updated), F = an.features || {}, S = an.strategy || {}, h = '';
+    var rc = c && c.root_cause && c.root_cause.summary;
+    // トップ記事: S&P 500 の推移を写真の代わりに、見出しと要約(根本の原因の最初の2文)
+    var sum = rc ? rc.split('。').filter(Boolean).slice(0, 2).join('。') + '。' : (c && c.us ? firstS(c.us.summary) : '');
+    h += '<article class="nf-top"><a href="#why">' + (MK ? '<div class="nf-hero chart" id="hero-chart" aria-label="S&amp;P 500 の半年の推移"></div>' : '') +
+      '<h1 class="nf-h1">' + esc(c ? c.headline : '今日の市場') + '</h1>' + (sum ? '<p class="nf-sum">' + esc(sum) + '</p>' : '') + '</a>' + nfMeta(ago, '今日の市場') + '</article>';
+    // 要点: 何が起きたか(数字)・どうするか(規則)
+    h += '<section class="nf-facts">' + ['us', 'jp'].map(function (m) { return '<p class="what-l">' + (c ? dirPill(c[m] && c[m].direction) + ' ' : '') + '<b>' + MKT_NAME[m] + '</b>' + moveNums(m) + '</p>'; }).join('') + stratTiles() + '</section>';
+    // 記事の列
+    var L = [];
+    var causes = [];
+    if (c) ['us', 'jp'].forEach(function (m) { ((c[m] && c[m].causes) || []).slice(0, m === 'us' ? 2 : 1).forEach(function (x) { causes.push([m, x]); }); });
+    causes.forEach(function (p) { var x = p[1]; L.push(nfItem('why', '<div class="nf-th"><b>' + (x.weight || '—') + '%</b><span>' + (p[0] === 'us' ? '米国' : '日本') + 'の主因の比重</span></div>', x.title, ago, 'なぜ動いたか ・ ' + (p[0] === 'us' ? '米国' : '日本'))); });
+    ['us', 'jp'].forEach(function (g) {
+      var xs = Object.keys(F).map(function (k) { return F[k]; }).filter(function (f) { return f.group === g && f.c1 != null; }).sort(function (a, b) { return b.c1 - a.c1; });
+      if (xs.length < 4) return;
+      var top = xs[0], bot = xs[xs.length - 1], six = xs.slice(0, 3).concat(xs.slice(-3));
+      var th = '<div class="nf-th grid6">' + six.map(function (f) { return '<em style="background:' + heatBg(f.z1) + '"><span>' + esc(f.name.slice(0, 6)) + '</span><b>' + pctS(f.c1) + '</b></em>'; }).join('') + '</div>';
+      L.push(nfItem('data', th, (g === 'us' ? '米国' : '日本') + 'は' + top.name + 'が' + pctS(top.c1) + 'で首位、' + bot.name + 'は' + pctS(bot.c1), ago, 'データ ・ ' + (g === 'us' ? '米国の業種' : '日本の業種')));
+    });
+    ['us', 'jp'].forEach(function (k) {
+      var v = S[k]; if (!v || !v.rule) return;
+      var inv = v.rule.position === 100, cl = v.caution && v.caution.level;
+      L.push(nfItem('plan', '<div class="nf-th ' + (inv ? 'up' : 'down') + '"><b>' + (inv ? '投資' : '待機') + '</b><span>' + esc(v.name) + ' ・ 月末の規則</span></div>',
+        v.name + 'は「' + (inv ? '投資' : '待機') + '」' + (v.flip_watch ? '、このまま月末を迎えると「' + (inv ? '待機' : '投資') + '」に変わる' : '') + (cl ? '。注意の度合いは「' + cl + '」' : ''), ago, '戦略'));
+    });
+    var op = an.flow && an.flow.options, vix = op && op.items && op.items['^VIX'], fv = an.ai && an.ai.flow_views && an.ai.flow_views.options;
+    if (vix) L.push(nfItem('data', '<div class="nf-th dark"><b>' + vix.last + '</b><span>VIX ・ 1年の' + vix.pct1y + '%の位置</span></div>',
+      fv && fv.read ? firstS(fv.read) : 'VIXは' + vix.last + '、期間構造は' + (op.term > 1 ? '逆転' : '順'), ago, 'データ ・ 需給'));
+    if (c && c.forecast && (c.forecast.us || c.forecast.jp)) {
+      var f = c.forecast, ar = function (d) { return d === '上昇' ? '↗' : d === '下落' ? '↘' : '→'; };
+      L.push(nfItem('outlook', '<div class="nf-th"><b>' + ar(f.us && f.us.dir) + ' ' + ar(f.jp && f.jp.dir) + '</b><span>5営業日の予想 米・日</span></div>',
+        '次の5営業日は' + ['us', 'jp'].filter(function (m) { return f[m]; }).map(function (m) { return MKT_NAME[m] + '「' + f[m].dir + '」'; }).join('・') + 'の予想', ago, 'この先'));
+    }
+    var cal = an.flow && an.flow.calendar && an.flow.calendar[0];
+    if (cal) L.push(nfItem('outlook', '<div class="nf-th"><b>' + esc(mdDate(cal.date)) + '</b><span>あと' + cal.days + '日</span></div>', cal.what + (cal.why ? '。' + firstS(cal.why).replace(/。$/, '') : ''), ago, 'この先 ・ 日程'));
+    var mm = an.memory, mt = mm && mm.type_now;
+    if (mm && mm.n) L.push(nfItem('track', '<div class="nf-th dark"><b>' + (mt && mt.streak ? mt.streak + '件' : mm.n + '件') + '</b><span>' + (mt && mt.type ? '同じ動きの型が連続' : '分析の記録') + '</span></div>',
+      c && c.continuity ? firstS(c.continuity) : (mt && mt.type ? '動きの型「' + mt.type + '」が' + mt.streak + '件続く' : '分析の記録 ' + mm.n + '件'), ago, '記録'));
+    h += '<section class="nf-more"><ul class="nf-list">' + L.join('') + '</ul></section>';
+    return h;
+  }
   function viewHome() {
     var r = MK && K.mkt.regime(MK);
     var an = AN && AN.asof && AN.asof.us && (!r || AN.asof.us >= r.date) ? AN : null, c = an && an.ai && an.ai.chief;
@@ -557,12 +610,11 @@
     // Claudeのアプリ(Artifact)で開いた時は、公開した時点のデータで止まっているので、毎朝更新される版を案内する
     var live = /(^|\.)github\.io$|^localhost$|^127\.0\.0\.1$/.test(location.hostname || '');
     if (!live && an) h += '<p class="notice">この画面は ' + esc((an.updated || '').slice(5, 16).replace('-', '/').replace('T', ' ')) + ' 時点のデータです。毎朝自動で更新される版は <a href="https://shio-jpn.github.io/econobot/learn/" target="_blank" rel="noopener">shio-jpn.github.io/econobot/learn/</a> で開けます。</p>';
-    if (an) h += briefHTML(true);
-    else h += '<section class="brief"><h2>' + ico('pulse') + '今日の相場<a class="h-r" href="#market">詳しく ›</a></h2>' + marketMini() + '</section>';
-    if (an) {
-      h += pageMap();
+    if (an) h += newsFeed(an);
+    else {
+      h += '<section class="brief"><h2>' + ico('pulse') + '今日の相場<a class="h-r" href="#market">詳しく ›</a></h2>' + marketMini() + '</section>';
+      if (MK) h += '<section class="hero"><div class="chart" id="hero-chart"></div><p class="hero-cap">S&amp;P 500 ・ 半年の推移(公的統計) <a href="#market">指標とチャート ›</a></p></section>';
     }
-    if (MK) h += '<section class="hero"><div class="chart" id="hero-chart"></div><p class="hero-cap">S&amp;P 500 ・ 半年の推移(公的統計) <a href="#market">指標とチャート ›</a></p></section>';
     h += helpBox(['VIX', '移動平均線', 'ATR', '値がさ株', '逆イールド', '信用倍率'], ['daily-read', 'money-flow', 'pro-flows'], '今日の相場について、分からないところを教えてください: ');
     var nx = nextLesson(), due = dueList().length, ov = overall();
     h += '<section class="practice"><h2>' + ico('target') + '練習<span class="h-r sub">' + ov.rank + ' ・ 定着 ' + ov.score + '%</span></h2><div class="actions"><a class="btn ghost" href="#drill">チャート演習</a>' + (due ? '<a class="btn ghost" href="#review">復習 ' + due + '問</a>' : '') + (nx ? '<a class="btn ghost" href="#lesson-' + nx.id + '">続きを読む: ' + esc(nx.t.split(':')[0]) + '</a>' : '') + '</div></section>';
@@ -1014,29 +1066,6 @@
       '<div><dt>なぜ</dt><dd>' + (rc ? '<p>' + inline(rc.summary, seen) + ' <a href="#why">根本までたどる ›</a></p>' : ruleList((AN.rules && AN.rules.d5 || []).slice(0, 2))) + '</dd></div>' +
       (stratTiles() ? '<div><dt>どうするか</dt><dd>' + stratTiles() + '<p class="sub"><a href="#plan">戦い方と損切りを見る ›</a></p></dd></div>' : '') +
       '</dl></section>';
-  }
-  /* ホームの「今日の答え」: 情報の種類(事実・解釈・判断・先行き)ごとに、その画面の今日の答えを1行で */
-  function pageMap() {
-    var c = AN && AN.ai && AN.ai.chief, ty = (AN && AN.structure && AN.structure.types) || [], S = (AN && AN.strategy) || {}, tr = AN && AN.track, F = (AN && AN.features) || {};
-    var secs = Object.keys(F).map(function (k) { return F[k]; }).filter(function (f) { return f.group === 'us' && f.c1 != null; }).sort(function (x, y) { return y.c1 - x.c1; });
-    var dataA = secs.length ? '最も強い ' + secs[0].name + ' ' + sgnN(secs[0].c1, 2, '%') + ' ・ 最も弱い ' + secs[secs.length - 1].name + ' ' + sgnN(secs[secs.length - 1].c1, 2, '%') : '';
-    var whyA = ty.length ? '動きの型は「' + ty[0].type + '」(' + ty[0].share + '%)' : (c && c.us && c.us.causes && c.us.causes[0] ? '主因: ' + c.us.causes[0].title : '');
-    var planA = ['us', 'jp'].filter(function (k) { return S[k] && S[k].rule; }).map(function (k) { return S[k].name + ' ' + (S[k].rule.position === 100 ? '投資' : '待機'); }).join(' ・ ') + (S.us && S.us.caution ? ' ・ 注意 ' + S.us.caution.level : '');
-    var aheadA = c && c.forecast ? ['us', 'jp'].filter(function (m) { return c.forecast[m]; }).map(function (m) { return MKT_NAME[m] + ' ' + c.forecast[m].dir; }).join(' ・ ') : '';
-    var cal = AN && AN.flow && AN.flow.calendar && AN.flow.calendar[0];
-    if (cal) aheadA += (aheadA ? ' ・ ' : '') + '次の日程 ' + mdDate(cal.date) + ' ' + cal.what;
-    var mm = AN && AN.memory, mt = mm && mm.type_now;
-    var memA = mm && mm.n ? (mt && mt.type ? '動きの型「' + mt.type + '」' + mt.streak + '件連続 ・ ' : '') + '記録 ' + mm.n + '件' + (tr && tr.all && tr.all.n ? ' ・ 的中 ' + tr.all.pct + '%' : '') : '';
-    var rows = [
-      ['data', '事実', 'データ', '何がどれだけ動いたか', dataA],
-      ['why', '解釈', 'なぜ動いたか', 'その原因', whyA],
-      ['plan', '判断', '戦略', '今どう動くか', planA],
-      ['outlook', '先行き', 'この先', '5営業日の予想と日程', aheadA],
-      ['track', '蓄積', '記録と答え合わせ', '続いている構造と予想の成績', memA]
-    ];
-    return '<section class="pmap"><h2>' + ico('grid') + '今日の答え(画面ごと)</h2><ul class="pm-l">' + rows.map(function (x) {
-      return '<li><a href="#' + x[0] + '"><span class="pm-k">' + x[1] + '</span><span class="pm-b"><strong>' + x[2] + '<span class="sub"> ・ ' + x[3] + '</span></strong>' + (x[4] ? '<span class="pm-now">' + esc(x[4]) + '</span>' : '') + '</span><i>›</i></a></li>';
-    }).join('') + '</ul></section>';
   }
   /* わからない時に開く: この画面の言葉(押すと用語集)と、考え方のレッスン */
   function helpBox(terms, lessonIds, ask) {
@@ -1582,10 +1611,8 @@
   var NAV = [
     ['今日の市場', [['home', '今日の市場', 'grid'], ['why', 'なぜ動いたか', 'flow'], ['data', 'データ', 'pulse'], ['plan', '戦略', 'shield'], ['outlook', 'この先', 'compass'], ['track', '記録と答え合わせ', 'redo'], ['market', '指標とチャート', 'pulse']]],
     ['練習', [['drill', 'チャート演習', 'target'], ['review', '復習', 'redo']]],
-    ['わからない時に', [['library', '学ぶ', 'book'], ['glossary', '用語集', 'abc'], ['ask', '質問する', 'chat'], ['macro', '因果マップ', 'flow'], ['charts', 'チャート図鑑', 'candle'], ['traders', 'トレーダー研究', 'person'], ['tools', 'ツール', 'tool']]]
+    ['わからない時に', [['library', '学ぶ', 'book'], ['glossary', '用語集', 'abc'], ['ask', '質問する', 'chat'], ['search', '検索', 'search'], ['macro', '因果マップ', 'flow'], ['charts', 'チャート図鑑', 'candle'], ['traders', 'トレーダー研究', 'person'], ['tools', 'ツール', 'tool']]]
   ];
-  var DOCK_L = [['home', '今日', 'grid'], ['why', 'なぜ', 'flow']];
-  var DOCK_M = [['data', 'データ', 'pulse'], ['plan', '戦略', 'shield'], ['outlook', 'この先', 'compass']];
   var ICON = {
     grid: '<rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/>',
     pulse: '<path d="M3 12h4l2-6 4 12 2-6h6"/>',
@@ -1610,7 +1637,7 @@
   var AREA_ICON = { market: 'globe', company: 'doc', chart: 'candle', risk: 'shield', strategy: 'target', base: 'compass' };
   function aico(id) { return '<span class="aico a-' + id + '">' + ico(AREA_ICON[id]) + '</span>'; }
   function ico(name) { return '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">' + ICON[name] + '</svg>'; }
-  var TITLES = { home: '今日の市場', market: '指標とチャート', why: 'なぜ動いたか', data: 'データ', plan: '戦略', track: '記録と答え合わせ', outlook: 'この先', drill: 'チャート演習', library: '学ぶ', macro: '因果マップ', charts: 'チャート図鑑', traders: 'トレーダー研究', review: '復習', tools: 'ツール', ask: '質問する', glossary: '用語集' };
+  var TITLES = { home: '今日の市場', market: '指標とチャート', why: 'なぜ動いたか', data: 'データ', plan: '戦略', track: '記録と答え合わせ', outlook: 'この先', search: '検索', drill: 'チャート演習', library: '学ぶ', macro: '因果マップ', charts: 'チャート図鑑', traders: 'トレーダー研究', review: '復習', tools: 'ツール', ask: '質問する', glossary: '用語集' };
   var NAV_OF = { track: 'outlook', market: 'data', lesson: 'library', topic: 'library', course: 'library', chart: 'charts', trader: 'traders', search: 'ask' };
   function navHTML(cur) {
     var due = dueList().length;
@@ -1698,8 +1725,14 @@
     if (typeof document !== 'undefined') document.title = (name === 'home' ? '' : (TITLES[name] || (name === 'lesson' && lessonById[arg] ? lessonById[arg].t.split(':')[0] : '')) + (name === 'home' ? '' : ' | ')) + '株トレ道場';
     if (name === 'plan') fsUpdate();
     var nav = NAV_OF[name] || name;
-    var grp = function (list) { return '<div class="dock-group">' + list.map(function (n) { return '<a href="#' + n[0] + '"' + (n[0] === nav ? ' aria-current="page"' : '') + ' aria-label="' + n[1] + '">' + ico(n[2]) + '<span>' + n[1] + '</span></a>'; }).join('') + '</div>'; };
-    $('#dock').innerHTML = '<div class="dock-in">' + grp(DOCK_L) + grp(DOCK_M) + '<a class="fab' + (nav === 'ask' ? ' on' : '') + '" href="#ask" aria-label="質問する" title="質問する">' + ico('plus') + '</a></div>';
+    var BAR = [['home', '今日', 'grid'], ['why', 'なぜ', 'flow'], ['data', 'データ', 'pulse'], ['outlook', 'この先', 'compass']];
+    var inBar = BAR.some(function (b) { return b[0] === nav; });
+    $('#dock').innerHTML = '<div class="nbar">' + BAR.map(function (n) { return '<a href="#' + n[0] + '"' + (n[0] === nav ? ' aria-current="page"' : '') + '>' + ico(n[2]) + '<span>' + n[1] + '</span></a>'; }).join('') +
+      '<button type="button" id="menu-btn2"' + (!inBar ? ' aria-current="page"' : '') + ' aria-label="その他(メニュー)">' + ico('abc') + '<span>その他</span></button></div>';
+    var CT = [['home', 'すべて'], ['why', 'なぜ'], ['data', 'データ'], ['plan', '戦略'], ['outlook', 'この先'], ['track', '記録'], ['library', '学ぶ']];
+    var ctOf = { market: 'data', lesson: 'library', topic: 'library', course: 'library', flow: 'plan' }, ctCur = ctOf[name] || name;
+    $('#ctabs').innerHTML = CT.map(function (n) { return '<a href="#' + n[0] + '"' + (n[0] === ctCur ? ' aria-current="page"' : '') + '>' + n[1] + '</a>'; }).join('');
+    var cta = $('#ctabs [aria-current]'); if (cta && cta.scrollIntoView && prevName !== name) { var tb = $('#ctabs'); tb.scrollLeft = Math.max(0, cta.offsetLeft - 40); }
     var due = dueList().length, badge = $('#due-badge');
     badge.hidden = !due; badge.textContent = due > 99 ? '99+' : due;
     $('#top').classList.toggle('searching', name === 'search');
@@ -1736,11 +1769,11 @@
     if (viaAsk || looksLikeQuestion(v)) { $('#q').value = ''; sendAsk(v); } else goSearch(v);
   });
   document.addEventListener('click', function (e) {
-    var t = e.target.closest('#ms-toggle,#ol-run,#menu-btn,#search-open,#search-close,[data-term],[data-q],[data-ask],[data-goto],.opt,[data-review],#next-q,button[data-candle],[data-dmode],[data-whyh],[data-news],[data-tab],#dr-next,#dr-skip,#sim-run,#sheet-close,#bk-out,#bk-in,[data-reload],#ask-clear,#ask-stop');
+    var t = e.target.closest('#ms-toggle,#ol-run,#menu-btn,#menu-btn2,#search-open,#search-close,[data-term],[data-q],[data-ask],[data-goto],.opt,[data-review],#next-q,button[data-candle],[data-dmode],[data-whyh],[data-news],[data-tab],#dr-next,#dr-skip,#sim-run,#sheet-close,#bk-out,#bk-in,[data-reload],#ask-clear,#ask-stop');
     if (!t) { if (e.target.id === 'sheet') closeSheet(); return; }
     if (t.id === 'ms-toggle') { stripOpen = !stripOpen; renderStrip(); return; }
     if (t.id === 'ol-run') { runOutlookAI(); return; }
-    if (t.id === 'menu-btn') { openMenu(); return; }
+    if (t.id === 'menu-btn' || t.id === 'menu-btn2') { openMenu(); return; }
     if (t.id === 'search-open') { $('#top').classList.add('searching'); $('#q').focus(); return; }
     if (t.id === 'search-close') { $('#top').classList.remove('searching'); $('#q').value = ''; if (location.hash === '#search') { if (history.length > 1) history.back(); else location.hash = '#home'; } return; }
     if (t.dataset.term) { openTerm(t.dataset.term); return; }
