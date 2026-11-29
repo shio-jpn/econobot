@@ -3314,7 +3314,12 @@ def _bls_calendar(ics_text, today, days=45):
         summ = m_s.group(1).strip()
         ja = next((j for e, j in BLS_NAMES if e.lower() in summ.lower()), None)
         if ja:
-            out.append({"date": d.isoformat(), "what": ja, "detail": summ, "src": "米労働統計局(BLS)", "time": "米東部 8:30(日本時間 22:30、夏は21:30)"})
+            # 発表の時刻: ICS に時刻があればそれ、無ければ BLS の慣例(JOLTS は 10:00、ほかは 8:30)
+            hm = m_d.group(2) or ("1000" if "JOLTS" in ja else "0830")
+            h, mi = int(hm[:2]), int(hm[2:])
+            jh = (h + 14) % 24   # 米東部の標準時(冬)→ 日本時間。夏時間は1時間早い
+            out.append({"date": d.isoformat(), "what": ja, "detail": summ, "src": "米労働統計局(BLS)",
+                        "time": f"米東部 {h}:{mi:02d}(日本時間 {jh}:{mi:02d}、夏は{(jh - 1) % 24}:{mi:02d})"})
     return sorted(out, key=lambda x: x["date"])
 
 
