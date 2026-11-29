@@ -142,8 +142,11 @@ def _get(url, tries=3):
 
 
 def fetch_chart(sym, rng="2y"):
-    d = _get(f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}?range={rng}&interval=1d")
+    d = _get(f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}?range={rng}&interval=1d&events=div")
     r = d["chart"]["result"][0]
+    # 配当の記録(2026-11-29): 直近1年の合計を、配当利回りの計算に使う
+    r["meta"]["divs"] = sorted([[datetime.fromtimestamp(int(x["date"]), timezone.utc).strftime("%Y-%m-%d"), x["amount"]]
+                                for x in ((r.get("events") or {}).get("dividends") or {}).values() if x.get("amount")])
     q = r["indicators"]["quote"][0]
     rows = []
     for i, t in enumerate(r.get("timestamp") or []):
@@ -286,6 +289,16 @@ def median(xs):
     return xs[m] if len(xs) % 2 else (xs[m - 1] + xs[m]) / 2
 
 
+def div_yield(divs, rows):
+    """直近1年(最後の日足から365日)の配当の合計÷終値(%)。配当の記録が無ければ None、無配なら 0"""
+    if divs is None or not rows:
+        return None
+    end = datetime.strptime(rows[-1][0], "%Y-%m-%d")
+    start = (end - timedelta(days=365)).strftime("%Y-%m-%d")
+    tot = sum(a for d, a in divs if d > start)
+    return round(tot / rows[-1][4] * 100, 2) if rows[-1][4] else None
+
+
 def indicators(rows, bench_rows=None):
     c = [r[4] for r in rows]
     v = [r[5] for r in rows]
@@ -355,7 +368,7 @@ def f1(x, d=1):
     return "—" if x is None else f"{x:.{d}f}"
 
 
-def judge(v, ind, sec, sector, short=None):
+def judge(v, ind, sec, sector, short=None, div=None):
     """割安・割高の判断。要因ごとに 割安側+2〜割高側−2 の点数と理由。重み付き平均で5段階"""
     parts = []
 
@@ -462,6 +475,10 @@ def judge(v, ind, sec, sector, short=None):
         changes.append(f"EPSの伸び(前年比 {v['eps_yoy']:+.0f}%)が鈍ると、成長を割り引いた割安さは失われます")
     if ind.get("sma200"):
         changes.append(f"終値が200日線({ind['sma200']:,.2f})を{'割り込む' if (ind.get('d200') or 0) > 0 else '取り戻す'}と、トレンドの判断が変わります")
+    if div is not None and div > 0:
+        parts.append({"key": "div", "name": "配当利回り(参考・点数に入れない)", "score": None, "w": 0,
+                      "text": f"直近1年の配当は株価の{div:.2f}%。" + ("4%を超える高配当は、株価が下がって利回りが上がっている(減配の心配)こともあるので、利益と配当の続き方を確かめます。" if div >= 4 else
+                                                         "配当が値段を下支えする水準です。" if div >= 2.5 else "配当よりも成長(利益の伸び)で評価される銘柄です。")})
     if short is not None:
         parts.append({"key": "short", "name": "空売りの比率(参考・点数に入れない)", "score": None, "w": 0,
                       "text": f"直近数日の出来高のうち空売りは{short}%。" + ("50%を超えると下げを見込む売りが多い状態で、好材料が出ると買い戻しで急に上がることもあります。" if short > 50 else "目立った偏りはありません。")})
@@ -551,6 +568,9 @@ def judge_etf(bv, mkt_pe, ind, lev, desc, under_ind=None):
     trader = (f"{tech['trend']}。" + ("レバレッジ型は損失も速いため、損切りの幅を先に決め、1回の金額を小さくするのが鉄則です。" if lev != 1 else
                                      "指数のETFは個別株より値動きが穏やかで、トレンドに沿って200日線を目安に持つ・外すを決める使い方が基本です。")
               + (f" 1日の平均の値幅は約{ind['atr']:.1f}%で、損切りはその2倍(約{ind['atr'] * 2:.1f}%)が目安です。" if ind.get("atr") else ""))
+    if lev == 1 and ind.get("div_yield"):
+        parts.append({"key": "div", "name": "分配金の利回り(参考・点数に入れない)", "score": None, "w": 0,
+                      "text": f"直近1年の分配金は価格の{ind['div_yield']:.2f}%です。"})
     investor = ("長く持つ道具ではありません(目減りするため)。" if lev != 1 else
                 "数か月〜数年で見ると、" + ("中身が割安な時期に分けて買うと、平均の取得価格を下げられます。" if label in ("割安", "やや割安") else
                                           "中身が割高な時期は、一度に買わず積み立てで時間を分けるのが無難です。" if label in ("割高", "やや割高") else
@@ -575,6 +595,7 @@ def build_etfs(got, chart=fetch_chart, sleep=0.3, now=None, etfs=None):
             if len(rows) < 60:
                 raise ValueError("日足が少ない")
             ind = indicators(rows)
+            ind["div_yield"] = div_yield(meta.get("divs"), rows)
             c = [r[4] for r in rows][-253:]
             if len(c) > 30:
                 rs = [math.log(c[i] / c[i - 1]) for i in range(1, len(c)) if c[i - 1]]
@@ -654,7 +675,8 @@ def build(universe=UNIVERSE, chart=fetch_chart, ts=fetch_ts, sleep=0.3, now=None
     for sym, (ja, sector, mkt, meta, rows, ind, val) in got.items():
         sec = sec_med(sector, mkt)
         sv = short.get(sym.replace("-", ".")) if mkt == "us" else None
-        jd = judge(val, ind, sec, sector, sv)
+        ind["div_yield"] = div_yield(meta.get("divs"), rows)
+        jd = judge(val, ind, sec, sector, sv, ind["div_yield"])
         doc = {
             "sym": sym, "name": ja, "en": meta.get("longName") or meta.get("shortName") or sym, "sector": sector, "mkt": mkt,
             "cur": meta.get("currency"), "exch": meta.get("fullExchangeName") or meta.get("exchangeName"), "updated": now.strftime("%Y-%m-%dT%H:%M+09:00"),
