@@ -1456,6 +1456,30 @@
       ' <a href="#plan">戦略 ›</a></div>';
   }
   /* 銘柄の判断の答え合わせ: 割安と判断した銘柄は指数を上回ったか、割高は下回ったか(20・60営業日後) */
+  /* 判断の規則の検証(過去のデータで、規則が先の騰落を当てたか。backtest_stocks.py が毎月作る) */
+  var SBT = null, sbtP = null;
+  function loadBacktest() {
+    if (!sbtP) sbtP = fetch('data/stock_backtest.json?t=' + Math.floor(Date.now() / 3600000)).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; })
+      .then(function (d) { SBT = d; if (curName === 'stock' && d) { var y = window.scrollY; route(); window.scrollTo(0, y); } return d; });
+    return sbtP;
+  }
+  var FACTOR_NAME = { pe_hist: '自分の過去のPER', ps_hist: '自分の過去のPSR', peg: 'PEG', pb: '業種と比べたPBR', fcf: 'FCF利回り', ev: '業種と比べたEV/EBITDA', pe_sector: '業種と比べたPER', fwd: '利益の伸びの見込み' };
+  function backtestHTML() {
+    loadBacktest();
+    var b = SBT; if (!b || !b.labels) return '';
+    var L = ['割安', 'やや割安', '妥当', 'やや割高', '割高'];
+    var lt = '<div class="table-wrap"><table class="num st-t"><thead><tr><th class="l">判断</th><th>件数</th><th>1か月後</th><th>3か月後</th><th>3か月後の的中率</th></tr></thead><tbody>' +
+      L.filter(function (l) { return b.labels[l]; }).map(function (l) { var x = b.labels[l], a = x.ex20 || {}, c = x.ex60 || {}; return '<tr><td class="l"><span class="pill ' + labelCls(l) + '">' + l + '</span></td><td>' + (c.n || a.n || 0) + '</td><td class="' + (a.avg > 0 ? 'up' : 'down') + '">' + sgnN(a.avg, 2, '%') + '</td><td class="' + (c.avg > 0 ? 'up' : 'down') + '">' + sgnN(c.avg, 2, '%') + '</td><td>' + (c.hit == null ? '—' : c.hit + '%') + '</td></tr>'; }).join('') + '</tbody></table></div>';
+    var fs = Object.keys(b.factors || {}).map(function (k) { var x = (b.factors[k] || {}).ex60 || {}; return [k, x]; }).sort(function (p, q) { return (q[1].spread || -99) - (p[1].spread || -99); });
+    var ft = '<div class="table-wrap"><table class="num st-t"><thead><tr><th class="l">要因</th><th>割安側−割高側(3か月後)</th><th>順位相関</th></tr></thead><tbody>' +
+      fs.map(function (p) { return '<tr><td class="l">' + esc(FACTOR_NAME[p[0]] || p[0]) + '</td><td class="' + (p[1].spread > 0 ? 'up' : 'down') + '">' + sgnN(p[1].spread, 2, '%') + '</td><td class="sub">' + (p[1].ic == null ? '—' : p[1].ic) + '</td></tr>'; }).join('') + '</tbody></table></div>';
+    return '<section><h2>' + ico('chat') + '判断の規則の検証(過去のデータ)</h2>' +
+      '<p>過去の各四半期の時点で、その時に分かっていた数字だけでこの規則を動かし、その後の騰落を指数と比べました(' + esc((b.from || '').slice(0, 7).replace('-', '/')) + '〜' + esc((b.to || '').slice(0, 7).replace('-', '/')) + '、' + b.n + '件。数字は決算の発表の後(' + (b.lag_days || 45) + '日後)に分かったものとして扱い、先読みを避けています)。</p>' +
+      '<p class="st-sum">結果: <b>1か月後を当てる力はほぼありません</b>。<b>3か月後は弱いながら割安側が優位</b>です(規則の点数と3か月後の指数との差の順位相関 ' + ((b.score_ic || {}).ex60 == null ? '—' : b.score_ic.ex60) + ')。割安・割高の判断は、確率をわずかに傾ける材料であり、これだけで売買を決めるものではありません。</p>' +
+      '<h3 class="mini-h">判断ごとの、その後の指数との差(平均)</h3>' + lt +
+      '<h3 class="mini-h">要因ごとの効き目</h3>' + ft +
+      '<p class="sub">この結果から、効き目の弱かった「業種と比べたPER」「EV/EBITDA」の重みを下げ、逆向きだった「利益の伸びの見込み」を点数から外し、「自分の過去のPSR」「PBR」を重くしました(2026-11-29)。同じ期間で調整したため、見かけより良く見える面があります。毎朝の判断の答え合わせ(上)で、これからの成績を確かめます。毎月作り直します(最終 ' + esc((b.updated || '').slice(0, 10)) + ')。</p></section>';
+  }
   function stockTrackHTML(t) {
     if (!t) return '';
     var H = [['h20', '約1か月後(20営業日)'], ['h60', '約3か月後(60営業日)']], L = ['割安', 'やや割安', '妥当', 'やや割高', '割高'];
@@ -1482,7 +1506,7 @@
         var row = function (x) { return '<li><a href="#stock-' + x.sym + '"><b>' + esc(x.sym) + '</b> ' + esc(x.name) + '<span class="sub"> ' + esc(x.sector) + '</span><span class="pill ' + labelCls(x.label) + '">' + esc(x.label) + '</span></a></li>'; };
         h += '<p class="sub">対象は米国と日本の主要な個別株と人気のETF、計 ' + SIDX.n + ' 銘柄(毎朝7:40ごろに更新。最終 ' + esc((SIDX.updated || '').slice(5, 16).replace('-', '/').replace('T', ' ')) + ')。</p></section>' +
           '<div class="dash"><section class="span-6"><h2>' + ico('target') + '今日、割安と判断した銘柄</h2><ul class="slist">' + cheap.map(row).join('') + '</ul></section>' +
-          '<section class="span-6"><h2>' + ico('target') + '今日、割高と判断した銘柄</h2><ul class="slist">' + rich.map(row).join('') + '</ul></section></div>' + stockTrackHTML(SIDX.track);
+          '<section class="span-6"><h2>' + ico('target') + '今日、割高と判断した銘柄</h2><ul class="slist">' + rich.map(row).join('') + '</ul></section></div>' + stockTrackHTML(SIDX.track) + backtestHTML();
       } else h += '<p class="sub">銘柄の一覧を読み込み中…(初回の更新の前は表示されません)</p></section>';
       return h;
     }
@@ -1506,7 +1530,7 @@
     var pos = LABEL_POS[j.label];
     h += '<section class="st-judge"><h2>' + ico('target') + '割安・割高の判断</h2>' + (j.label ? '<p class="st-label ' + labelCls(j.label) + '">' + esc(j.label) + '</p>' +
       '<div class="st-meter" aria-label="割安から割高の目盛り">' + ['割安', 'やや割安', '妥当', 'やや割高', '割高'].map(function (x, k) { return '<span class="' + (k === pos ? 'on ' + labelCls(x) : '') + '">' + x + '</span>'; }).join('') + '</div>' : '<p class="st-label">判断できません</p>') +
-      '<p class="sub">確信度 ' + esc(j.conf || '—') + ' ・ 業績から見た値段(時間軸は数か月〜数年)。点数 ' + (j.score == null ? '—' : (j.score > 0 ? '+' : '') + j.score) + '(割安側+2〜割高側−2)</p>' +
+      '<p class="sub">確信度 ' + esc(j.conf || '—') + ' ・ 業績から見た値段(時間軸は3か月以上。過去の検証では1か月先を当てる力は見られず、3か月先も弱い。<a href="#stock">検証 ›</a>)。点数 ' + (j.score == null ? '—' : (j.score > 0 ? '+' : '') + j.score) + '(割安側+2〜割高側−2)</p>' +
       '<div class="st-tech"><span class="pill ' + (j.tech && j.tech.trend === '上昇トレンド' ? 'up' : j.tech && j.tech.trend === '下落トレンド' ? 'down' : 'flat') + '">値位置: ' + esc(j.tech ? j.tech.trend : '—') + '</span>' + (j.tech && j.tech.stretch ? '<span class="pill flat">' + esc(j.tech.stretch) + '</span>' : '') + '<span class="sub">' + esc(j.tech ? j.tech.notes.join(' ・ ') : '') + '(買い時かどうかは別の軸。時間軸は数日〜数週)</span></div>' +
       '<p class="st-sum">' + esc(j.summary || '') + '</p>' + marketLine(d) +
       (d.etf && j.label ? '<p class="sub">ETFにはPERの記録が無いため、中身に近い' + (d.basket_n || '') + '銘柄(この一覧の個別株)のPER等から推計しています。</p>' : '') +
