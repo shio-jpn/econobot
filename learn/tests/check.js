@@ -240,4 +240,12 @@ ok('銘柄検索: 下の帯に「銘柄」、並びはティッカー→チャ�
   for (var i = 1; i < order.length; i++) assert(order[i] > order[i - 1], '並び ' + i);
   assert(fs.existsSync(path.join(root, 'DESIGN_STOCK.md')));
 });
+
+ok('併合: ニュースの画面・話題「ニュース」・使用状況(タブの利用回数)', function () {
+  var src = fs.readFileSync(path.join(root, 'js/app.js'), 'utf8');
+  assert(src.indexOf("case 'news': html = viewNews()") >= 0 && src.indexOf("['news', 'ニュース']") >= 0, 'ニュース');
+  assert(src.indexOf("case 'usage': html = viewUsage()") >= 0 && src.indexOf("countUse('pages', useKey)") >= 0 && src.indexOf("countUse('tabs', t.dataset.tab)") >= 0, '利用回数');
+  assert(src.indexOf("if (typeof fetch !== 'function') return Promise.resolve(null)") >= 0, 'fetchが無い環境でも動く');
+  assert(fs.existsSync(path.join(root, 'DESIGN_MERGE.md')));
+});
 console.log('\n' + n + '件のチェックに合格。レッスン ' + lessons.length + ' / 問題 ' + lessons.reduce(function (a, l) { return a + l.quiz.length; }, 0) + ' / 用語 ' + K.glossary.length + ' / 因果マップ ' + K.macro.length + ' / チャート ' + K.charts.length + ' / 人物 ' + K.traders.length + ' / ケース ' + K.cases.length);
