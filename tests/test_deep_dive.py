@@ -607,6 +607,24 @@ class KeepDraftTest(unittest.TestCase):
         self.assertEqual(dd.empty_parts(out), [])
         self.assertEqual(dd.empty_parts(rev), ["us", "root_cause"])
 
+    def test_schemas_have_valid_shape(self):
+        """2026-11-30: forecast・continuity が properties の外に出ていて、Gemini にスキーマを拒否されていた。
+        OBJECT は type・properties・required(と nullable など)だけを持ち、required の名前はすべて properties にあること"""
+        def walk(x, path):
+            if isinstance(x, dict) and x.get("type") == "OBJECT":
+                extra = set(x) - {"type", "properties", "required", "nullable", "description"}
+                self.assertFalse(extra, f"{path}: properties の外のキー {extra}")
+                for r in x.get("required", []):
+                    self.assertIn(r, x["properties"], f"{path}: required の {r} が properties に無い")
+                for k, v in x["properties"].items():
+                    walk(v, path + "." + k)
+            elif isinstance(x, dict) and x.get("type") == "ARRAY":
+                walk(x.get("items"), path + "[]")
+        for name in ("CHIEF_SCHEMA", "REVIEW_SCHEMA", "ANALYST_SCHEMA", "FLOW_VIEW_SCHEMA"):
+            walk(getattr(dd, name), name)
+        self.assertIn("forecast", dd.CHIEF_SCHEMA["properties"])
+        self.assertIn("continuity", dd.CHIEF_SCHEMA["properties"])
+
     def test_chief_schema_is_light(self):
         """2026-11-28: チーフのスキーマが拒否(HTTP 400)された。入れ子の列挙とminItemsを使わない"""
         txt = json.dumps(dd.CHIEF_SCHEMA["properties"]["us"], ensure_ascii=False)
