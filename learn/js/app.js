@@ -1690,8 +1690,8 @@
       }).join('');
     };
     var all = Object.keys(NAV).length;
-    var unused = [].concat.apply([], NAV.map(function (g) { return g[1].map(function (n) { return n[0]; }); })).filter(function (k) { return !(u.pages || {})[k]; });
-    return '<div class="page-head"><h1>使用状況</h1><p class="page-q">どの画面とタブを、どれくらい使っているか</p><p class="lead">この端末のブラウザの中だけで数えています(どこにも送りません)。画面を移った時に1回、画面の中のタブを押した時に1回。記録は ' + days + ' 日分です。使い始めて14日以上たち、全体の2%未満のものに「統合の候補」の印を付けます。</p></div>' +
+    var unused = [].concat.apply([], NAV.map(function (g) { return g[1].map(function (n) { return n[0]; }); })).filter(function (k) { return k !== 'usage' && !(u.pages || {})[k]; });
+    return '<div class="page-head"><h1>使用回数</h1><p class="page-q">どの画面とタブを、どれくらい使っているか</p><p class="lead">この端末のブラウザの中だけで数えています(どこにも送りません)。画面を移った時に1回、画面の中のタブを押した時に1回。記録は ' + days + ' 日分です。使い始めて14日以上たち、全体の2%未満のものに「統合の候補」の印を付けます。</p></div>' +
       '<section><h2>' + ico('grid') + '画面(少ない順)</h2><div class="table-wrap"><table class="num st-t"><thead><tr><th class="l">画面</th><th>回数</th><th>割合</th><th>最後に使った日</th></tr></thead><tbody>' + rows(u.pages, USE_NAME) + '</tbody></table></div>' +
       (unused.length ? '<p class="sub">まだ一度も開いていない画面: ' + unused.map(function (k) { return esc(TITLES[k] || k); }).join('・') + '</p>' : '') + '</section>' +
       '<section><h2>' + ico('grid') + '画面の中のタブ(少ない順)</h2><div class="table-wrap"><table class="num st-t"><thead><tr><th class="l">タブ</th><th>回数</th><th>割合</th><th>最後に使った日</th></tr></thead><tbody>' + rows(u.tabs, function (k) { return k.replace(':', ' ・ '); }) + '</tbody></table></div></section>' +
@@ -2004,7 +2004,8 @@
   var NAV = [
     ['今日の市場', [['home', '今日の市場', 'grid'], ['why', 'なぜ動いたか', 'flow'], ['data', 'データ', 'pulse'], ['plan', '戦略', 'shield'], ['outlook', 'この先', 'compass'], ['track', '記録と答え合わせ', 'redo'], ['news', 'ニュース', 'doc'], ['market', '指標とチャート', 'pulse']]],
     ['練習', [['drill', 'チャート演習', 'target'], ['review', '復習', 'redo']]],
-    ['わからない時に', [['library', '学ぶ', 'book'], ['glossary', '用語集', 'abc'], ['ask', '質問する', 'chat'], ['search', '検索', 'search'], ['usage', '使用状況', 'grid'], ['macro', '因果マップ', 'flow'], ['charts', 'チャート図鑑', 'candle'], ['traders', 'トレーダー研究', 'person'], ['tools', 'ツール', 'tool']]]
+    ['わからない時に', [['library', '学ぶ', 'book'], ['glossary', '用語集', 'abc'], ['ask', '質問する', 'chat'], ['search', '検索', 'search'], ['macro', '因果マップ', 'flow'], ['charts', 'チャート図鑑', 'candle'], ['traders', 'トレーダー研究', 'person'], ['tools', 'ツール', 'tool']]]
+    ['その他', [['usage', '使用回数', 'grid']]],
   ];
   var ICON = {
     grid: '<rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/>',
@@ -2030,20 +2031,12 @@
   var AREA_ICON = { market: 'globe', company: 'doc', chart: 'candle', risk: 'shield', strategy: 'target', base: 'compass' };
   function aico(id) { return '<span class="aico a-' + id + '">' + ico(AREA_ICON[id]) + '</span>'; }
   function ico(name) { return '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">' + ICON[name] + '</svg>'; }
-  var TITLES = { home: '今日の市場', market: '指標とチャート', why: 'なぜ動いたか', data: 'データ', plan: '戦略', track: '記録と答え合わせ', outlook: 'この先', search: '検索', stock: '銘柄検索', news: 'ニュース', usage: '使用状況', drill: 'チャート演習', library: '学ぶ', macro: '因果マップ', charts: 'チャート図鑑', traders: 'トレーダー研究', review: '復習', tools: 'ツール', ask: '質問する', glossary: '用語集' };
+  var TITLES = { home: '今日の市場', market: '指標とチャート', why: 'なぜ動いたか', data: 'データ', plan: '戦略', track: '記録と答え合わせ', outlook: 'この先', search: '検索', stock: '銘柄検索', news: 'ニュース', usage: '使用回数', drill: 'チャート演習', library: '学ぶ', macro: '因果マップ', charts: 'チャート図鑑', traders: 'トレーダー研究', review: '復習', tools: 'ツール', ask: '質問する', glossary: '用語集' };
   var NAV_OF = { track: 'outlook', market: 'data', lesson: 'library', topic: 'library', course: 'library', chart: 'charts', trader: 'traders', search: 'ask' };
-  function useCount(k) {   // メニューに出す使用回数(この端末)。ホームは話題のタブも合わせる
-    var P = (state.usage && state.usage.pages) || {};
-    return Object.keys(P).filter(function (x) { return x === k || (k === 'home' && x.indexOf('home-') === 0); }).reduce(function (a, x) { return a + P[x].n; }, 0);
-  }
   function navHTML(cur) {
-    var due = dueList().length, days = Math.max(1, Math.round((Date.now() - ((state.usage && state.usage.since) || Date.now())) / DAY));
-    var tot = Object.keys((state.usage && state.usage.pages) || {}).reduce(function (a, k) { return a + state.usage.pages[k].n; }, 0) || 1;
-    return '<p class="side-h use-h">右の数字は、この端末で開いた回数(' + days + '日分)。<a href="#usage">使用状況 ›</a></p>' + NAV.map(function (g) {
-      return '<p class="side-h">' + g[0] + '</p>' + g[1].map(function (n) {
-        var c = n[0] === 'usage' ? null : useCount(n[0]), low = c != null && days >= 14 && c * 100 / tot < 2;
-        return '<a href="#' + n[0] + '"' + (n[0] === cur ? ' aria-current="page"' : '') + '>' + ico(n[2]) + '<span>' + n[1] + '</span>' + (n[0] === 'review' && due ? '<em class="badge">' + due + '</em>' : '') +
-          (c != null ? '<em class="use-n' + (low ? ' low' : '') + '">' + c + '回</em>' : '') + '</a>'; }).join('');
+    var due = dueList().length;
+    return NAV.map(function (g) {
+      return '<p class="side-h">' + g[0] + '</p>' + g[1].map(function (n) { return '<a href="#' + n[0] + '"' + (n[0] === cur ? ' aria-current="page"' : '') + '>' + ico(n[2]) + '<span>' + n[1] + '</span>' + (n[0] === 'review' && due ? '<em class="badge">' + due + '</em>' : '') + '</a>'; }).join('');
     }).join('');
   }
   var query = '', curName = '', lastCounted = null;
