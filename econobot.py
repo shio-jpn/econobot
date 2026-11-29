@@ -119,7 +119,8 @@ def _clean_desc(text):
 _ECON_RE = re.compile(
     r"stock|market|price|wage|s&p|nasdaq|dow|fed|rate|inflation|cpi|job|payroll|unemploy|earning|revenue|"
     r"profit|economy|economic|gdp|treasury|yield|bond|dollar|tariff|trade|bank|oil|bitcoin|crypto|"
-    r"shares|investor|wall street|recession|deficit|debt|ipo|merger|acquisition",
+    r"shares|investor|wall street|recession|deficit|debt|ipo|merger|acquisition|"
+    r"株|日経平均|TOPIX|決算|業績|金利|利上げ|利下げ|日銀|為替|円安|円高|円相場|景気|物価|雇用|賃金|相場|市場|債券|利回り|原油|関税|輸出|輸入|GDP",
     re.IGNORECASE,
 )
 _NOISE_RE = re.compile(r"\bdeals?\b|prime day|discount|coupon|\bsales? event\b|\bon sale\b|gift guide", re.IGNORECASE)
@@ -139,11 +140,13 @@ TRUSTED_DOMAINS = [
     "ft.com", "cnbc.com", "nytimes.com", "washingtonpost.com", "npr.org",
     "marketwatch.com", "barrons.com", "economist.com",
     "federalreserve.gov", "bls.gov", "bea.gov", "treasury.gov", "whitehouse.gov",
+    "nikkei.com", "nhk.or.jp",   # 日本の報道(2026-11-30 Shio「BBC・ロイター通信・日本経済新聞などから」)
 ]
 
 
 def _is_trusted(a):
-    host = urllib.parse.urlparse(a.get("url", "")).hostname or ""
+    # Google ニュースの RSS は記事のリンクが news.google.com になるため、元の媒体のURL(src_url)で判定する
+    host = urllib.parse.urlparse(a.get("src_url") or a.get("url", "")).hostname or ""
     return any(host == d or host.endswith("." + d) for d in TRUSTED_DOMAINS)
 
 
@@ -182,7 +185,15 @@ RSS_FEEDS = [
     ("BBC News", "https://feeds.bbci.co.uk/news/business/rss.xml"),
     ("NPR", "https://feeds.npr.org/1006/rss.xml"),
     ("Federal Reserve", "https://www.federalreserve.gov/feeds/press_all.xml"),
+    # 2026-11-30 株式に関わる経済ニュースの媒体を増やす(ログイン不要の公開のRSS)。
+    # ロイター通信は公式のRSSを廃止したため、Google ニュースの公開のRSSで reuters.com の記事に絞る。日本経済新聞も同じ
+    ("Reuters", "https://news.google.com/rss/search?q=site:reuters.com+(stocks+OR+markets+OR+Fed+OR+economy+OR+earnings)+when:2d&hl=en-US&gl=US&ceid=US:en"),
+    ("Bloomberg", "https://feeds.bloomberg.com/markets/news.rss"),
+    ("MarketWatch", "https://feeds.content.dowjones.io/public/rss/mw_topstories"),
+    ("日本経済新聞", "https://news.google.com/rss/search?q=" + urllib.parse.quote("site:nikkei.com (株価 OR 日経平均 OR 決算 OR 日銀 OR 円相場 OR 米国株) when:2d") + "&hl=ja&gl=JP&ceid=JP:ja"),
+    ("NHK", "https://www3.nhk.or.jp/rss/news/cat5.xml"),
 ]
+RSS_PER_FEED = 12   # 1つのフィードから使う記事の上限(新しい順)。要約の指示文が長くなりすぎないように
 _UA = "Mozilla/5.0 (compatible; EconoBot/1.0)"   # Yahoo・一部のRSSはUser-Agentが無いと断る
 _TAG_RE = re.compile(r"<[^>]+>")
 
@@ -206,8 +217,17 @@ def _rss_items(xml_bytes, source):
         except (TypeError, ValueError, IndexError):
             published = ""
         if title and link:
-            out.append({"title": title, "description": _clean_desc(_strip_html(it.findtext("description"))),
-                        "content": "", "source": source, "url": link, "publishedAt": published, "via": "rss"})
+            a = {"title": title, "description": _clean_desc(_strip_html(it.findtext("description"))),
+                 "content": "", "source": source, "url": link, "publishedAt": published, "via": "rss"}
+            se = it.find("source")   # Google ニュース: <source url="https://www.reuters.com">Reuters</source>
+            if se is not None and se.get("url"):
+                a["src_url"] = se.get("url")
+                name = (se.text or "").strip()
+                if name and title.endswith(" - " + name):
+                    a["title"] = title[: -len(" - " + name)].strip()
+                if a["description"].startswith(a["title"][:30]):
+                    a["description"] = ""   # Google ニュースの説明は見出しの繰り返し
+            out.append(a)
     return out
 
 
@@ -221,7 +241,7 @@ def fetch_rss(hours=48, now=None):
             req = urllib.request.Request(url, headers={"User-Agent": _UA})
             with urllib.request.urlopen(req, timeout=15) as res:
                 items = _rss_items(res.read(), source)
-            recent = [a for a in items if a["publishedAt"] >= cutoff]
+            recent = sorted([a for a in items if a["publishedAt"] >= cutoff], key=lambda x: x["publishedAt"], reverse=True)[:RSS_PER_FEED]
             print(f"    [RSS {source}] {len(items)}件中 {len(recent)}件が{hours}時間以内")
             articles += recent
         except Exception as e:
@@ -676,7 +696,7 @@ GLOSSARY_TERMS = "、".join(g[1] for g in GLOSSARY)
 ECON_PROMPT = """あなたは米国経済ニュースの編集者です。読者は日本に住む投資の初心者で、円と米国株(投資信託を含む)に関心があります。
 読者がこのページを読み終えた時に「直前の米国市場で何が起き、なぜで、自分に何が関係するか」を自分の言葉で説明できるようにするのが、あなたの仕事です。
 
-下の【記事】は信頼できる報道機関の英語ニュースです。各記事の先頭に[番号]、媒体名、米国東部時間の配信日と曜日が付いています。
+下の【記事】は信頼できる報道機関(ロイター通信・ブルームバーグ・CNBC・BBC・日本経済新聞・NHK など)のニュースです。英語の記事と日本語の記事があります。要約はすべて日本語で書きます。各記事の先頭に[番号]、媒体名、米国東部時間の配信日と曜日が付いています。
 記事は取得の都合で1〜3日前のものが中心です。最新の終値の日は {last_trade_label} です。
 どの日の出来事を書いた記事かは、配信日ではなく記事の文から読み取ってください。
 
@@ -700,6 +720,8 @@ ECON_PROMPT = """あなたは米国経済ニュースの編集者です。読者
 - 「本日」「昨日」「今日」は使いません。記事に書かれた曜日か日付で書きます。
 - 同じ事実を2か所に書きません。key_points に書いた事実は、sections では繰り返さず、詳しい数字・理由・影響だけを足します。似た記事は1つの項目にまとめ、sources に両方の番号を入れます。
 - セール情報・事故・芸能など、経済と関係のない記事は使いません。
+- **株式市場に関わるニュースを優先します**(株価指数・業種・個別企業の決算と株価・金利・為替・経済指標・中央銀行と政府の政策・地政学で相場を動かすもの)。暮らしの工夫や地域の話題など、株価と結びつかない記事は key_points と sections に入れません。
+- 日本の市場(日経平均・日銀・円相場・日本企業)の記事が相場に関わる時は、key_points や stock に入れてかまいません。
 
 ■ 各欄の中身
 headline(24字以内):その日のニュースの主題を一言で。株価指数の上げ下げは見出しにしません(値動きはページの上部に正確な数値で出すため)。
@@ -747,7 +769,7 @@ sections.stock の1項目:
 MAJOR_PROMPT = """あなたは国際・政治・テクノロジーニュースの編集者です。読者は日本に住む投資の初心者で、円と米国株に関心があります。
 経済欄とは別に「経済以外の出来事のうち、株式市場・金利や物価・円や貿易・産業・規制に波及しうるもの」を最大3件選び、読者に伝えます。
 
-下の【記事】は信頼できる報道機関の英語ニュースです。先頭に[番号]、媒体名、米国東部時間の配信日と曜日が付いています。
+下の【記事】は信頼できる報道機関(ロイター通信・ブルームバーグ・CNBC・BBC・日本経済新聞・NHK など)のニュースです。英語の記事と日本語の記事があります。要約はすべて日本語で書きます。先頭に[番号]、媒体名、米国東部時間の配信日と曜日が付いています。
 指定したJSONの形だけを返してください。
 
 ■ 選ぶ基準(この順に優先)
@@ -3374,7 +3396,10 @@ def build_news_json(out, official, prev=None, now=None):
         mm = econ.get("market_move") if econ.get("ok") else None
         doc["market"] = {"today": econ.get("today"), "markets": econ.get("markets") or [],
                          "move": dict(mm, sources=[_art(ea[n - 1]) for n in (mm.get("sources") or []) if isinstance(n, int) and 0 < n <= len(ea)]) if mm else None,
-                         "groups": MARKET_GROUPS, "ai_failed": bool(econ.get("ai_failed"))}
+                         "groups": MARKET_GROUPS, "ai_failed": bool(econ.get("ai_failed")),
+                         # EconoBot のページの各欄の表(株価指数の推移・政策金利・最新の指標)
+                         "trends": econ.get("trends") or [], "macro": econ.get("macro") or [],
+                         "policy": (policy_rate_text(econ["policy"]) if econ.get("policy") else None), "policy_desc": POLICY_DESC}
         try:
             doc["glossary"] = [[dt, dd] for _, dt, dd in _glossary_hits(ai_texts(econ, major or {"ok": False, "items": []}))]
         except Exception:
