@@ -1455,6 +1455,19 @@
       (hot ? 'この銘柄の判断がどうであれ、市場全体の注意が高い間は、1回の売買を小さくし損切りを近めに置くのが定石です。' : '市場全体の注意は高くありません。') +
       ' <a href="#plan">戦略 ›</a></div>';
   }
+  /* 銘柄の判断の答え合わせ: 割安と判断した銘柄は指数を上回ったか、割高は下回ったか(20・60営業日後) */
+  function stockTrackHTML(t) {
+    if (!t) return '';
+    var H = [['h20', '約1か月後(20営業日)'], ['h60', '約3か月後(60営業日)']], L = ['割安', 'やや割安', '妥当', 'やや割高', '割高'];
+    var any = H.some(function (x) { return t[x[0]] && Object.keys(t[x[0]]).length; });
+    var body = any ? H.map(function (x) {
+      var g = t[x[0]] || {};
+      if (!Object.keys(g).length) return '<h3 class="mini-h">' + x[1] + '</h3><p class="sub">まだ採点できる記録がありません。</p>';
+      return '<h3 class="mini-h">' + x[1] + '</h3><div class="table-wrap"><table class="num st-t"><thead><tr><th class="l">判断</th><th>件数</th><th>指数との差(平均)</th><th>的中率</th></tr></thead><tbody>' +
+        L.filter(function (l) { return g[l]; }).map(function (l) { var v = g[l]; return '<tr><td class="l"><span class="pill ' + labelCls(l) + '">' + l + '</span></td><td>' + v.n + '</td><td class="' + (v.avg > 0 ? 'up' : v.avg < 0 ? 'down' : '') + '">' + sgnN(v.avg, 2, '%') + '</td><td>' + v.hit + '%</td></tr>'; }).join('') + '</tbody></table></div>';
+    }).join('') : '<p>毎朝の判断と終値を記録しています(' + (t.n_days || 0) + '日分、' + esc(mdDate(t.since || '')) + 'から)。判断した日から20営業日たつと、最初の採点が出ます。</p>';
+    return '<section><h2>' + ico('redo') + '判断の答え合わせ</h2>' + body + '<p class="sub">割安と判断した銘柄が同じ期間の指数(米国=S&amp;P 500、日本=TOPIX)を上回れば的中、割高と判断した銘柄が下回れば的中。レバレッジ・インバース型は除く。判断の規則を見直す材料にします。</p></section>';
+  }
   function viewStock(arg) {
     var h = '<div class="page-head"><h1>銘柄検索</h1><p class="page-q">この銘柄は今、割安か割高か</p>' +
       '<form id="stock-form" class="stock-form" autocomplete="off" role="search"><input id="stock-q" type="search" inputmode="search" placeholder="ティッカー・社名(例: NVDA、7203、トヨタ)" value="' + esc(arg ? arg : '') + '" aria-label="銘柄を検索"><button type="submit" class="btn">調べる</button></form><div id="stock-sug"></div></div>';
@@ -1469,7 +1482,7 @@
         var row = function (x) { return '<li><a href="#stock-' + x.sym + '"><b>' + esc(x.sym) + '</b> ' + esc(x.name) + '<span class="sub"> ' + esc(x.sector) + '</span><span class="pill ' + labelCls(x.label) + '">' + esc(x.label) + '</span></a></li>'; };
         h += '<p class="sub">対象は米国と日本の主要な個別株と人気のETF、計 ' + SIDX.n + ' 銘柄(毎朝7:40ごろに更新。最終 ' + esc((SIDX.updated || '').slice(5, 16).replace('-', '/').replace('T', ' ')) + ')。</p></section>' +
           '<div class="dash"><section class="span-6"><h2>' + ico('target') + '今日、割安と判断した銘柄</h2><ul class="slist">' + cheap.map(row).join('') + '</ul></section>' +
-          '<section class="span-6"><h2>' + ico('target') + '今日、割高と判断した銘柄</h2><ul class="slist">' + rich.map(row).join('') + '</ul></section></div>';
+          '<section class="span-6"><h2>' + ico('target') + '今日、割高と判断した銘柄</h2><ul class="slist">' + rich.map(row).join('') + '</ul></section></div>' + stockTrackHTML(SIDX.track);
       } else h += '<p class="sub">銘柄の一覧を読み込み中…(初回の更新の前は表示されません)</p></section>';
       return h;
     }
@@ -1485,7 +1498,8 @@
     var i = d.ind || {}, v = d.val || {}, j = d.judge || {}, sc = d.sec || {}, cur = d.cur === 'JPY' ? '円' : d.cur === 'USD' ? 'ドル' : (d.cur || '');
     // 1. ティッカー
     h += '<section class="st-head"><div class="st-sym">' + esc(d.sym) + '</div><div class="st-name"><b>' + esc(d.name) + '</b><span class="sub">' + esc(d.en) + ' ・ ' + esc(d.exch || '') + ' ・ ' + (d.etf ? 'ETF(' + esc(d.desc || '') + ')' : esc(d.sector)) + '</span></div>' +
-      '<div class="st-px"><b>' + fmtN(i.last) + '</b><span class="sub">' + esc(cur) + '</span> <span class="' + (i.chg1 > 0 ? 'up' : i.chg1 < 0 ? 'down' : '') + '">' + pctS(i.chg1) + '</span><span class="sub"> ・ ' + esc(mdDate(i.date)) + 'の終値</span></div></section>';
+      '<div class="st-px"><b>' + fmtN(i.last) + '</b><span class="sub">' + esc(cur) + '</span> <span class="' + (i.chg1 > 0 ? 'up' : i.chg1 < 0 ? 'down' : '') + '">' + pctS(i.chg1) + '</span><span class="sub"> ・ ' + esc(mdDate(i.date)) + 'の終値</span></div>' +
+      (d.earn ? '<div class="st-earn' + (d.earn[2] != null && d.earn[2] <= 14 ? ' soon' : '') + '">次の決算 ' + esc(mdDate(d.earn[0])) + (d.earn[1] ? ' ' + esc(d.earn[1]) : '') + (d.earn[2] != null ? '(あと' + d.earn[2] + '日)' : '') + '</div>' : '') + '</section>';
     // 2. チャート
     h += '<section class="st-chart"><div class="seg small" role="group" aria-label="期間">' + [[21, '1か月'], [63, '3か月'], [126, '6か月'], [252, '1年']].map(function (x) { return '<button type="button" data-srange="' + x[0] + '" class="' + (stockRange === x[0] ? 'on' : '') + '">' + x[1] + '</button>'; }).join('') + '</div>' + stockChart(d.px || [], stockRange) + '</section>';
     // 3. 割安・割高の判断
@@ -1509,6 +1523,9 @@
       '<div class="fviews"><ul class="fv-l"><li class="fv-trader"><span class="fv-h"><b>プロのトレーダーなら</b><span class="sub">数日〜数週</span></span><p>' + esc(j.trader || '') + '</p></li>' +
       '<li class="fv-investor"><span class="fv-h"><b>プロの投資家なら</b><span class="sub">数か月〜数年</span></span><p>' + esc(j.investor || '') + '</p></li>' +
       '<li class="fv-analyst"><span class="fv-h"><b>判断が変わる条件</b><span class="sub">ここを見張る</span></span><p>' + (j.changes || []).map(esc).join('。<br>') + (j.changes && j.changes.length ? '。' : '') + '</p></li></ul></div></section>';
+    // 4b. この銘柄の過去の判断(判断した日から20・60営業日後、指数と比べてどうだったか)
+    if (d.past && d.past.length) h += '<section><h2>' + ico('redo') + 'この銘柄の過去の判断</h2><div class="table-wrap"><table class="num st-t"><thead><tr><th class="l">判断した日</th><th class="l">判断</th><th>期間</th><th>指数との差</th></tr></thead><tbody>' +
+      d.past.slice().reverse().map(function (p) { var ok = /割安/.test(p[2]) ? p[3] > 0 : /割高/.test(p[2]) ? p[3] < 0 : Math.abs(p[3]) < 3; return '<tr><td class="l">' + esc(mdDate(p[0])) + '</td><td class="l"><span class="pill ' + labelCls(p[2]) + '">' + esc(p[2]) + '</span></td><td>' + p[1] + '営業日</td><td class="' + (ok ? 'up' : 'down') + '">' + sgnN(p[3], 1, '%') + (ok ? ' 的中' : ' 外れ') + '</td></tr>'; }).join('') + '</tbody></table></div></section>';
     // 5. インジケーター等
     var row = function (k, a, b, c) { return '<tr><td class="l">' + k + '</td><td>' + a + '</td><td class="sub">' + (b || '') + '</td><td class="sub">' + (c || '') + '</td></tr>'; };
     var x = function (n, dd, u) { return n == null ? '—' : fmtN(n, dd) + (u || ''); };

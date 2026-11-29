@@ -217,6 +217,85 @@ def fetch_short_volume(days=5, now=None):
     return {k: round(v[0] * 100 / v[1], 1) for k, v in tot.items() if v[1] > 0}, got
 
 
+def fetch_earnings(days=60, now=None):
+    """米国株の次の決算日(Nasdaq の公開の決算カレンダー。ログイン不要)。{ティッカー: [日付, 時間帯]}。取れなければ空"""
+    now = now or datetime.now(JST)
+    out, ok = {}, 0
+    hdr = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36",
+           "Accept": "application/json, text/plain, */*", "Origin": "https://www.nasdaq.com", "Referer": "https://www.nasdaq.com/"}
+    tl = {"time-after-hours": "引け後", "time-pre-market": "寄り付き前"}
+    d = now.date()
+    for i in range(days):
+        day = d + timedelta(days=i)
+        if day.weekday() >= 5:
+            continue
+        try:
+            req = urllib.request.Request(f"https://api.nasdaq.com/api/calendar/earnings?date={day:%Y-%m-%d}", headers=hdr)
+            with urllib.request.urlopen(req, timeout=20) as r:
+                js = json.loads(r.read().decode("utf-8"))
+        except Exception:
+            if ok == 0 and i >= 3:
+                break   # 最初の数日が取れなければ、窓口が使えないとみてやめる
+            continue
+        ok += 1
+        for row in ((js.get("data") or {}).get("rows") or []):
+            sym = (row.get("symbol") or "").strip().replace(".", "-")
+            if sym and sym not in out:
+                out[sym] = [day.isoformat(), tl.get(row.get("time") or "", "")]
+        time.sleep(0.3)
+    return out, ok
+
+
+# ---------- 判断の答え合わせ(2026-11-29) ----------
+HIST_KEEP = 300   # 日数
+
+
+def hist_record(hist, stocks):
+    """今日の判断と終値を記録する(銘柄ごとの最新の日足の日付で)。同じ日は置き換える"""
+    days = hist.setdefault("days", {})
+    for sym, d in stocks.items():
+        j, i = d.get("judge") or {}, d.get("ind") or {}
+        if not j.get("label") or i.get("last") is None or (d.get("lev") not in (None, 1)):
+            continue
+        days.setdefault(i.get("date"), {})[sym] = [j["label"], j.get("score"), i["last"]]
+    for k in sorted(days)[:-HIST_KEEP]:
+        del days[k]
+    return hist
+
+
+def hist_evaluate(hist, closes, bench, horizons=(20, 60)):
+    """判断した日から h 営業日後の騰落を、同じ期間の指数(米国=SPY、日本=TOPIXのETF)と比べる。
+    割安と判断した銘柄が指数を上回れば的中、割高と判断した銘柄が下回れば的中。closes={sym: [(日付, 終値)...]}"""
+    out = {"since": min(hist.get("days") or {"": 0}) or None, "n_days": len(hist.get("days") or {})}
+    per = {}
+    for h in horizons:
+        agg = {}
+        for day, recs in (hist.get("days") or {}).items():
+            for sym, (label, score, px) in recs.items():
+                cs = closes.get(sym)
+                if not cs:
+                    continue
+                dates = [c[0] for c in cs]
+                if day not in dates:
+                    continue
+                k = dates.index(day)
+                if k + h >= len(cs):
+                    continue
+                r = cs[k + h][1] / cs[k][1] - 1
+                bc = bench.get("jp" if sym.endswith(".T") else "us") or []
+                bd = {c[0]: c[1] for c in bc}
+                if day not in bd or cs[k + h][0] not in bd:
+                    continue
+                ex = (r - (bd[cs[k + h][0]] / bd[day] - 1)) * 100
+                a = agg.setdefault(label, {"n": 0, "sum": 0.0, "hit": 0})
+                a["n"] += 1
+                a["sum"] += ex
+                a["hit"] += 1 if (ex > 0 if "割安" in label else ex < 0 if "割高" in label else abs(ex) < 3) else 0
+                per.setdefault(sym, []).append([day, h, label, round(ex, 1)])
+        out[f"h{h}"] = {k: {"n": v["n"], "avg": round(v["sum"] / v["n"], 2), "hit": round(v["hit"] * 100 / v["n"])} for k, v in agg.items()}
+    return out, per
+
+
 # ---------- 計算 ----------
 def _last(xs):
     return xs[-1][1] if xs else None
@@ -650,6 +729,12 @@ def build(universe=UNIVERSE, chart=fetch_chart, ts=fetch_ts, sleep=0.3, now=None
     except Exception as e:
         short = {}
         print(f"  [WARN] 空売りの出来高を取れない: {e}")
+    try:
+        earn, eok = fetch_earnings(now=now) if chart is fetch_chart else ({}, 0)
+        print(f"  決算日(米国): {eok}日分・{len(earn)}銘柄")
+    except Exception as e:
+        earn = {}
+        print(f"  [WARN] 決算日を取れない: {e}")
     got = {}
     for sym, ja, sector, mkt in universe:
         try:
@@ -684,7 +769,13 @@ def build(universe=UNIVERSE, chart=fetch_chart, ts=fetch_ts, sleep=0.3, now=None
             "ind": {k: (_r(v) if isinstance(v, float) else v) for k, v in ind.items()},
             "val": {k: (_r(v, 3) if isinstance(v, float) else v) for k, v in val.items()},
             "sec": {k: _r(v) for k, v in sec.items()}, "short_ratio": sv, "judge": jd,
+            "earn": earn.get(sym) if mkt == "us" else None,
         }
+        if doc["earn"]:
+            dd = (datetime.strptime(doc["earn"][0], "%Y-%m-%d").date() - now.date()).days
+            doc["earn"].append(dd)
+            if 0 <= dd <= 14:
+                jd["trader"] += f" 決算まであと{dd}日({doc['earn'][0]}{doc['earn'][1]})。決算の前後は値動きが大きくなり、判断の前提(利益の見込み)も変わり得るため、建てる量を控えるか、決算を待つのが定石です。"
         stocks[sym] = doc
         index.append({"sym": sym, "name": ja, "en": doc["en"], "sector": sector, "mkt": mkt, "label": jd["label"], "score": jd["score"],
                       "last": doc["ind"]["last"], "chg1": doc["ind"]["chg1"]})
@@ -695,28 +786,49 @@ def build(universe=UNIVERSE, chart=fetch_chart, ts=fetch_ts, sleep=0.3, now=None
         print(f"  ETF: {len(edocs)}/{len(ETFS)}")
     except Exception as e:
         print(f"  [WARN] ETFの判断に失敗(個別株は続ける): {type(e).__name__}: {e}")
+    build.closes = {sym: [(r[0], r[4]) for r in g[4]] for sym, g in got.items()}
+    build.bench = {m: [(r[0], r[4]) for r in rows] for m, rows in bench.items()}
     return stocks, sorted(index, key=lambda x: (x["mkt"], x["sym"]))
 
 
-def write(out_dir, stocks, index, now=None):
+def write(out_dir, stocks, index, now=None, hist=None, track=None):
     now = now or datetime.now(JST)
+    os.makedirs(out_dir, exist_ok=True)
+    if hist is not None:
+        with open(os.path.join(out_dir, "hist.json"), "w", encoding="utf-8") as f:
+            json.dump(hist, f, ensure_ascii=False, separators=(",", ":"))
     os.makedirs(os.path.join(out_dir, "s"), exist_ok=True)
     for sym, d in stocks.items():
         with open(os.path.join(out_dir, "s", sym + ".json"), "w", encoding="utf-8") as f:
             json.dump(d, f, ensure_ascii=False, separators=(",", ":"))
     with open(os.path.join(out_dir, "index.json"), "w", encoding="utf-8") as f:
-        json.dump({"updated": now.strftime("%Y-%m-%dT%H:%M+09:00"), "n": len(index), "stocks": index}, f, ensure_ascii=False, separators=(",", ":"))
+        json.dump({"updated": now.strftime("%Y-%m-%dT%H:%M+09:00"), "n": len(index), "stocks": index, "track": track}, f, ensure_ascii=False, separators=(",", ":"))
 
 
 def main():
     out = sys.argv[1] if len(sys.argv) > 1 else "stock-out"
+    prev = sys.argv[2] if len(sys.argv) > 2 else "prev-hist.json"   # ワークフローが前回の stock-data から取り出す
     t0 = time.time()
     stocks, index = build()
-    write(out, stocks, index)
+    hist = {"days": {}}
+    try:
+        with open(prev, encoding="utf-8") as f:
+            hist = json.load(f)
+        print(f"  判断の記録: {len(hist.get('days') or {})}日分を読んだ")
+    except Exception as e:
+        print(f"  判断の記録: 前回の分が無い・読めない({type(e).__name__})→ 今日から始める")
+    hist_record(hist, stocks)
+    track, per = hist_evaluate(hist, getattr(build, "closes", {}), getattr(build, "bench", {}))
+    for sym, xs in per.items():
+        if sym in stocks:
+            stocks[sym]["past"] = xs[-12:]
+    print(f"  判断の答え合わせ: {track}")
+    write(out, stocks, index, hist=hist, track=track)
     lab = {}
     for x in index:
         lab[x["label"]] = lab.get(x["label"], 0) + 1
-    print(f"✅ 銘柄の判断: {len(stocks)}/{len(UNIVERSE)}銘柄 {lab}({time.time() - t0:.0f}秒)")
+    ne = sum(1 for x in index if x.get("etf"))
+    print(f"✅ 銘柄の判断: 個別株 {len(stocks) - ne}/{len(UNIVERSE)}・ETF {ne}/{len(ETFS)} {lab}({time.time() - t0:.0f}秒)")
     if len([x for x in index if not x.get("etf")]) < len(UNIVERSE) * 0.6:
         raise SystemExit("取れた銘柄が少なすぎるため、置き換えない")
 
