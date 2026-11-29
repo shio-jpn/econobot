@@ -14,6 +14,7 @@
   try { var raw = localStorage.getItem(KEY); if (raw) Object.assign(state, JSON.parse(raw)); } catch (e) { /* 保存領域が使えなくても動かす */ }
   if (!state.drill) state.drill = EMPTY().drill;
   if (!state.notes) state.notes = {};
+  if (!state.usage) state.usage = { since: Date.now(), pages: {}, tabs: {} };   // タブの利用回数(2026-11-30。この端末のブラウザだけに保存)
   function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* noop */ } }
 
   /* ================= 小道具 ================= */
@@ -342,9 +343,18 @@
   K.mkt.loadAnalysis().then(function (d) { AN = d; anReady = true; patchMK(); renderStrip(); if (['why', 'data', 'plan', 'outlook', 'home', 'track', 'market'].indexOf(curName) >= 0) route(); });
   /* 開いたままのページにも毎日のデータ更新を取り込む: 5分ごとと、画面に戻った時に読み直し、
      更新時刻(updated)が変わっていれば電光掲示板と今の画面を描き直す */
-  var DATA_PAGES = { home: 1, market: 1, why: 1, data: 1, plan: 1, outlook: 1, track: 1 };
+  var DATA_PAGES = { home: 1, market: 1, why: 1, data: 1, plan: 1, outlook: 1, track: 1, news: 1 };
+  /* ニュース(EconoBot の出力。learn/data/news.json。DESIGN_MERGE.md) */
+  var NEWS = null, newsReady = false;
+  function loadNews(force) {
+    if (typeof fetch !== 'function') return Promise.resolve(null);
+    return fetch('data/news.json' + (force ? '?t=' + Date.now() : '?t=' + Math.floor(Date.now() / 600000))).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; })
+      .then(function (d) { var ch = d && (!NEWS || d.updated !== NEWS.updated); if (d) NEWS = d; newsReady = true; if (ch && (curName === 'news' || curName === 'home')) { var y = window.scrollY; route(); window.scrollTo(0, y); } return d; });
+  }
+  loadNews();
   function refreshData() {
     if (document.hidden) return;
+    loadNews(true);
     Promise.all([K.mkt.load(true), K.mkt.loadAnalysis(true), K.mkt.loadTrack(true)]).then(function (r) {
       var m = r[0], a = r[1], changed = false;
       if (r[2] && (!TRK || JSON.stringify(r[2].summary) !== JSON.stringify(TRK.summary) || r[2].items.length !== TRK.items.length)) { TRK = r[2]; trkReady = true; changed = true; }
@@ -560,7 +570,7 @@
   }
   function pctS(v) { return v == null ? '—' : (v > 0 ? '+' : '') + Number(v).toFixed(2) + '%'; }
   /* 上のタブ(話題)。下のボタン(画面)とは別の切り口 */
-  var TOPICS = [['', 'すべて'], ['us', '米国'], ['jp', '日本'], ['sector', '業種'], ['flow', '需給'], ['rate', '金利・為替'], ['cal', '予定']];
+  var TOPICS = [['', 'すべて'], ['news', 'ニュース'], ['us', '米国'], ['jp', '日本'], ['sector', '業種'], ['flow', '需給'], ['rate', '金利・為替'], ['cal', '予定']];
   function newsFeed(an, topic) {
     var c = an.ai && an.ai.chief, ago = agoText(an.updated), F = an.features || {}, S = an.strategy || {}, h = '';
     topic = TOPICS.some(function (t) { return t[0] === topic; }) ? topic : '';
@@ -643,6 +653,24 @@
     (fl.calendar || []).forEach(function (e, i) {
       add(['cal'], i === 0, nfItem('outlook', '<div class="nf-th"><b>' + esc(mdDate(e.date)) + '</b><span>あと' + e.days + '日</span></div>', e.what + (e.why ? '。' + firstS(e.why).replace(/。$/, '') : ''), ago, 'この先 ・ 日程'));
     });
+    // ニュース(EconoBot の照合済みの要約・主要ニュース・公式の発表)
+    var N = NEWS;
+    if (N) {
+      var nAgo = agoText((N.econ && N.econ.summary_at) || N.updated);
+      ((N.econ && N.econ.key_points) || []).forEach(function (k, i) {
+        add(['news'], i < 2, nfItem('news', '<div class="nf-th"><b>' + esc((k.category || 'ニュース').slice(0, 4)) + '</b><span>経済ニュース</span></div>', k.text, nAgo, 'ニュース ・ ' + (k.sources && k.sources[0] ? k.sources[0].source : '経済')));
+      });
+      (N.major || []).forEach(function (m, i) {
+        add(['news'], i === 0, nfItem('news', '<div class="nf-th dark"><b>' + esc((m.category || '主要').slice(0, 5)) + '</b><span>主要ニュース</span></div>', m.title || m.text, nAgo, 'ニュース ・ 主要'));
+      });
+      var fd = (N.official && N.official.feeds) || {};
+      Object.keys(fd).forEach(function (k) { (fd[k].items || []).slice(0, 2).forEach(function (it) {
+        add(['news'], false, nfItem('news', '<div class="nf-th"><b>' + (k === 'fed' ? 'FRB' : k === 'boj' ? '日銀' : esc(k)) + '</b><span>公式の発表</span></div>', it.title, it.time ? agoText(it.time) : '', '公式 ・ ' + fd[k].name));
+      }); });
+      ((N.official && N.official.calendar) || []).slice(0, 3).forEach(function (c) {
+        add(['news', 'cal', 'us'], false, nfItem('news', '<div class="nf-th"><b>' + esc(mdDate(c.date)) + '</b><span>' + esc(c.src) + '</span></div>', c.what + '(' + mdDate(c.date) + ')', '', '公式の予定'));
+      });
+    }
     // 銘柄の判断(銘柄検索の一覧から。レバレッジ型を除く)
     loadStockIndex();
     if (SIDX && SIDX.stocks) {
@@ -1594,6 +1622,82 @@
     h += '<p class="disclaimer">数値はYahoo Financeの公開データ(日足・バリュエーションの時系列)とFINRAから毎朝自動で集計し、規則にもとづいて判断したものです(AIは使っていません)。アナリストの目標株価・日本株の銘柄別の信用残は扱っていません。特定の銘柄の売買をすすめるものではありません。更新 ' + esc((d.updated || '').replace('T', ' ').slice(0, 16)) + '</p>';
     return h;
   }
+  /* ================= 画面: ニュース(EconoBot と併合。DESIGN_MERGE.md) ================= */
+  var NEWS_SECT = [['stock', '株式市場', 'why'], ['fed', '金融政策', 'outlook'], ['jobs', '雇用・物価', 'data'], ['earnings', '決算・企業', 'stock']];
+  var CAT_LINK = { '株式': ['why', 'なぜ動いたか'], '金融政策': ['outlook', 'この先'], '雇用・物価': ['data', 'データ'], '決算': ['stock', '銘柄検索'], '企業': ['stock', '銘柄検索'] };
+  function srcLinks(xs) {
+    return (xs || []).length ? '<p class="nw-src">出典: ' + xs.map(function (a) { return '<a href="' + esc(a.url) + '" target="_blank" rel="noopener">' + esc(a.source || '記事') + (a.time ? ' ' + esc(a.time.slice(5, 16).replace('-', '/').replace('T', ' ')) : '') + '</a>'; }).join(' ・ ') + '</p>' : '';
+  }
+  function viewNews() {
+    var h = '<div class="page-head"><h1>ニュース</h1><p class="page-q">今日、何が報じられ、何が公式に発表されたか</p><p class="lead">信頼できる報道機関の記事をAIが要約し、数字は元記事と機械で照合しています(EconoBot)。報道とは別に、中央銀行・統計機関の公式の発表と予定を並べます。</p></div>';
+    if (!newsReady) return h + '<section><p class="sub">読み込み中…</p></section>';
+    var N = NEWS;
+    if (!N) return h + '<section><p>ニュースのデータはまだありません。次の朝の更新(8:00)から表示されます。</p></section>';
+    var e = N.econ;
+    if (e) {
+      h += '<section class="brief"><h2>' + ico('doc') + '今日の経済ニュース<span class="h-r sub">' + esc(agoText(e.summary_at || N.updated)) + '</span></h2><p class="why-head">' + esc(e.headline || '') + '</p><ol class="nw-kp">' +
+        (e.key_points || []).map(function (k) { var L = CAT_LINK[k.category]; return '<li><span class="pill flat">' + esc(k.category || '') + '</span> <b>' + esc(k.text) + '</b>' + (k.why ? '<p class="sub">なぜ大事か: ' + esc(k.why) + '</p>' : '') + srcLinks(k.sources) + (L ? '<p class="sub"><a href="#' + L[0] + '">' + L[1] + ' ›</a></p>' : '') + '</li>'; }).join('') + '</ol></section>';
+      NEWS_SECT.forEach(function (sc) {
+        var xs = (e.sections || {})[sc[0]] || [];
+        if (!xs.length) return;
+        h += '<section><h2>' + ico('chat') + sc[1] + '<a class="h-r" href="#' + sc[2] + '">関係する画面 ›</a></h2><ul class="nw-l">' + xs.map(function (x) {
+          return '<li>' + (x.title ? '<strong>' + esc(x.title) + '</strong>' : '') + '<p>' + esc(x.text) + '</p>' + (x.why ? '<p class="sub"><b>なぜ:</b> ' + esc(x.why) + '</p>' : '') + (x.effect ? '<p class="sub"><b>市場への影響:</b> ' + esc(x.effect) + '</p>' : '') + srcLinks(x.sources) + '</li>';
+        }).join('') + '</ul></section>';
+      });
+    }
+    if (N.major && N.major.length) h += '<section><h2>' + ico('globe') + '主要ニュース</h2><ul class="nw-l">' + N.major.map(function (m) {
+      return '<li>' + (m.category ? '<span class="pill flat">' + esc(m.category) + '</span> ' : '') + '<strong>' + esc(m.title || '') + '</strong><p>' + esc(m.text || '') + '</p>' + ((m.bullets || []).length ? '<ul>' + m.bullets.map(function (b) { return '<li>' + esc(b.text || b) + '</li>'; }).join('') + '</ul>' : '') + (m.why_it_matters ? '<p class="sub"><b>なぜ大事か:</b> ' + esc(m.why_it_matters) + '</p>' : '') + srcLinks(m.sources) + '</li>';
+    }).join('') + '</ul></section>';
+    var off = N.official || {}, fd = off.feeds || {};
+    h += '<section><h2>' + ico('shield') + '公式の発表(中央銀行)</h2>' + (Object.keys(fd).length ? Object.keys(fd).map(function (k) {
+      return '<h3 class="mini-h">' + esc(fd[k].name) + '</h3><ul class="slist">' + (fd[k].items || []).map(function (it) { return '<li><a href="' + esc(it.url) + '" target="_blank" rel="noopener">' + esc(it.title) + '<span class="sub"> ' + esc((it.time || '').slice(5, 16).replace('-', '/').replace('T', ' ')) + '</span></a></li>'; }).join('') + '</ul>';
+    }).join('') : '<p class="sub">取得できませんでした。</p>') + ((off.errors || []).length ? '<p class="sub">取得できなかったもの: ' + off.errors.map(esc).join('・') + '</p>' : '') + '</section>';
+    var cal = (off.calendar || []).map(function (c) { return { date: c.date, what: c.what, sub: c.src + ' ・ ' + c.time }; })
+      .concat(((e && e.upcoming) || []).map(function (u) { return { date: u.date, what: u.what || u.title || u.text || '', sub: '報道から' }; }))
+      .concat(((AN && AN.flow && AN.flow.calendar) || []).map(function (c) { return { date: c.date, what: c.what, sub: '需給の日程' }; }))
+      .filter(function (c) { return c.date && c.what; });
+    // 同じ日・同じ名前の予定は1つに(公式の予定を残す)
+    var norm = function (t) { return String(t).replace(/^(米|日本|米国)\s*/, '').replace(/[()(）]/g, '').slice(0, 6); };
+    cal = cal.filter(function (c, i) { return !cal.some(function (d, j) { return j < i && d.date === c.date && (norm(d.what).indexOf(norm(c.what)) >= 0 || norm(c.what).indexOf(norm(d.what)) >= 0); }); })
+      .sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+    if (cal.length) h += '<section><h2>' + ico('redo') + '発表と出来事の予定</h2><ul class="cal-l">' + cal.slice(0, 14).map(function (c) { return '<li><span class="cal-d"><b>' + esc(mdDate(c.date)) + '</b></span><span><strong>' + esc(c.what) + '</strong><span class="sub">' + esc(c.sub) + '</span></span></li>'; }).join('') + '</ul></section>';
+    var A = N.articles || {};
+    h += '<section><h2>' + ico('book') + '詳しく見る</h2><div class="folds">' +
+      fold('doc', '経済の元記事(' + (A.econ || []).length + '本)', '要約に使った記事の一覧', '<ul class="slist">' + (A.econ || []).map(function (a) { return '<li><a href="' + esc(a.url) + '" target="_blank" rel="noopener">' + esc(a.title) + '<span class="sub"> ' + esc(a.source) + ' ' + esc((a.time || '').slice(5, 16).replace('-', '/').replace('T', ' ')) + '</span></a></li>'; }).join('') + '</ul>') +
+      fold('doc', '主要ニュースの元記事(' + (A.major || []).length + '本)', '', '<ul class="slist">' + (A.major || []).map(function (a) { return '<li><a href="' + esc(a.url) + '" target="_blank" rel="noopener">' + esc(a.title) + '<span class="sub"> ' + esc(a.source) + '</span></a></li>'; }).join('') + '</ul>') +
+      '</div></section>';
+    h += '<p class="disclaimer">要約は自動で作成したもので、誤りを含むことがあります。数字は元記事と照合し、合わないものは載せていません。判断の前に元記事と公式の発表を確かめてください。更新 ' + esc((N.updated || '').replace('T', ' ').slice(0, 16)) + '</p>';
+    return h;
+  }
+
+  /* ================= 画面: 使用状況(タブの利用回数。DESIGN_MERGE.md) ================= */
+  function countUse(kind, key) {
+    var u = state.usage, m = u[kind] || (u[kind] = {}), x = m[key] || (m[key] = { n: 0, first: Date.now(), last: 0 });
+    x.n++; x.last = Date.now(); save();
+  }
+  var USE_NAME = function (k) {
+    var p = k.split('-'), base = TITLES[p[0]] || p[0];
+    if (p[0] === 'home' && p[1]) { var t = TOPICS.filter(function (x) { return x[0] === p[1]; })[0]; return 'ホーム ・ ' + (t ? t[1] : p[1]); }
+    return base;
+  };
+  function viewUsage() {
+    var u = state.usage || { pages: {}, tabs: {} }, days = Math.max(1, Math.round((Date.now() - (u.since || Date.now())) / DAY));
+    var rows = function (m, nameFn) {
+      var ks = Object.keys(m || {}), tot = ks.reduce(function (a, k) { return a + m[k].n; }, 0) || 1;
+      return ks.sort(function (a, b) { return m[a].n - m[b].n; }).map(function (k) {
+        var x = m[k], share = x.n * 100 / tot, cand = days >= 14 && share < 2;
+        return '<tr class="' + (cand ? 'cand' : '') + '"><td class="l">' + esc(nameFn(k)) + (cand ? ' <span class="pill down">統合の候補</span>' : '') + '</td><td>' + x.n + '</td><td>' + share.toFixed(1) + '%</td><td class="sub">' + (x.last ? new Date(x.last).toLocaleDateString('ja-JP') : '—') + '</td></tr>';
+      }).join('');
+    };
+    var all = Object.keys(NAV).length;
+    var unused = [].concat.apply([], NAV.map(function (g) { return g[1].map(function (n) { return n[0]; }); })).filter(function (k) { return !(u.pages || {})[k]; });
+    return '<div class="page-head"><h1>使用状況</h1><p class="page-q">どの画面とタブを、どれくらい使っているか</p><p class="lead">この端末のブラウザの中だけで数えています(どこにも送りません)。画面を移った時に1回、画面の中のタブを押した時に1回。記録は ' + days + ' 日分です。使い始めて14日以上たち、全体の2%未満のものに「統合の候補」の印を付けます。</p></div>' +
+      '<section><h2>' + ico('grid') + '画面(少ない順)</h2><div class="table-wrap"><table class="num st-t"><thead><tr><th class="l">画面</th><th>回数</th><th>割合</th><th>最後に使った日</th></tr></thead><tbody>' + rows(u.pages, USE_NAME) + '</tbody></table></div>' +
+      (unused.length ? '<p class="sub">まだ一度も開いていない画面: ' + unused.map(function (k) { return esc(TITLES[k] || k); }).join('・') + '</p>' : '') + '</section>' +
+      '<section><h2>' + ico('grid') + '画面の中のタブ(少ない順)</h2><div class="table-wrap"><table class="num st-t"><thead><tr><th class="l">タブ</th><th>回数</th><th>割合</th><th>最後に使った日</th></tr></thead><tbody>' + rows(u.tabs, function (k) { return k.replace(':', ' ・ '); }) + '</tbody></table></div></section>' +
+      '<section><h2>' + ico('doc') + '記録を書き出す</h2><p>下のボタンで記録(JSON)をコピーし、Claude に渡すと、使われない画面の整理を相談できます。</p><div class="actions"><button type="button" class="btn" id="usage-copy">記録をコピー</button><button type="button" class="btn ghost" id="usage-reset">記録を消す</button></div><p class="sub" id="usage-msg"></p></section>';
+  }
+
   /* ================= 画面: チャート演習 ================= */
   var drill = null, drillMode = 'pattern', drillOpt = { ma: true, vol: true, rsi: false };
   var CAT_REASONS = { '継続パターン': ['contraction', 'volume', 'trend'], '反転パターン': ['level', 'volume', 'momentum'], '支持・抵抗': ['level', 'volume'], '出来高': ['volume', 'trend'], '移動平均線': ['ma', 'trend'], 'トレンド': ['trend', 'ma'], '下落の形': ['trend', 'level', 'volume'] };
@@ -1898,9 +2002,9 @@
 
   /* ================= ナビゲーションとルーティング ================= */
   var NAV = [
-    ['今日の市場', [['home', '今日の市場', 'grid'], ['why', 'なぜ動いたか', 'flow'], ['data', 'データ', 'pulse'], ['plan', '戦略', 'shield'], ['outlook', 'この先', 'compass'], ['track', '記録と答え合わせ', 'redo'], ['market', '指標とチャート', 'pulse']]],
+    ['今日の市場', [['home', '今日の市場', 'grid'], ['why', 'なぜ動いたか', 'flow'], ['data', 'データ', 'pulse'], ['plan', '戦略', 'shield'], ['outlook', 'この先', 'compass'], ['track', '記録と答え合わせ', 'redo'], ['news', 'ニュース', 'doc'], ['market', '指標とチャート', 'pulse']]],
     ['練習', [['drill', 'チャート演習', 'target'], ['review', '復習', 'redo']]],
-    ['わからない時に', [['library', '学ぶ', 'book'], ['glossary', '用語集', 'abc'], ['ask', '質問する', 'chat'], ['search', '検索', 'search'], ['macro', '因果マップ', 'flow'], ['charts', 'チャート図鑑', 'candle'], ['traders', 'トレーダー研究', 'person'], ['tools', 'ツール', 'tool']]]
+    ['わからない時に', [['library', '学ぶ', 'book'], ['glossary', '用語集', 'abc'], ['ask', '質問する', 'chat'], ['search', '検索', 'search'], ['usage', '使用状況', 'grid'], ['macro', '因果マップ', 'flow'], ['charts', 'チャート図鑑', 'candle'], ['traders', 'トレーダー研究', 'person'], ['tools', 'ツール', 'tool']]]
   ];
   var ICON = {
     grid: '<rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/>',
@@ -1926,7 +2030,7 @@
   var AREA_ICON = { market: 'globe', company: 'doc', chart: 'candle', risk: 'shield', strategy: 'target', base: 'compass' };
   function aico(id) { return '<span class="aico a-' + id + '">' + ico(AREA_ICON[id]) + '</span>'; }
   function ico(name) { return '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">' + ICON[name] + '</svg>'; }
-  var TITLES = { home: '今日の市場', market: '指標とチャート', why: 'なぜ動いたか', data: 'データ', plan: '戦略', track: '記録と答え合わせ', outlook: 'この先', search: '検索', stock: '銘柄検索', drill: 'チャート演習', library: '学ぶ', macro: '因果マップ', charts: 'チャート図鑑', traders: 'トレーダー研究', review: '復習', tools: 'ツール', ask: '質問する', glossary: '用語集' };
+  var TITLES = { home: '今日の市場', market: '指標とチャート', why: 'なぜ動いたか', data: 'データ', plan: '戦略', track: '記録と答え合わせ', outlook: 'この先', search: '検索', stock: '銘柄検索', news: 'ニュース', usage: '使用状況', drill: 'チャート演習', library: '学ぶ', macro: '因果マップ', charts: 'チャート図鑑', traders: 'トレーダー研究', review: '復習', tools: 'ツール', ask: '質問する', glossary: '用語集' };
   var NAV_OF = { track: 'outlook', market: 'data', lesson: 'library', topic: 'library', course: 'library', chart: 'charts', trader: 'traders', search: 'ask' };
   function navHTML(cur) {
     var due = dueList().length;
@@ -1934,9 +2038,9 @@
       return '<p class="side-h">' + g[0] + '</p>' + g[1].map(function (n) { return '<a href="#' + n[0] + '"' + (n[0] === cur ? ' aria-current="page"' : '') + '>' + ico(n[2]) + '<span>' + n[1] + '</span>' + (n[0] === 'review' && due ? '<em class="badge">' + due + '</em>' : '') + '</a>'; }).join('');
     }).join('');
   }
-  var query = '', curName = '';
+  var query = '', curName = '', lastCounted = null;
   /* 分析の画面の先頭に、その画面の欄の目次を置く(押すとその欄へ移る) */
-  var JUMP = { why: 1, data: 1, plan: 1, outlook: 1, track: 1, market: 1 };
+  var JUMP = { why: 1, data: 1, plan: 1, outlook: 1, track: 1, market: 1, news: 1 };
   function jumpNav() {
     var head = view.querySelector('.page-head'); if (!head) return;
     var hs = view.querySelectorAll('#view > section > h2, #view > .dash > section > h2'), items = [];
@@ -1987,6 +2091,8 @@
       case 'why': html = viewWhy(); break;
       case 'plan': html = viewPlan(); break;
       case 'stock': html = viewStock(decodeURIComponent(arg || '')); break;
+      case 'news': html = viewNews(); break;
+      case 'usage': html = viewUsage(); break;
       case 'data': html = viewData(); break;
       case 'track': html = viewTrack(); break;
       case 'outlook': html = viewOutlook(); break;
@@ -2009,6 +2115,9 @@
     closeSheet();
     session = null;
     view.innerHTML = html;
+    // 利用回数: 画面を移った時だけ1回(自動更新の描き直し・同じ画面の再表示は数えない)
+    var useKey = name === 'home' && arg ? 'home-' + arg : name;
+    if (location.hash !== lastCounted) { lastCounted = location.hash; if (name !== 'usage') countUse('pages', useKey); }
     if (JUMP[name]) jumpNav();
     staleNotice(name);
     markTabs();
@@ -2062,7 +2171,7 @@
     if (viaAsk || looksLikeQuestion(v)) { $('#q').value = ''; sendAsk(v); } else goSearch(v);
   });
   document.addEventListener('click', function (e) {
-    var t = e.target.closest('#ms-toggle,#ol-run,#menu-btn,#menu-btn2,#search-open,#search-close,[data-term],[data-q],[data-ask],[data-goto],.opt,[data-review],#next-q,button[data-candle],[data-dmode],[data-whyh],[data-news],[data-tab],#dr-next,#dr-skip,#sim-run,#sheet-close,#bk-out,#bk-in,[data-reload],#ask-clear,#ask-stop,[data-srange]');
+    var t = e.target.closest('#ms-toggle,#ol-run,#menu-btn,#menu-btn2,#search-open,#search-close,[data-term],[data-q],[data-ask],[data-goto],.opt,[data-review],#next-q,button[data-candle],[data-dmode],[data-whyh],[data-news],[data-tab],#dr-next,#dr-skip,#sim-run,#sheet-close,#bk-out,#bk-in,[data-reload],#ask-clear,#ask-stop,[data-srange],#usage-copy,#usage-reset');
     if (!t) { if (e.target.id === 'sheet') closeSheet(); return; }
     if (t.id === 'ms-toggle') { stripOpen = !stripOpen; renderStrip(); return; }
     if (t.id === 'ol-run') { runOutlookAI(); return; }
@@ -2082,7 +2191,9 @@
     if (t.id === 'next-q') { session.i++; showSession(); return; }
     if (t.dataset.candle) { state.candle = t.dataset.candle; save(); route(); return; }
     if (t.dataset.news) { e.preventDefault(); var sec = document.querySelector('#why-news-sec details'); if (sec) { sec.open = true; var li = document.getElementById('news-' + t.dataset.news); (li || sec).scrollIntoView({ behavior: 'smooth', block: 'center' }); if (li) { li.classList.add('flash'); setTimeout(function () { li.classList.remove('flash'); }, 1600); } } return; }
-    if (t.dataset.tab) { var tp = t.dataset.tab.split(':'); TAB[tp[0]] = tp[1]; if (tp[0] === 'fsm') fsMkt = tp[1]; var y2 = window.scrollY; route(); window.scrollTo(0, y2); return; }
+    if (t.id === 'usage-copy') { var txt = JSON.stringify(state.usage); var msg = $('#usage-msg'); if (navigator.clipboard) navigator.clipboard.writeText(txt).then(function () { if (msg) msg.textContent = 'コピーしました。'; }, function () { if (msg) msg.textContent = txt; }); else if (msg) msg.textContent = txt; return; }
+    if (t.id === 'usage-reset') { if (window.confirm('使用状況の記録を消しますか?')) { state.usage = { since: Date.now(), pages: {}, tabs: {} }; save(); route(); } return; }
+    if (t.dataset.tab) { countUse('tabs', t.dataset.tab); var tp = t.dataset.tab.split(':'); TAB[tp[0]] = tp[1]; if (tp[0] === 'fsm') fsMkt = tp[1]; var y2 = window.scrollY; route(); window.scrollTo(0, y2); return; }
     if (t.dataset.srange) { stockRange = +t.dataset.srange; var y2 = window.scrollY; route(); window.scrollTo(0, y2); return; }
     if (t.dataset.whyh) { whyH = t.dataset.whyh; var y = window.scrollY; route(); window.scrollTo(0, y); return; }
     if (t.dataset.dmode) { drillMode = t.dataset.dmode; drill = null; route(); return; }

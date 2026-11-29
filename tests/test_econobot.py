@@ -14,7 +14,7 @@ import sys
 import unittest
 import urllib.error
 import urllib.parse
-from datetime import datetime
+from datetime import date, datetime
 from html.parser import HTMLParser
 from unittest import mock
 
@@ -357,7 +357,8 @@ class TestEconobot(unittest.TestCase):
         # 「主な数値の上位3つ」のcontextは1段目(昨日の米国市場)と重なるため削除した(仕様8)
         self.assertEqual(p["text"], "米国経済 朝刊|利下げ観測で買い広がる")
         s = json.dumps(p, ensure_ascii=False)
-        self.assertIn("#major|主要ニュースへ", s)
+        self.assertIn("learn/#news|ニュースと公式の発表", s)   # 2026-11-30 併合: リンク先はアプリ
+        self.assertIn("learn/#home|アプリで続きを読む", s)
         self.assertIn("[規制・政策] トランプ氏", s)
         self.assertNotIn("WTI", s)
         self.assertNotIn("bp", s)
@@ -426,6 +427,40 @@ class SchemaFallbackTest(unittest.TestCase):
         self.assertIn("■答えの形", sent[1]["contents"][0]["parts"][0]["text"])    # ひな形つき
         self.assertIn("responseSchema", sent[2]["generationConfig"])              # Bはスキーマを使う
         eb._SCHEMA_REJECTED["keys"].clear()
+
+
+
+class NewsJsonTest(unittest.TestCase):
+    """2026-11-30 併合: ニュースを学習アプリへ書き出す(公式の発表つき)"""
+
+    def test_feed_items_rss2_rdf_atom(self):
+        rss2 = b"<rss><channel><item><title>Fed statement</title><link>https://x/1</link><pubDate>Wed, 29 Oct 2026 18:00:00 GMT</pubDate></item></channel></rss>"
+        rdf = ("<rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#' xmlns='http://purl.org/rss/1.0/' xmlns:dc='http://purl.org/dc/elements/1.1/'>"
+               "<item><title>金融政策決定会合</title><link>https://boj/1</link><dc:date>2026-10-30T12:00:00+09:00</dc:date></item></rdf:RDF>").encode()
+        atom = b"<feed xmlns='http://www.w3.org/2005/Atom'><entry><title>A</title><link href='https://a/1'/><updated>2026-10-01T00:00:00Z</updated></entry></feed>"
+        self.assertEqual(eb._feed_items(rss2)[0], {"title": "Fed statement", "url": "https://x/1", "time": "2026-10-30T03:00"})
+        self.assertEqual(eb._feed_items(rdf)[0]["time"], "2026-10-30T12:00")
+        self.assertEqual(eb._feed_items(atom)[0]["url"], "https://a/1")
+
+    def test_bls_calendar(self):
+        ics = ("BEGIN:VCALENDAR\nBEGIN:VEVENT\nDTSTART;VALUE=DATE:20261204\nSUMMARY:Employment Situation for November 2026\nEND:VEVENT\n"
+               "BEGIN:VEVENT\nDTSTART;VALUE=DATE:20261210\nSUMMARY:Consumer Price Index for November 2026\nEND:VEVENT\n"
+               "BEGIN:VEVENT\nDTSTART;VALUE=DATE:20261205\nSUMMARY:County Employment and Wages\nEND:VEVENT\n"
+               "BEGIN:VEVENT\nDTSTART;VALUE=DATE:20270301\nSUMMARY:Employment Situation for February\nEND:VEVENT\nEND:VCALENDAR")
+        cal = eb._bls_calendar(ics, date(2026, 11, 30))
+        self.assertEqual([(c["date"], c["what"]) for c in cal], [("2026-12-04", "米雇用統計"), ("2026-12-10", "米消費者物価指数(CPI)")])
+
+    def test_build_news_json_keeps_morning_summary(self):
+        arts = [{"title": "T1", "source": "CNBC", "url": "https://c/1", "publishedAt": "2026-11-27T21:00:00Z", "description": "d"}]
+        out = {"econ": {"ok": True, "headline": "見出し", "key_points": [{"text": "要点", "category": "株式", "why": None, "sources": [1]}],
+                        "sections": {"stock": [{"title": "t", "text": "x", "sources": [1]}]}, "upcoming": []},
+               "major": {"ok": True, "items": [{"title": "主要", "lead": "リード", "sources": [1]}]}, "econ_articles": arts, "major_articles": arts}
+        d = eb.build_news_json(out, {"feeds": {}, "calendar": [], "errors": []}, now=NOW)
+        self.assertEqual(d["econ"]["key_points"][0]["sources"][0], {"title": "T1", "source": "CNBC", "url": "https://c/1", "time": "2026-11-28T06:00", "desc": "d"})
+        self.assertEqual(d["major"][0]["text"], "リード")
+        ev = eb.build_news_json({"econ": {"ok": False}, "major": {"ok": False}, "econ_articles": [], "major_articles": []}, {"feeds": {}}, prev=d, now=NOW)
+        self.assertEqual(ev["econ"]["headline"], "見出し")      # 夕方の更新では朝の要約を残す
+        self.assertEqual(ev["major"][0]["title"], "主要")
 
 
 if __name__ == "__main__" or os.environ.get("ECONOBOT_TEST_OUT"):
@@ -1219,7 +1254,7 @@ class TimeoutResilienceTest(unittest.TestCase):
         s = json.dumps(slack, ensure_ascii=False)
         self.assertIn("今日はAIの要約を作れませんでした(数字は通常どおり)。", s)
         self.assertIn("S&amp;P 500 −0.42%", s)
-        self.assertIn("ページで数字と見出しを見る", s)
+        self.assertIn("アプリで続きを読む", s)
         self.assertNotIn("理由・指標・今後の予定", s)
         self.assertEqual(len(notified), 1)                                    # 投稿とは別の失敗通知
         self.assertIn("AIの要約", notified[0][0])

@@ -3101,7 +3101,7 @@ def build_slack_payload(page_url, econ, major, major_articles, now=None):
             blocks.append({"type": "section", "text": {"type": "mrkdwn",
                            "text": f"*今日の用語* {_slack_esc(g[0][1])}:{_slack_esc(g[0][2])}"}})
     blocks.append({"type": "section", "text": {"type": "mrkdwn",
-                   "text": (f"<{page_url}|ページで数字と見出しを見る>" if econ.get("ai_failed") else f"<{page_url}|ページで続きを読む(理由・指標・今後の予定)>") + f"  ・  <{page_url}#major|主要ニュースへ>  ・  <{page_url}learn/#home|深掘り分析>"}})
+                   "text": f"<{page_url}learn/#home|アプリで続きを読む(なぜ動いたか・データ・この先)>  ・  <{page_url}learn/#news|ニュースと公式の発表>  ・  <{page_url}|今日のページ>"}})
     head = headline if econ["ok"] else f"{date_str}(要約準備中)"
     if t:
         parts = [f"米国株 S&P 500 {t['sp_text']}"]
@@ -3245,6 +3245,158 @@ def build_outputs(now=None, econ_summarizer=None, major_summarizer=None):
             "econ_articles": econ_articles, "major_articles": major_articles, "ai_errors": ai_errors}
 
 
+# ========================================
+# 学習アプリへのニュースの書き出し(2026-11-30 EconoBot と株トレ道場の併合。learn/DESIGN_MERGE.md)
+# ========================================
+NEWS_PATH = "learn/data/news.json"
+OFFICIAL_FEEDS = [
+    ("fed", "FRB(米連邦準備制度理事会)", "https://www.federalreserve.gov/feeds/press_all.xml"),
+    ("boj", "日本銀行", "https://www.boj.or.jp/rss/whatsnew.xml"),
+]
+BLS_ICS = "https://www.bls.gov/schedule/news_release/bls.ics"
+BLS_NAMES = [   # 市場を動かす主な発表だけ(英語の名前 → 日本語)
+    ("Employment Situation", "米雇用統計"), ("Consumer Price Index", "米消費者物価指数(CPI)"),
+    ("Producer Price Index", "米生産者物価指数(PPI)"), ("Job Openings and Labor Turnover", "米求人件数(JOLTS)"),
+    ("Employment Cost Index", "米雇用コスト指数"), ("Real Earnings", "米実質賃金"), ("Productivity and Costs", "米労働生産性"),
+    ("Import and Export Price", "米輸出入物価"),
+]
+
+
+def _local(tag):
+    return tag.rsplit("}", 1)[-1]
+
+
+def _feed_items(xml_bytes, limit=8):
+    """RSS 2.0・RSS 1.0(RDF)・Atom のどれでも、見出し・リンク・日時を取り出す"""
+    root = ET.fromstring(xml_bytes)
+    out = []
+    for el in root.iter():
+        if _local(el.tag) not in ("item", "entry"):
+            continue
+        f = {_local(c.tag): c for c in el}
+        title = _strip_html((f.get("title").text if f.get("title") is not None else "") or "")
+        link = ""
+        if f.get("link") is not None:
+            link = (f["link"].text or f["link"].get("href") or "").strip()
+        when = ""
+        for k in ("pubDate", "date", "updated", "published"):
+            if f.get(k) is not None and f[k].text:
+                raw = f[k].text.strip()
+                try:
+                    dt = email.utils.parsedate_to_datetime(raw)
+                except (TypeError, ValueError, IndexError):
+                    try:
+                        dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+                    except ValueError:
+                        dt = None
+                if dt:
+                    if dt.tzinfo is None:
+                        dt = dt.replace(tzinfo=timezone.utc)
+                    when = dt.astimezone(JST).strftime("%Y-%m-%dT%H:%M")
+                break
+        if title and link:
+            out.append({"title": title, "url": link, "time": when})
+    out.sort(key=lambda x: x["time"], reverse=True)
+    return out[:limit]
+
+
+def _bls_calendar(ics_text, today, days=45):
+    """BLS の公式の発表予定(ICS)から、主な発表を今日から days 日先まで"""
+    out = []
+    for ev in ics_text.split("BEGIN:VEVENT")[1:]:
+        m_d = re.search(r"DTSTART[^:\r\n]*:(\d{8})(?:T(\d{4}))?", ev)
+        m_s = re.search(r"SUMMARY[^:\r\n]*:([^\r\n]+)", ev)
+        if not m_d or not m_s:
+            continue
+        d = datetime.strptime(m_d.group(1), "%Y%m%d").date()
+        if not (today <= d <= today + timedelta(days=days)):
+            continue
+        summ = m_s.group(1).strip()
+        ja = next((j for e, j in BLS_NAMES if e.lower() in summ.lower()), None)
+        if ja:
+            out.append({"date": d.isoformat(), "what": ja, "detail": summ, "src": "米労働統計局(BLS)", "time": "米東部 8:30(日本時間 22:30、夏は21:30)"})
+    return sorted(out, key=lambda x: x["date"])
+
+
+def fetch_official(now=None):
+    """公式の発表(中央銀行の新着・統計機関の発表予定)。取れないものは空のまま(画面は「取得できませんでした」)"""
+    now = now or datetime.now(JST)
+    off = {"feeds": {}, "calendar": [], "errors": []}
+    for key, name, url in OFFICIAL_FEEDS:
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": _UA})
+            with urllib.request.urlopen(req, timeout=20) as r:
+                off["feeds"][key] = {"name": name, "items": _feed_items(r.read())}
+        except Exception as e:
+            off["errors"].append(f"{name}: {type(e).__name__}")
+    try:
+        req = urllib.request.Request(BLS_ICS, headers={"User-Agent": "Mozilla/5.0 (compatible; EconoBot/1.0; economic calendar reader)"})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            off["calendar"] = _bls_calendar(r.read().decode("utf-8", "ignore"), now.date())
+    except Exception as e:
+        off["errors"].append(f"米労働統計局(BLS): {type(e).__name__}")
+    print(f"  公式の発表: " + "・".join(f"{v['name']} {len(v['items'])}件" for v in off["feeds"].values())
+          + f"・発表予定 {len(off['calendar'])}件" + (f"(取れない: {', '.join(off['errors'])})" if off["errors"] else ""))
+    return off
+
+
+def _art(a):
+    t = a.get("publishedAt") or ""
+    try:
+        t = datetime.fromisoformat(t.replace("Z", "+00:00")).astimezone(JST).strftime("%Y-%m-%dT%H:%M")
+    except ValueError:
+        pass
+    return {"title": a.get("title") or "", "source": a.get("source") or "", "url": a.get("url") or "", "time": t,
+            "desc": (a.get("description") or "")[:200]}
+
+
+def _with_sources(line, articles):
+    """要約の1文の出典(記事番号)を、媒体・時刻・URLにする"""
+    x = dict(line)
+    x["sources"] = [_art(articles[n - 1]) for n in (line.get("sources") or []) if isinstance(n, int) and 0 < n <= len(articles)]
+    return x
+
+
+def build_news_json(out, official, prev=None, now=None):
+    """学習アプリのニュースの画面のデータ。econ・major が無い(夕方の更新)時は、前回の朝の要約を残す"""
+    now = now or datetime.now(JST)
+    ea, ma = out.get("econ_articles") or [], out.get("major_articles") or []
+    econ, major = out.get("econ"), out.get("major")
+    doc = {"updated": now.strftime("%Y-%m-%dT%H:%M+09:00"), "official": official,
+           "articles": {"econ": [_art(a) for a in ea[:25]], "major": [_art(a) for a in ma[:20]]}}
+    if econ and econ.get("ok"):
+        doc["econ"] = {"headline": econ.get("headline"), "summary_at": doc["updated"],
+                       "key_points": [_with_sources(k, ea) for k in econ.get("key_points") or []],
+                       "sections": {k: [_with_sources(x, ea) for x in v] for k, v in (econ.get("sections") or {}).items()},
+                       "upcoming": econ.get("upcoming") or []}
+    elif prev and prev.get("econ"):
+        doc["econ"] = prev["econ"]
+    if major and major.get("ok"):
+        doc["major"] = [_with_sources(dict(it, text=it.get("lead") or it.get("text") or ""), ma) for it in major.get("items") or []]
+    elif prev and prev.get("major"):
+        doc["major"] = prev["major"]
+    return doc
+
+
+def publish_news_json(out, now=None):
+    """news.json を書き出す。失敗しても投稿・ほかの更新は止めない"""
+    try:
+        prev = None
+        try:
+            _, body = _gh_get_file(NEWS_PATH)
+            prev = json.loads((body or b"{}").decode("utf-8"))
+        except Exception:
+            prev = None
+        doc = build_news_json(out, fetch_official(now), prev, now)
+        _gh_put_file(NEWS_PATH, json.dumps(doc, ensure_ascii=False, separators=(",", ":")).encode("utf-8"),
+                     f"📰 学習アプリのニュース: {doc['updated'][:16]}")
+        print(f"  ニュース(アプリ): 要点 {len((doc.get('econ') or {}).get('key_points') or [])}件・主要 {len(doc.get('major') or [])}件・元記事 {len(doc['articles']['econ'])}件")
+        return True
+    except Exception as e:
+        print(f"  [WARN] 学習アプリのニュースの書き出しに失敗: {type(e).__name__}: {e}")
+        return False
+
+
 def learn_only():
     """手動実行で learn_only が指定された時: 学習アプリのデータ(市場データと深掘り分析)だけを作り直す。
     ページの公開・Slackへの投稿・投稿済みの記録はしない。ニュースは要約せず、見出しと概要をそのまま深掘り分析に渡す"""
@@ -3253,6 +3405,7 @@ def learn_only():
     out = {"econ": {"ok": False}, "major": {"ok": False},
            "econ_articles": usable_econ_articles(fetch_news(rss)), "major_articles": usable_major_articles(fetch_major_news(rss))}
     print(f"  ニュース: 経済{len(out['econ_articles'])}件・主要{len(out['major_articles'])}件")
+    publish_news_json(out)
     learn_data = publish_market_json({"ok": False})
     import deep_dive
     ok = deep_dive.publish_analysis(out, learn_data or None)
@@ -3390,6 +3543,8 @@ def main():
             print(f"  [WARN] 投稿済みの記録を書けない({type(e).__name__}: {e})")
             warnings.append(f"投稿は済みましたが、投稿済みの記録を書けませんでした({type(e).__name__})。予備の起動で二重に投稿される場合があります")
 
+        print("📰 学習アプリのニュースを書き出し中...")
+        publish_news_json(out)
         print("📈 学習アプリ用の市場データを更新中...")
         learn_data = None
         try:
