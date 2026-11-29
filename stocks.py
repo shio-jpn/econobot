@@ -465,7 +465,8 @@ def judge(v, ind, sec, sector, short=None, div=None):
     if v["pe"] and sec.get("pe"):
         r = v["pe"] / sec["pe"]
         s = _band(r, [0.7, 0.9, 1.11, 1.4], [2, 1, 0, -1, -2])
-        add("pe_sector", "業種と比べたPER", s, 2.5, f"業種({sector})の中央値 {f1(sec['pe'])}倍に対し {f1(v['pe'])}倍({f1(r * 100, 0)}%)。"
+        # 検証(2026-11-29): 3か月後の差ほぼ0 → 重みを下げた
+        add("pe_sector", "業種と比べたPER", s, 1.0, f"業種({sector})の中央値 {f1(sec['pe'])}倍に対し {f1(v['pe'])}倍({f1(r * 100, 0)}%)。"
             + ("業種の中で割安です。" if s > 0 else "業種の中で割高です。" if s < 0 else "業種並みです。"))
     # 3. 成長を割り引いた見方(PEG、予想PERと実績PERの差、EPSの伸び)
     if v["peg"] and 0 < v["peg"] <= 10:   # 10を超えるPEGは成長率の分母が小さすぎて意味を持たない(データの歪み)
@@ -474,16 +475,20 @@ def judge(v, ind, sec, sector, short=None, div=None):
     if v["pe"] and v["fpe"]:
         g = (v["pe"] / v["fpe"] - 1) * 100
         s = _band(g, [-10, 0, 15, 40], [-1, 0, 0, 1, 2])
-        add("fwd", "利益の伸びの見込み", s, 1.5, f"予想PER {f1(v['fpe'])}倍は実績PER {f1(v['pe'])}倍より" + (f"低く、来期の利益が約{f1(g, 0)}%伸びる見込みです。" if g > 0 else f"高く、来期の利益は減る見込みです(約{f1(-g, 0)}%)。"))
+        # 検証(2026-11-29): 3か月後に逆向き(−2.6%)だったため、点数に入れず参考にする
+        parts.append({"key": "fwd", "name": "利益の伸びの見込み(参考・点数に入れない)", "score": None, "w": 0, "text": f"予想PER {f1(v['fpe'])}倍は実績PER {f1(v['pe'])}倍より" + (f"低く、来期の利益が約{f1(g, 0)}%伸びる見込みです。" if g > 0 else f"高く、来期の利益は減る見込みです(約{f1(-g, 0)}%)。")
+                      + "過去の検証では、この差で先の株価を当てる力は見られませんでした。"})
     # 4. 業種と比べたEV/EBITDA(金融は使わない)・PBR(金融は重く)
     if not fin and v["ev_ebitda"] and v["ev_ebitda"] > 0 and sec.get("ev_ebitda"):
         r = v["ev_ebitda"] / sec["ev_ebitda"]
         s = _band(r, [0.7, 0.9, 1.11, 1.4], [2, 1, 0, -1, -2])
-        add("ev", "業種と比べたEV/EBITDA", s, 1.5, f"EV/EBITDA {f1(v['ev_ebitda'])}倍(業種の中央値 {f1(sec['ev_ebitda'])}倍)。借金も含めた会社全体の値段を、稼ぐ力で割った倍率です。")
+        # 検証: 3か月後の差 +0.6% と弱い
+        add("ev", "業種と比べたEV/EBITDA", s, 1.0, f"EV/EBITDA {f1(v['ev_ebitda'])}倍(業種の中央値 {f1(sec['ev_ebitda'])}倍)。借金も含めた会社全体の値段を、稼ぐ力で割った倍率です。")
     if v["pb"] and v["pb"] > 0 and sec.get("pb"):
         r = v["pb"] / sec["pb"]
         s = _band(r, [0.7, 0.9, 1.11, 1.4], [2, 1, 0, -1, -2])
-        add("pb", "業種と比べたPBR", s, 2.5 if fin else 0.8, f"PBR {f1(v['pb'], 2)}倍(業種の中央値 {f1(sec['pb'], 2)}倍)。" + ("金融は資産の価値で比べるのが基本です。" if fin else ""))
+        # 検証: 3か月後の差 +1.9% → 金融以外も重く
+        add("pb", "業種と比べたPBR", s, 2.5 if fin else 1.5, f"PBR {f1(v['pb'], 2)}倍(業種の中央値 {f1(sec['pb'], 2)}倍)。" + ("金融は資産の価値で比べるのが基本です。" if fin else ""))
     # 5. 現金を生む力
     if not fin and v["fcf_yield"] is not None:
         s = _band(v["fcf_yield"], [1, 2, 4, 6], [-2, -1, 0, 1, 2])
@@ -491,14 +496,15 @@ def judge(v, ind, sec, sector, short=None, div=None):
     # 6. 自分の過去のPSR(赤字の会社はこちらを重く)
     if v["ps_pct"] is not None:
         s = _band(v["ps_pct"], [20, 40, 61, 81], [2, 1, 0, -1, -2])
-        add("ps_hist", "自分の過去のPSR", s, 2 if not v["pe"] else 0.8, f"PSR(時価総額÷売上){f1(v['ps'], 1)}倍は、過去の記録の中で"
+        # 検証: 3か月後の差 +2.2% → 重く
+        add("ps_hist", "自分の過去のPSR", s, 2, f"PSR(時価総額÷売上){f1(v['ps'], 1)}倍は、過去の記録の中で"
             + ("最も低い水準です。" if v['ps_pct'] == 0 else "最も高い水準です。" if v['ps_pct'] >= 100 else f"下から{v['ps_pct']}%の位置です。"))
-    tw = sum(p["w"] for p in parts)
-    score = sum(p["score"] * p["w"] for p in parts) / tw if tw else None
+    sp = [p for p in parts if p.get("score") is not None and p.get("w")]   # 参考(点数に入れない)の項目は除く
+    tw = sum(p["w"] for p in sp)
+    score = sum(p["score"] * p["w"] for p in sp) / tw if tw else None
     label = None if score is None else "割安" if score >= 1.0 else "やや割安" if score >= 0.35 else "妥当" if score > -0.35 else "やや割高" if score > -1.0 else "割高"
-    conf = "高" if tw >= 9 and len(parts) >= 5 else "中" if tw >= 5 else "低"
-    if conf == "高" and (v.get("pe_n") or 0) < 6:
-        conf = "中"   # 自分の過去の記録が少ない(日本株は4回ほど)時は、確信度を上げすぎない
+    # 確信度は「中」まで(2026-11-29 検証: 割安・割高の判断で3か月後の指数との差を当てる力は弱い。1か月では見られない)
+    conf = "中" if tw >= 5 else "低"
     # 値位置(テクニカル): 割安かどうかとは別の軸
     t = 0
     tn = []
@@ -608,8 +614,9 @@ def judge_etf(bv, mkt_pe, ind, lev, desc, under_ind=None):
             r = bv["pe"] / mkt_pe
             s = _band(r, [0.8, 0.95, 1.15, 1.5], [1, 0, 0, -1, -1])   # 業種は構造的に倍率が違うので、点数の幅を小さく・重みを軽く
             add("vs_mkt", "市場全体と比べたPER", s, 0.8, f"推計の実績PER {f1(bv['pe'])}倍は、市場全体(この一覧の同じ市場の銘柄)の{f1(mkt_pe)}倍の{f1(r * 100, 0)}%です。成長の速い業種はもともと高めです。")
-    tw = sum(p["w"] for p in parts)
-    score = sum(p["score"] * p["w"] for p in parts) / tw if tw else None
+    sp = [p for p in parts if p.get("score") is not None and p.get("w")]   # 参考(点数に入れない)の項目は除く
+    tw = sum(p["w"] for p in sp)
+    score = sum(p["score"] * p["w"] for p in sp) / tw if tw else None
     label = None if score is None else "割安" if score >= 1.0 else "やや割安" if score >= 0.35 else "妥当" if score > -0.35 else "やや割高" if score > -1.0 else "割高"
     # 値位置は個別株と同じ見方
     base = judge({"pe": None, "pe_pct": None, "pe_n": 0, "peg": None, "fpe": None, "ev_ebitda": None, "pb": None, "fcf_yield": None, "ps_pct": None,
