@@ -359,7 +359,10 @@
   }
   if (typeof setInterval === 'function') setInterval(refreshData, 5 * 60 * 1000);
   if (typeof navigator !== 'undefined' && navigator.serviceWorker && typeof location !== 'undefined' && /^https:$|^http:$/.test(location.protocol) && /github\.io$|^localhost$/.test(location.hostname)) {
-    navigator.serviceWorker.register('sw.js').catch(function () {});
+    var hadSW = !!navigator.serviceWorker.controller, reloaded = false;
+    navigator.serviceWorker.register('sw.js').then(function (r) { if (r && r.update) r.update(); }).catch(function () {});
+    // 新しい版のサービスワーカーに切り替わったら、1回だけ読み直して新しい画面を出す(2026-11-29)
+    navigator.serviceWorker.addEventListener('controllerchange', function () { if (hadSW && !reloaded) { reloaded = true; location.reload(); } });
   }
   if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('visibilitychange', function () { if (!document.hidden) refreshData(); });
   var TRK = null, trkReady = false;
