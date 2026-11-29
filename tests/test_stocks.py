@@ -66,5 +66,44 @@ class StocksTest(unittest.TestCase):
             self.assertTrue(os.path.exists(os.path.join(d, "s", "AAA.json")))
 
 
+class BadTickTest(unittest.TestCase):
+    def test_drop_bad_ticks(self):
+        rs = rows(40)
+        rs[20][4] /= 100   # 誤ったデータ(1/100)
+        rs[21][4] /= 100
+        rs[30][4] *= 0.62  # レバレッジ型の大きな1日の動き(−38%)は残す
+        out = S.drop_bad_ticks(rs)
+        self.assertEqual(len(out), 38)
+        self.assertIn(rs[30], out)
+
+
+class EtfTest(unittest.TestCase):
+    def _got(self):
+        up = S.indicators(rows())
+        g = {}
+        for i, sym in enumerate(["A1", "A2", "A3", "A4"]):
+            val = S.valuation(ts([20, 22, 24, 26, 28, 30, 32, 34, 18 + i], fpe=15, peg=1.0, fcf=3e9, mcap=1e11 * (i + 1)))
+            g[sym] = ("名" + sym, "半導体", "us", {"exchangeName": "NMS"}, rows(), up, val)
+        return g
+
+    def test_basket_and_leverage(self):
+        got = self._got()
+        bv = S.basket_valuation(list(got.items()))
+        self.assertEqual(bv["n"], 4)
+        self.assertTrue(15 < bv["pe"] < 22)
+        self.assertEqual(bv["members"][0][0], "A4")                     # 時価総額の大きい順
+        chart = lambda s, r="2y": ({"longName": s}, rows(step=-0.1 if s == "BEAR" else 0.2))   # noqa: E731
+        etfs = [("IDX", "指数", "半導体株", "semi", 1, None), ("BULL", "3倍", "半導体株の3倍", "semi", 3, "IDX"),
+                ("BEAR", "逆3倍", "半導体株の−3倍", "semi", -3, "IDX"), ("GOLD", "金", "金", None, 1, None)]
+        docs, idx = S.build_etfs(got, chart=chart, sleep=0, etfs=etfs)
+        self.assertIn(docs["IDX"]["judge"]["label"], ("割安", "やや割安"))
+        self.assertIsNotNone(docs["BULL"]["judge"]["lev"])
+        self.assertIn("長く持つものではありません", docs["BULL"]["judge"]["summary"])
+        self.assertIn("インバース", docs["BEAR"]["judge"]["summary"])
+        self.assertIn("元の指数は上昇トレンド", docs["BEAR"]["judge"]["summary"])   # 逆型でも値位置は元の指数で書く
+        self.assertIsNone(docs["GOLD"]["judge"]["label"])
+        self.assertTrue(all(x["etf"] for x in idx))
+
+
 if __name__ == "__main__":
     unittest.main()

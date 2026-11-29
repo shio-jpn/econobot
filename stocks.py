@@ -94,6 +94,34 @@ UNIVERSE = [
     ("8801.T", "三井不動産", "不動産", "jp"), ("8802.T", "三菱地所", "不動産", "jp"),
 ]
 BENCH = {"us": "SPY", "jp": "1306.T"}
+
+# 人気のETF(2026-11-29 Shio「SOXXやSOXLなどの人気ETFも検索できるように」)
+# ETFにはPERの時系列が無いので、中身に近い銘柄(上の一覧)のPER等から推計する。basket=推計に使う銘柄の集まり(None=利益で測れない)
+# (ティッカー, 日本語名, 中身の説明, basket, レバレッジ, 元の指数のETF)
+ETFS = [
+    ("SPY", "SPDR S&P 500", "S&P 500", "sp", 1, None), ("VOO", "バンガード S&P 500", "S&P 500", "sp", 1, None),
+    ("VTI", "バンガード 米国株式全体", "米国株全体", "sp", 1, None), ("DIA", "SPDR ダウ平均", "ダウ平均", "sp", 1, None),
+    ("QQQ", "インベスコ QQQ(ナスダック100)", "ナスダック100", "nasdaq", 1, None), ("IWM", "iシェアーズ ラッセル2000", "米国小型株", None, 1, None),
+    ("SOXX", "iシェアーズ 半導体", "米国の半導体株", "semi", 1, None), ("SMH", "ヴァンエック 半導体", "世界の半導体株", "semi", 1, None),
+    ("XLK", "テクノロジー・セレクト", "米国のテクノロジー株", "tech", 1, None), ("XLF", "金融セレクト", "米国の金融株", "fin", 1, None),
+    ("XLE", "エネルギー・セレクト", "米国のエネルギー株", "energy", 1, None), ("ARKK", "ARK イノベーション", "成長株(アクティブ)", None, 1, None),
+    ("VYM", "バンガード 米国高配当", "米国の高配当株", "sp", 1, None), ("SCHD", "シュワブ 米国配当株", "米国の配当成長株", "sp", 1, None),
+    ("EEM", "iシェアーズ 新興国株", "新興国株", None, 1, None), ("GLD", "SPDR ゴールド", "金(ゴールド)", None, 1, None),
+    ("TLT", "iシェアーズ 米国債20年超", "米国の長期国債", None, 1, None),
+    ("SOXL", "ディレクシオン 半導体ブル3倍", "米国の半導体株の3倍", "semi", 3, "SOXX"), ("SOXS", "ディレクシオン 半導体ベア3倍", "米国の半導体株の−3倍", "semi", -3, "SOXX"),
+    ("TQQQ", "プロシェアーズ ウルトラプロQQQ", "ナスダック100の3倍", "nasdaq", 3, "QQQ"), ("SQQQ", "プロシェアーズ ウルトラプロ・ショートQQQ", "ナスダック100の−3倍", "nasdaq", -3, "QQQ"),
+    ("SPXL", "ディレクシオン S&P 500 ブル3倍", "S&P 500の3倍", "sp", 3, "SPY"), ("TECL", "ディレクシオン テクノロジー・ブル3倍", "米国のテクノロジー株の3倍", "tech", 3, "XLK"),
+    ("1306.T", "TOPIX連動型上場投信", "TOPIX", "jp", 1, None), ("1321.T", "日経225連動型上場投信", "日経平均", "jp", 1, None),
+    ("1489.T", "日経高配当株50", "日本の高配当株", "jp", 1, None), ("1570.T", "日経レバレッジ指数ETF", "日経平均の2倍", "jp", 2, "1321.T"),
+    ("1357.T", "日経ダブルインバース", "日経平均の−2倍", "jp", -2, "1321.T"), ("2558.T", "MAXIS 米国株式(S&P500)", "S&P 500(円建て)", "sp", 1, None),
+]
+BASKET = {   # 推計に使う銘柄の集まり(業種名か市場)
+    "sp": lambda g: g[2] == "us", "jp": lambda g: g[2] == "jp",
+    "semi": lambda g: g[2] == "us" and g[1] == "半導体",
+    "tech": lambda g: g[2] == "us" and g[1] in ("半導体", "ソフトウェア", "ハードウェア"),
+    "nasdaq": lambda g: g[2] == "us" and (g[3].get("exchangeName") or "") in ("NMS", "NGM", "NCM", "NAS"),   # ナスダックに上場している銘柄
+    "fin": lambda g: g[2] == "us" and g[1] == "金融", "energy": lambda g: g[2] == "us" and g[1] == "エネルギー",
+}
 TS_TYPES = ["trailingPeRatio", "trailingForwardPeRatio", "trailingPegRatio", "trailingPbRatio", "trailingPsRatio",
             "trailingEnterprisesValueEBITDARatio", "trailingEnterprisesValueRevenueRatio", "trailingMarketCap",
             "quarterlyDilutedEPS", "quarterlyTotalRevenue", "annualTotalRevenue", "annualNetIncome", "annualFreeCashFlow"]
@@ -124,7 +152,22 @@ def fetch_chart(sym, rng="2y"):
             continue
         dt = datetime.fromtimestamp(t + (r["meta"].get("gmtoffset") or 0), timezone.utc).strftime("%Y-%m-%d")
         rows.append([dt, q["open"][i], q["high"][i], q["low"][i], c, q["volume"][i] or 0])
-    return r["meta"], rows
+    return r["meta"], drop_bad_ticks(rows)
+
+
+def drop_bad_ticks(rows, lo=0.4, hi=2.5, k=5):
+    """前後の終値の中央値から桁違いに離れた日(誤ったデータ)を除く。1321.T は2日だけ値が1/100になっていた(2026-10)。
+    レバレッジ型の1日の大きな動き(±40%程度)は残る"""
+    c = [r[4] for r in rows]
+    out = []
+    for i, r in enumerate(rows):
+        nb = c[max(0, i - k):i] + c[i + 1:i + 1 + k]
+        if len(nb) >= 4:
+            m = sorted(nb)[len(nb) // 2]
+            if m and not (lo <= r[4] / m <= hi):
+                continue
+        out.append(r)
+    return out
 
 
 def fetch_ts(sym, now=None):
@@ -426,6 +469,148 @@ def judge(v, ind, sec, sector, short=None):
             "parts": parts, "trader": trader, "investor": investor, "changes": changes}
 
 
+# ---------- ETF ----------
+def basket_valuation(members):
+    """中身に近い銘柄の集まりから、ETFのPER等を推計する。PERは時価総額の加重(調和平均)、過去との比較は各銘柄の百分位の時価総額加重"""
+    ms = [(sym, g) for sym, g in members if g[6].get("mcap")]
+    if len(ms) < 3:
+        return None
+    tot = sum(g[6]["mcap"] for _, g in ms)
+
+    def harmonic(key):
+        xs = [(g[6]["mcap"], g[6][key]) for _, g in ms if g[6].get(key) and g[6][key] > 0]
+        cap = sum(m for m, _ in xs)
+        return cap / sum(m / v for m, v in xs) if xs and cap / tot >= 0.5 else None
+    pp = [(g[6]["mcap"], g[6]["pe_pct"]) for _, g in ms if g[6].get("pe_pct") is not None]
+    top = sorted(ms, key=lambda x: -x[1][6]["mcap"])[:8]
+    return {"pe": harmonic("pe"), "fpe": harmonic("fpe"), "pb": harmonic("pb"), "ps": harmonic("ps"), "ev_ebitda": harmonic("ev_ebitda"),
+            "peg": median([g[6]["peg"] for _, g in ms if g[6].get("peg") and 0 < g[6]["peg"] <= 10]),
+            "pe_pct": round(sum(m * p for m, p in pp) / sum(m for m, _ in pp)) if pp else None, "pe_n": len(pp),
+            "eps_yoy": median([g[6]["eps_yoy"] for _, g in ms if g[6].get("eps_yoy") is not None]),
+            "n": len(ms), "members": [[sym, g[0], round(g[6]["mcap"] * 100 / tot, 1), g[6].get("pe") and round(g[6]["pe"], 1), g[6].get("pe_pct")] for sym, g in top]}
+
+
+def judge_etf(bv, mkt_pe, ind, lev, desc, under_ind=None):
+    parts = []
+
+    def add(key, name, score, w, text):
+        if score is not None:
+            parts.append({"key": key, "name": name, "score": score, "w": w, "text": text})
+    if bv:
+        if bv["pe_pct"] is not None:
+            s = _band(bv["pe_pct"], [20, 40, 61, 81], [2, 1, 0, -1, -2])
+            add("pe_hist", "中身の銘柄の、自分の過去との比較", s, 3, f"中身に近い{bv['n']}銘柄の実績PERは、それぞれの過去の記録の中で平均すると下から{bv['pe_pct']}%の位置(時価総額で加重)。"
+                + ("中身が自分の過去より安い水準です。" if s > 0 else "中身が自分の過去より高い水準です。" if s < 0 else "中身は過去の平均的な水準です。"))
+        if bv["pe"] and bv["fpe"]:
+            g = (bv["pe"] / bv["fpe"] - 1) * 100
+            s = _band(g, [-10, 0, 15, 40], [-1, 0, 0, 1, 2])
+            add("fwd", "中身の利益の伸びの見込み", s, 1.5, f"推計の予想PER {f1(bv['fpe'])}倍は実績PER {f1(bv['pe'])}倍より" + (f"低く、利益が約{f1(g, 0)}%伸びる見込みです。" if g > 0 else f"高く、利益は減る見込みです。"))
+        if bv["peg"]:
+            s = _band(bv["peg"], [1, 1.5, 2, 3], [2, 1, 0, -1, -2])
+            add("peg", "成長を割り引いた割安さ(PEGの中央値)", s, 2, f"中身の銘柄のPEGの中央値は{f1(bv['peg'], 2)}。1未満は成長に比べて割安、2を超えると成長を織り込み過ぎと読まれます。")
+        if bv["pe"] and mkt_pe:
+            r = bv["pe"] / mkt_pe
+            s = _band(r, [0.8, 0.95, 1.15, 1.5], [1, 0, 0, -1, -1])   # 業種は構造的に倍率が違うので、点数の幅を小さく・重みを軽く
+            add("vs_mkt", "市場全体と比べたPER", s, 0.8, f"推計の実績PER {f1(bv['pe'])}倍は、市場全体(この一覧の同じ市場の銘柄)の{f1(mkt_pe)}倍の{f1(r * 100, 0)}%です。成長の速い業種はもともと高めです。")
+    tw = sum(p["w"] for p in parts)
+    score = sum(p["score"] * p["w"] for p in parts) / tw if tw else None
+    label = None if score is None else "割安" if score >= 1.0 else "やや割安" if score >= 0.35 else "妥当" if score > -0.35 else "やや割高" if score > -1.0 else "割高"
+    # 値位置は個別株と同じ見方
+    base = judge({"pe": None, "pe_pct": None, "pe_n": 0, "peg": None, "fpe": None, "ev_ebitda": None, "pb": None, "fcf_yield": None, "ps_pct": None,
+                  "pe_med": None, "eps_yoy": bv and bv.get("eps_yoy")}, ind, {}, "")
+    tech = base["tech"]
+    if lev != 1 and under_ind:
+        tech = judge({"pe": None, "pe_pct": None, "pe_n": 0, "peg": None, "fpe": None, "ev_ebitda": None, "pb": None, "fcf_yield": None, "ps_pct": None,
+                      "pe_med": None, "eps_yoy": None}, under_ind, {}, "")["tech"]
+        tech = dict(tech, notes=["元の指数の値位置"] + tech["notes"])
+    if label is None:
+        summary = f"{desc}は利益で値段を測れない(または中身の推計に使える銘柄が少ない)ため、割安・割高は判断しません。値位置({tech['trend']})を参考にしてください。"
+    else:
+        summary = f"中身({desc})を業績から見ると{label}(中身に近い銘柄からの推計)。{'元の指数' if lev != 1 else '株価'}は{tech['trend']}です。"
+        if label in ("割安", "やや割安") and tech["trend"] == "下落トレンド":
+            summary += "割安でも下落が続いている時は、下げ止まりを確かめてからが定石です。"
+        elif label in ("割高", "やや割高") and tech["trend"] == "上昇トレンド":
+            summary += "割高でも勢いが支えている状態で、期待が崩れた時の下げは大きくなりやすいです。"
+    lv = None
+    if lev != 1:
+        sig = (under_ind or ind).get("vol20")
+        vol = (under_ind or {}).get("vol1y") or sig
+        # 毎日の倍率の調整による目減り: 指数が横ばいでも1年で約 1−exp(−k·σ²) 減る(k=L(L−1)/2、インバースは k=|L|(|L|+1)/2)
+        k = abs(lev) * (abs(lev) - 1 if lev > 0 else abs(lev) + 1) / 2
+        drag = (1 - math.exp(-k * (vol / 100) ** 2)) * 100 if vol and vol < 200 else None
+        real = ind.get("r12m")
+        und = (under_ind or {}).get("r12m")
+        lv = {"lev": lev, "vol": vol and round(vol, 1), "drag": drag and round(drag, 1), "r12m": real and round(real, 1), "under_r12m": und and round(und, 1),
+              "ideal": und is not None and round(lev * und, 1) or None}
+        inv = lev < 0
+        summary += (f" この判断は元の指数についてのものです。{'インバース(逆)型は、指数が下がると上がります。指数が割高な時に下げに備える道具ですが、' if inv else ''}"
+                    f"{abs(lev)}倍型は毎日の値動きの{abs(lev)}倍を目指すため、上げ下げを繰り返すと目減りします"
+                    + (f"(今の元の指数の変動率 年{vol:.0f}%では、指数が1年横ばいでも約{drag:.0f}%目減りする計算)" if drag else "") + "。数日〜数週の短期の売買向けで、長く持つものではありません。")
+        if real is not None and und is not None:
+            summary += f" 実際、直近1年の騰落は{real:+.1f}%で、元の指数({und:+.1f}%)の{lev}倍({lev * und:+.1f}%)とずれています。"
+    trader = (f"{tech['trend']}。" + ("レバレッジ型は損失も速いため、損切りの幅を先に決め、1回の金額を小さくするのが鉄則です。" if lev != 1 else
+                                     "指数のETFは個別株より値動きが穏やかで、トレンドに沿って200日線を目安に持つ・外すを決める使い方が基本です。")
+              + (f" 1日の平均の値幅は約{ind['atr']:.1f}%で、損切りはその2倍(約{ind['atr'] * 2:.1f}%)が目安です。" if ind.get("atr") else ""))
+    investor = ("長く持つ道具ではありません(目減りするため)。" if lev != 1 else
+                "数か月〜数年で見ると、" + ("中身が割安な時期に分けて買うと、平均の取得価格を下げられます。" if label in ("割安", "やや割安") else
+                                          "中身が割高な時期は、一度に買わず積み立てで時間を分けるのが無難です。" if label in ("割高", "やや割高") else
+                                          "決めた比率で積み立てを続け、配分を定期的に戻すのが基本です。"))
+    changes = []
+    if ind.get("sma200"):
+        changes.append(f"終値が200日線({ind['sma200']:,.2f})を{'割り込む' if (ind.get('d200') or 0) > 0 else '取り戻す'}と、トレンドの判断が変わります")
+    if bv and bv.get("members"):
+        changes.append("中身の上位(" + "・".join(m[0] for m in bv["members"][:3]) + ")の決算と株価が、この判断を大きく動かします")
+    conf = "中" if tw >= 5 else "低"
+    return {"label": label, "score": None if score is None else round(score, 2), "conf": conf, "tech": tech, "summary": summary,
+            "parts": parts, "trader": trader, "investor": investor, "changes": changes, "lev": lv}
+
+
+def build_etfs(got, chart=fetch_chart, sleep=0.3, now=None, etfs=None):
+    now = now or datetime.now(JST)
+    etfs = ETFS if etfs is None else etfs
+    raw = {}
+    for e in etfs:
+        try:
+            meta, rows = chart(e[0], "2y")
+            if len(rows) < 60:
+                raise ValueError("日足が少ない")
+            ind = indicators(rows)
+            c = [r[4] for r in rows][-253:]
+            if len(c) > 30:
+                rs = [math.log(c[i] / c[i - 1]) for i in range(1, len(c)) if c[i - 1]]
+                rs = [x for x in rs if abs(x) < 0.25]   # 分割・併合や誤ったデータの日を除く(1321.T は日足に飛びがある)
+                mu = sum(rs) / len(rs)
+                ind["vol1y"] = math.sqrt(sum((x - mu) ** 2 for x in rs) / (len(rs) - 1)) * math.sqrt(252) * 100
+            raw[e[0]] = (e, meta, rows, ind)
+        except Exception as ex:
+            print(f"  [WARN] ETF {e[0]} を取れない: {type(ex).__name__}: {ex}")
+        if sleep:
+            time.sleep(sleep)
+    docs, index = {}, []
+    mkt_pe = {}
+    for m in ("us", "jp"):
+        bv = basket_valuation([(s, g) for s, g in got.items() if g[2] == m])
+        mkt_pe[m] = bv and bv["pe"]
+    for sym, (e, meta, rows, ind) in raw.items():
+        _, ja, desc, basket, lev, under = e
+        mkt = "jp" if sym.endswith(".T") else "us"
+        bv = basket_valuation([(s, g) for s, g in got.items() if BASKET[basket](g)]) if basket else None
+        ui = raw[under][3] if under and under in raw else None
+        jd = judge_etf(bv, mkt_pe.get("jp" if basket == "jp" else "us"), ind, lev, desc, ui)
+        val = {"pe": bv and bv["pe"], "fpe": bv and bv["fpe"], "peg": bv and bv["peg"], "pb": bv and bv["pb"], "ps": bv and bv["ps"],
+               "ev_ebitda": bv and bv["ev_ebitda"], "pe_pct": bv and bv["pe_pct"], "eps_yoy": bv and bv["eps_yoy"], "basket": True}
+        doc = {"sym": sym, "name": ja, "en": meta.get("longName") or meta.get("shortName") or sym, "sector": "ETF", "mkt": mkt, "etf": True,
+               "desc": desc, "lev": lev, "under": under, "members": bv and bv["members"], "basket_n": bv and bv["n"],
+               "cur": meta.get("currency"), "exch": meta.get("fullExchangeName") or meta.get("exchangeName"), "updated": now.strftime("%Y-%m-%dT%H:%M+09:00"),
+               "px": [[r[0], _r(r[1]), _r(r[2]), _r(r[3]), _r(r[4]), r[5]] for r in rows[-260:]],
+               "ind": {k: (_r(v) if isinstance(v, float) else v) for k, v in ind.items()},
+               "val": {k: (_r(v, 3) if isinstance(v, float) else v) for k, v in val.items()}, "sec": {}, "short_ratio": None, "judge": jd}
+        docs[sym] = doc
+        index.append({"sym": sym, "name": ja, "en": doc["en"], "sector": "ETF", "mkt": mkt, "label": jd["label"], "score": jd["score"],
+                      "last": doc["ind"]["last"], "chg1": doc["ind"]["chg1"], "etf": True, "lev": lev})
+    return docs, index
+
+
 def _r(x, d=2):
     return None if x is None else round(x, d)
 
@@ -481,6 +666,13 @@ def build(universe=UNIVERSE, chart=fetch_chart, ts=fetch_ts, sleep=0.3, now=None
         stocks[sym] = doc
         index.append({"sym": sym, "name": ja, "en": doc["en"], "sector": sector, "mkt": mkt, "label": jd["label"], "score": jd["score"],
                       "last": doc["ind"]["last"], "chg1": doc["ind"]["chg1"]})
+    try:
+        edocs, eidx = build_etfs(got, chart=chart, sleep=sleep, now=now) if chart is fetch_chart else ({}, [])
+        stocks.update(edocs)
+        index += eidx
+        print(f"  ETF: {len(edocs)}/{len(ETFS)}")
+    except Exception as e:
+        print(f"  [WARN] ETFの判断に失敗(個別株は続ける): {type(e).__name__}: {e}")
     return stocks, sorted(index, key=lambda x: (x["mkt"], x["sym"]))
 
 
@@ -503,7 +695,7 @@ def main():
     for x in index:
         lab[x["label"]] = lab.get(x["label"], 0) + 1
     print(f"✅ 銘柄の判断: {len(stocks)}/{len(UNIVERSE)}銘柄 {lab}({time.time() - t0:.0f}秒)")
-    if len(stocks) < len(UNIVERSE) * 0.6:
+    if len([x for x in index if not x.get("etf")]) < len(UNIVERSE) * 0.6:
         raise SystemExit("取れた銘柄が少なすぎるため、置き換えない")
 
 
