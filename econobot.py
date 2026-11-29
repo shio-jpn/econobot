@@ -123,7 +123,8 @@ _ECON_RE = re.compile(
     r"株|日経平均|TOPIX|決算|業績|金利|利上げ|利下げ|日銀|為替|円安|円高|円相場|景気|物価|雇用|賃金|相場|市場|債券|利回り|原油|関税|輸出|輸入|GDP",
     re.IGNORECASE,
 )
-_NOISE_RE = re.compile(r"\bdeals?\b|prime day|discount|coupon|\bsales? event\b|\bon sale\b|gift guide", re.IGNORECASE)
+_NOISE_RE = re.compile(r"\bdeals?\b|prime day|discount|coupon|\bsales? event\b|\bon sale\b|gift guide|"
+                       r"\[\d{3}[0-9A-Z]\][：:]|上場に伴う|のお知らせ$", re.IGNORECASE)   # 2026-11-30 日経の適時開示(「社名[670A]：〜のお知らせ」)は除く
 
 
 def _is_econ(a):
@@ -549,8 +550,11 @@ def usable_econ_articles(articles):
     return [a for a in articles if a.get("title") and not _NOISE_RE.search(a["title"])]
 
 
+_DISCLOSURE_RE = re.compile(r"\[\d{3}[0-9A-Z]\][：:]|上場に伴う|のお知らせ$")   # 日経の適時開示(主要ニュースにも入れない)
+
+
 def usable_major_articles(articles):
-    return [a for a in articles if a.get("title")]
+    return [a for a in articles if a.get("title") and not _DISCLOSURE_RE.search(a["title"])]
 
 
 _SRC_ARRAY = {"type": "ARRAY", "items": {"type": "INTEGER"}}
@@ -3384,13 +3388,32 @@ def _with_sources(line, articles):
     return x
 
 
+def _round_robin(articles, n):
+    """媒体ごとに順番に取り出す(新しい順のままだと、配信の多い媒体だけが並ぶため)"""
+    by, order = {}, []
+    for a in articles:
+        s = a.get("source") or ""
+        if s not in by:
+            by[s] = []
+            order.append(s)
+        by[s].append(a)
+    out = []
+    while len(out) < n and any(by.values()):
+        for s in order:
+            if by[s]:
+                out.append(by[s].pop(0))
+                if len(out) >= n:
+                    break
+    return out
+
+
 def build_news_json(out, official, prev=None, now=None):
     """学習アプリのニュースの画面のデータ。econ・major が無い(夕方の更新)時は、前回の朝の要約を残す"""
     now = now or datetime.now(JST)
     ea, ma = out.get("econ_articles") or [], out.get("major_articles") or []
     econ, major = out.get("econ"), out.get("major")
     doc = {"updated": now.strftime("%Y-%m-%dT%H:%M+09:00"), "official": official,
-           "articles": {"econ": [_art(a) for a in ea[:25]], "major": [_art(a) for a in ma[:20]]}}
+           "articles": {"econ": [_art(a) for a in _round_robin(ea, 40)], "major": [_art(a) for a in _round_robin(ma, 20)]}}
     # EconoBot のページと同じ順・同じ中身(前日の米国市場の数字と値動きの理由・数値のカード・用語)。2026-11-30 Shio「ニュースは econobot を主に」
     if econ and (econ.get("today") or econ.get("markets")):
         mm = econ.get("market_move") if econ.get("ok") else None

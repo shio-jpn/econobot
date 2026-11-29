@@ -493,6 +493,10 @@ class NewsSourcesTest(unittest.TestCase):
         self.assertTrue(eb._is_econ({"title": "日経平均が反発、半導体株に買い", "description": ""}))
         self.assertTrue(eb._is_trusted({"url": "https://www.nikkei.com/article/x"}))
         self.assertTrue(eb._is_trusted({"url": "https://www3.nhk.or.jp/news/html/x.html"}))
+        self.assertTrue(eb._NOISE_RE.search("ジャパンホームシールド[667A]：東京証券取引所スタンダード市場への上場に伴う当社決算情報等のお知らせ"))   # 適時開示は除く
+        self.assertFalse(eb._NOISE_RE.search("10月鉱工業生産、2.3%上昇・QUICK調査"))
+        arts = [{"source": "A"}] * 5 + [{"source": "B"}] * 2 + [{"source": "C"}]
+        self.assertEqual([x["source"] for x in eb._round_robin(arts, 5)], ["A", "B", "C", "A", "B"])
 
 
 if __name__ == "__main__" or os.environ.get("ECONOBOT_TEST_OUT"):
