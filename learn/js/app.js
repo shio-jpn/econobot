@@ -1389,7 +1389,7 @@
   var LABEL_POS = { '割安': 0, 'やや割安': 1, '妥当': 2, 'やや割高': 3, '割高': 4 };
   function labelCls(l) { return /割安/.test(l || '') ? 'up' : /割高/.test(l || '') ? 'down' : ''; }
   function stockChart(px, n) {
-    var d = px.slice(-n), W = 640, H = 300, VH = 46, pad = 8;
+    var d = px.slice(-n), W = 640, H = 300, VH = 46, pad = n <= 30 ? 18 : 8;
     if (d.length < 2) return '';
     var cl = d.map(function (r) { return r[4]; }), all = px.map(function (r) { return r[4]; });
     var smaAt = function (k, i) { var j = px.length - d.length + i; if (j + 1 < k) return null; var sum = 0; for (var t = j - k + 1; t <= j; t++) sum += all[t]; return sum / k; };
@@ -1401,15 +1401,29 @@
     var up = cl[cl.length - 1] >= cl[0];
     var area = line(cl) + 'L' + X(d.length - 1).toFixed(1) + ' ' + (H - VH - pad) + 'L' + X(0).toFixed(1) + ' ' + (H - VH - pad) + 'Z';
     var bars = d.map(function (r, i) { var hgt = (r[5] || 0) / vmax * (VH - 6); return '<rect x="' + (X(i) - 1).toFixed(1) + '" y="' + (H - hgt).toFixed(1) + '" width="2" height="' + hgt.toFixed(1) + '" fill="' + (i && r[4] < d[i - 1][4] ? '#c4122f' : '#0a7d3c') + '" opacity="0.35"/>'; }).join('');
-    var ticks = '', last = '';
-    d.forEach(function (r, i) { var m = r[0].slice(0, 7); if (m !== last && i > 3 && i < d.length - 4) { ticks += '<text x="' + X(i).toFixed(1) + '" y="' + (H - VH - 1) + '" class="sc-t">' + Number(r[0].slice(5, 7)) + '月</text>'; } last = m; });
+    var ticks = '', last = '', short = d.length <= 30;
+    if (short) d.forEach(function (r, i) { if ((i - 1) % 5 === 0 && i < d.length - 1) ticks += '<text x="' + X(i).toFixed(1) + '" y="' + (H - VH - 1) + '" class="sc-t" text-anchor="middle">' + Number(r[0].slice(5, 7)) + '/' + Number(r[0].slice(8, 10)) + '</text>'; });
+    else d.forEach(function (r, i) { var m = r[0].slice(0, 7); if (m !== last && i > 3 && i < d.length - 4) { ticks += '<text x="' + X(i).toFixed(1) + '" y="' + (H - VH - 1) + '" class="sc-t">' + Number(r[0].slice(5, 7)) + '月</text>'; } last = m; });
+    // 1か月はローソク足(始値・高値・安値・終値)。それより長い期間は終値の線
+    var candles = '';
+    if (short) {
+      var hl = d.map(function (r) { return [r[2] == null ? r[4] : r[2], r[3] == null ? r[4] : r[3]]; });
+      lo = Math.min(lo, Math.min.apply(null, hl.map(function (x) { return x[1]; }))); hi = Math.max(hi, Math.max.apply(null, hl.map(function (x) { return x[0]; })));
+      var cw = Math.max(3, (W - pad * 2) / d.length * 0.6);
+      candles = d.map(function (r, i) {
+        var o = r[1] == null ? r[4] : r[1], c = r[4], up2 = c >= o, col = up2 ? '#0a7d3c' : '#c4122f', y1 = Y(Math.max(o, c)), y2 = Y(Math.min(o, c));
+        return '<line x1="' + X(i).toFixed(1) + '" x2="' + X(i).toFixed(1) + '" y1="' + Y(hl[i][0]).toFixed(1) + '" y2="' + Y(hl[i][1]).toFixed(1) + '" stroke="' + col + '" stroke-width="1.2"/>' +
+          '<rect x="' + (X(i) - cw / 2).toFixed(1) + '" y="' + y1.toFixed(1) + '" width="' + cw.toFixed(1) + '" height="' + Math.max(1, y2 - y1).toFixed(1) + '" fill="' + (up2 ? '#fff' : col) + '" stroke="' + col + '" stroke-width="1.2"/>';
+      }).join('');
+      area = '';
+    }
     return '<svg viewBox="0 0 ' + W + ' ' + H + '" class="schart" role="img" aria-label="株価の推移">' +
-      '<path d="' + area + '" fill="' + (up ? 'rgba(10,125,60,0.08)' : 'rgba(196,18,47,0.07)') + '"/>' + bars +
+      (area ? '<path d="' + area + '" fill="' + (up ? 'rgba(10,125,60,0.08)' : 'rgba(196,18,47,0.07)') + '"/>' : '') + bars +
       '<path d="' + line(s200) + '" fill="none" stroke="#1d5fa8" stroke-width="1.5" stroke-dasharray="5 4"/>' +
       '<path d="' + line(s50) + '" fill="none" stroke="#8a6100" stroke-width="1.5"/>' +
-      '<path d="' + line(cl) + '" fill="none" stroke="#141414" stroke-width="2"/>' + ticks +
+      (candles || '<path d="' + line(cl) + '" fill="none" stroke="#141414" stroke-width="2"/>') + ticks +
       '<text x="' + (W - pad) + '" y="' + (pad + 10) + '" class="sc-t" text-anchor="end">' + fmtN(hi) + '</text><text x="' + (W - pad) + '" y="' + (H - VH - pad - 4) + '" class="sc-t" text-anchor="end">' + fmtN(lo) + '</text></svg>' +
-      '<p class="sc-leg"><span class="lg l-c"></span>終値 <span class="lg l-50"></span>50日線 <span class="lg l-200"></span>200日線(点線) ・ 下は出来高</p>';
+      '<p class="sc-leg">' + (short ? 'ローソク足(白=上昇・赤=下落) ' : '<span class="lg l-c"></span>終値 ') + '<span class="lg l-50"></span>50日線 <span class="lg l-200"></span>200日線(点線) ・ 下は出来高</p>';
   }
   function viewStock(arg) {
     var h = '<div class="page-head"><h1>銘柄検索</h1><p class="page-q">この銘柄は今、割安か割高か</p>' +
@@ -1442,7 +1456,7 @@
     h += '<section class="st-head"><div class="st-sym">' + esc(d.sym) + '</div><div class="st-name"><b>' + esc(d.name) + '</b><span class="sub">' + esc(d.en) + ' ・ ' + esc(d.exch || '') + ' ・ ' + (d.etf ? 'ETF(' + esc(d.desc || '') + ')' : esc(d.sector)) + '</span></div>' +
       '<div class="st-px"><b>' + fmtN(i.last) + '</b><span class="sub">' + esc(cur) + '</span> <span class="' + (i.chg1 > 0 ? 'up' : i.chg1 < 0 ? 'down' : '') + '">' + pctS(i.chg1) + '</span><span class="sub"> ・ ' + esc(mdDate(i.date)) + 'の終値</span></div></section>';
     // 2. チャート
-    h += '<section class="st-chart"><div class="seg small" role="group" aria-label="期間">' + [[63, '3か月'], [126, '6か月'], [252, '1年']].map(function (x) { return '<button type="button" data-srange="' + x[0] + '" class="' + (stockRange === x[0] ? 'on' : '') + '">' + x[1] + '</button>'; }).join('') + '</div>' + stockChart(d.px || [], stockRange) + '</section>';
+    h += '<section class="st-chart"><div class="seg small" role="group" aria-label="期間">' + [[21, '1か月'], [63, '3か月'], [126, '6か月'], [252, '1年']].map(function (x) { return '<button type="button" data-srange="' + x[0] + '" class="' + (stockRange === x[0] ? 'on' : '') + '">' + x[1] + '</button>'; }).join('') + '</div>' + stockChart(d.px || [], stockRange) + '</section>';
     // 3. 割安・割高の判断
     var pos = LABEL_POS[j.label];
     h += '<section class="st-judge"><h2>' + ico('target') + '割安・割高の判断</h2>' + (j.label ? '<p class="st-label ' + labelCls(j.label) + '">' + esc(j.label) + '</p>' +
