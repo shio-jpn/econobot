@@ -78,6 +78,25 @@ class DividendTest(unittest.TestCase):
         self.assertTrue(any(p["key"] == "div" and "減配" in p["text"] for p in j["parts"]))
 
 
+class HistTest(unittest.TestCase):
+    def test_record_and_evaluate(self):
+        rs = rows(120)
+        closes = {"A": [(r[0], r[4]) for r in rs], "B": [(r[0], r[4] * (1 - 0.002 * i)) for i, r in enumerate(rs)]}
+        bench = {"us": [(r[0], r[4]) for r in rs]}
+        hist = {"days": {}}
+        d0 = rs[10][0]
+        hist["days"][d0] = {"A": ["割安", 1.2, closes["A"][10][1] * 1.0], "B": ["割高", -1.1, closes["B"][10][1]], "L": ["割安", 1, 10]}
+        tr, per = S.hist_evaluate(hist, {"A": [(c[0], c[1] * (1 + 0.003 * i)) for i, c in enumerate(closes["A"])], "B": closes["B"]}, bench)
+        self.assertEqual(tr["h20"]["割安"]["n"], 1)
+        self.assertEqual(tr["h20"]["割安"]["hit"], 100)            # 指数を上回った
+        self.assertEqual(tr["h20"]["割高"]["hit"], 100)            # 指数を下回った
+        self.assertIn("A", per)
+        st = {"X": {"judge": {"label": "割安", "score": 1}, "ind": {"date": "2026-11-27", "last": 10}},
+              "Y": {"judge": {"label": "割安", "score": 1}, "ind": {"date": "2026-11-27", "last": 5}, "lev": 3}}
+        h = S.hist_record({"days": {}}, st)
+        self.assertEqual(list(h["days"]["2026-11-27"]), ["X"])     # レバレッジ型は記録しない
+
+
 class BadTickTest(unittest.TestCase):
     def test_drop_bad_ticks(self):
         rs = rows(40)

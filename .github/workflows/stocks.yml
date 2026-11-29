@@ -23,8 +23,11 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
+      - name: 前回の判断の記録を取り出す(答え合わせに使う。無ければ今日から)
+        run: |
+          git fetch -q --depth=1 origin stock-data && git show FETCH_HEAD:hist.json > prev-hist.json || echo "前回の記録なし"
       - name: 銘柄の判断を作る
-        run: python -u stocks.py stock-out
+        run: python -u stocks.py stock-out prev-hist.json
       - name: 履歴の無いブランチ stock-data に置く
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
