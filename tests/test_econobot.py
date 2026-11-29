@@ -449,6 +449,9 @@ class NewsJsonTest(unittest.TestCase):
                "BEGIN:VEVENT\nDTSTART;VALUE=DATE:20270301\nSUMMARY:Employment Situation for February\nEND:VEVENT\nEND:VCALENDAR")
         cal = eb._bls_calendar(ics, date(2026, 11, 30))
         self.assertEqual([(c["date"], c["what"]) for c in cal], [("2026-12-04", "米雇用統計"), ("2026-12-10", "米消費者物価指数(CPI)")])
+        self.assertEqual(cal[0]["time"], "米東部 8:30(日本時間 22:30、夏は21:30)")
+        jolts = eb._bls_calendar("BEGIN:VEVENT\nDTSTART;VALUE=DATE:20261201\nSUMMARY:Job Openings and Labor Turnover Survey\nEND:VEVENT", date(2026, 11, 30))
+        self.assertEqual(jolts[0]["time"], "米東部 10:00(日本時間 0:00、夏は23:00)")   # JOLTS は 10:00
 
     def test_build_news_json_keeps_morning_summary(self):
         arts = [{"title": "T1", "source": "CNBC", "url": "https://c/1", "publishedAt": "2026-11-27T21:00:00Z", "description": "d"}]
