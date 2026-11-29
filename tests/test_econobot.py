@@ -456,11 +456,17 @@ class NewsJsonTest(unittest.TestCase):
     def test_build_news_json_keeps_morning_summary(self):
         arts = [{"title": "T1", "source": "CNBC", "url": "https://c/1", "publishedAt": "2026-11-27T21:00:00Z", "description": "d"}]
         out = {"econ": {"ok": True, "headline": "見出し", "key_points": [{"text": "要点", "category": "株式", "why": None, "sources": [1]}],
-                        "sections": {"stock": [{"title": "t", "text": "x", "sources": [1]}]}, "upcoming": []},
+                        "sections": {"stock": [{"title": "t", "text": "x", "sources": [1]}]}, "upcoming": [{"date": date(2026, 12, 4), "event": "雇用統計", "source": 1}],
+                        "today": {"trade_label": "11月27日(金)", "stocks": "米国株は上昇"}, "markets": [{"name": "S&P 500", "value_text": "7,297", "chg_text": "+1.6%", "direction": 1}],
+                        "market_move": {"day": "金", "text": "ハイテク株が反発", "sources": [1], "same_day": True}},
                "major": {"ok": True, "items": [{"title": "主要", "lead": "リード", "sources": [1]}]}, "econ_articles": arts, "major_articles": arts}
         d = eb.build_news_json(out, {"feeds": {}, "calendar": [], "errors": []}, now=NOW)
         self.assertEqual(d["econ"]["key_points"][0]["sources"][0], {"title": "T1", "source": "CNBC", "url": "https://c/1", "time": "2026-11-28T06:00", "desc": "d"})
         self.assertEqual(d["major"][0]["text"], "リード")
+        self.assertEqual(d["econ"]["upcoming"][0]["date"], "2026-12-04")      # date は文字列にする(JSONに書けるように)
+        self.assertEqual(d["market"]["today"]["stocks"], "米国株は上昇")
+        self.assertEqual(d["market"]["move"]["sources"][0]["source"], "CNBC")
+        json.dumps(d, ensure_ascii=False)
         ev = eb.build_news_json({"econ": {"ok": False}, "major": {"ok": False}, "econ_articles": [], "major_articles": []}, {"feeds": {}}, prev=d, now=NOW)
         self.assertEqual(ev["econ"]["headline"], "見出し")      # 夕方の更新では朝の要約を残す
         self.assertEqual(ev["major"][0]["title"], "主要")

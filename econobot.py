@@ -3369,11 +3369,25 @@ def build_news_json(out, official, prev=None, now=None):
     econ, major = out.get("econ"), out.get("major")
     doc = {"updated": now.strftime("%Y-%m-%dT%H:%M+09:00"), "official": official,
            "articles": {"econ": [_art(a) for a in ea[:25]], "major": [_art(a) for a in ma[:20]]}}
+    # EconoBot のページと同じ順・同じ中身(前日の米国市場の数字と値動きの理由・数値のカード・用語)。2026-11-30 Shio「ニュースは econobot を主に」
+    if econ and (econ.get("today") or econ.get("markets")):
+        mm = econ.get("market_move") if econ.get("ok") else None
+        doc["market"] = {"today": econ.get("today"), "markets": econ.get("markets") or [],
+                         "move": dict(mm, sources=[_art(ea[n - 1]) for n in (mm.get("sources") or []) if isinstance(n, int) and 0 < n <= len(ea)]) if mm else None,
+                         "groups": MARKET_GROUPS, "ai_failed": bool(econ.get("ai_failed"))}
+        try:
+            doc["glossary"] = [[dt, dd] for _, dt, dd in _glossary_hits(ai_texts(econ, major or {"ok": False, "items": []}))]
+        except Exception:
+            doc["glossary"] = []
+    elif prev and prev.get("market"):
+        doc["market"], doc["glossary"] = prev["market"], prev.get("glossary") or []
     if econ and econ.get("ok"):
         doc["econ"] = {"headline": econ.get("headline"), "summary_at": doc["updated"],
                        "key_points": [_with_sources(k, ea) for k in econ.get("key_points") or []],
                        "sections": {k: [_with_sources(x, ea) for x in v] for k, v in (econ.get("sections") or {}).items()},
-                       "upcoming": econ.get("upcoming") or []}
+                       "upcoming": [{"date": str(u.get("date")), "what": u.get("event") or "",
+                                     "sources": [_art(ea[u["source"] - 1])] if isinstance(u.get("source"), int) and 0 < u["source"] <= len(ea) else []}
+                                    for u in econ.get("upcoming") or []]}
     elif prev and prev.get("econ"):
         doc["econ"] = prev["econ"]
     if major and major.get("ok"):
@@ -3393,7 +3407,7 @@ def publish_news_json(out, now=None):
         except Exception:
             prev = None
         doc = build_news_json(out, fetch_official(now), prev, now)
-        _gh_put_file(NEWS_PATH, json.dumps(doc, ensure_ascii=False, separators=(",", ":")).encode("utf-8"),
+        _gh_put_file(NEWS_PATH, json.dumps(doc, ensure_ascii=False, separators=(",", ":"), default=str).encode("utf-8"),
                      f"📰 学習アプリのニュース: {doc['updated'][:16]}")
         print(f"  ニュース(アプリ): 要点 {len((doc.get('econ') or {}).get('key_points') or [])}件・主要 {len(doc.get('major') or [])}件・元記事 {len(doc['articles']['econ'])}件")
         return True

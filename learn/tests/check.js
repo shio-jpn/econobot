@@ -251,4 +251,12 @@ ok('併合: ニュースの画面・話題「ニュース」・使用状況(タ�
   assert(src.indexOf("if (typeof fetch !== 'function') return Promise.resolve(null)") >= 0, 'fetchが無い環境でも動く');
   assert(fs.existsSync(path.join(root, 'DESIGN_MERGE.md')));
 });
+
+ok('メニューの一覧(NAV)が正しい形(行の終わりのカンマ抜けで、メニューが開かなくなったことがある)', function () {
+  var src = fs.readFileSync(path.join(root, 'js/app.js'), 'utf8');
+  var body = src.slice(src.indexOf('  var NAV = ['), src.indexOf('  ];', src.indexOf('  var NAV = [')) + 4);
+  var NAV = vm.runInNewContext(body.replace('var NAV =', 'NAV =') + ';NAV', {});
+  assert(Array.isArray(NAV) && NAV.length >= 4, 'グループの数');
+  NAV.forEach(function (g, i) { assert(g && typeof g[0] === 'string' && Array.isArray(g[1]), 'グループ ' + i); g[1].forEach(function (n) { assert(n.length === 3, n[0]); }); });
+});
 console.log('\n' + n + '件のチェックに合格。レッスン ' + lessons.length + ' / 問題 ' + lessons.reduce(function (a, l) { return a + l.quiz.length; }, 0) + ' / 用語 ' + K.glossary.length + ' / 因果マップ ' + K.macro.length + ' / チャート ' + K.charts.length + ' / 人物 ' + K.traders.length + ' / ケース ' + K.cases.length);
