@@ -570,7 +570,7 @@
   }
   function pctS(v) { return v == null ? '—' : (v > 0 ? '+' : '') + Number(v).toFixed(2) + '%'; }
   /* 上のタブ(話題)。下のボタン(画面)とは別の切り口 */
-  var TOPICS = [['', 'すべて'], ['news', 'ニュース'], ['us', '米国'], ['jp', '日本'], ['sector', '業種'], ['flow', '需給'], ['rate', '金利・為替'], ['cal', '予定']];
+  var TOPICS = [['', 'すべて'], ['us', '米国'], ['jp', '日本'], ['sector', '業種'], ['flow', '需給'], ['rate', '金利・為替'], ['cal', '予定']];
   function newsFeed(an, topic) {
     var c = an.ai && an.ai.chief, ago = agoText(an.updated), F = an.features || {}, S = an.strategy || {}, h = '';
     topic = TOPICS.some(function (t) { return t[0] === topic; }) ? topic : '';
@@ -1650,7 +1650,7 @@
     }).join('') + '</ul></section>';
     var off = N.official || {}, fd = off.feeds || {};
     h += '<section><h2>' + ico('shield') + '公式の発表(中央銀行)</h2>' + (Object.keys(fd).length ? Object.keys(fd).map(function (k) {
-      return '<h3 class="mini-h">' + esc(fd[k].name) + '</h3><ul class="slist">' + (fd[k].items || []).map(function (it) { return '<li><a href="' + esc(it.url) + '" target="_blank" rel="noopener">' + esc(it.title) + '<span class="sub"> ' + esc((it.time || '').slice(5, 16).replace('-', '/').replace('T', ' ')) + '</span></a></li>'; }).join('') + '</ul>';
+      return '<h3 class="mini-h">' + esc(fd[k].name) + '</h3><ul class="slist nw-off">' + (fd[k].items || []).map(function (it) { return '<li><a href="' + esc(it.url) + '" target="_blank" rel="noopener">' + esc(it.title) + '<span class="sub"> ' + esc((it.time || '').slice(5, 16).replace('-', '/').replace('T', ' ')) + '</span></a></li>'; }).join('') + '</ul>';
     }).join('') : '<p class="sub">取得できませんでした。</p>') + ((off.errors || []).length ? '<p class="sub">取得できなかったもの: ' + off.errors.map(esc).join('・') + '</p>' : '') + '</section>';
     var cal = (off.calendar || []).map(function (c) { return { date: c.date, what: c.what, sub: c.src + ' ・ ' + c.time }; })
       .concat(((e && e.upcoming) || []).map(function (u) { return { date: u.date, what: u.what || u.title || u.text || '', sub: '報道から' }; }))
@@ -2032,10 +2032,18 @@
   function ico(name) { return '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">' + ICON[name] + '</svg>'; }
   var TITLES = { home: '今日の市場', market: '指標とチャート', why: 'なぜ動いたか', data: 'データ', plan: '戦略', track: '記録と答え合わせ', outlook: 'この先', search: '検索', stock: '銘柄検索', news: 'ニュース', usage: '使用状況', drill: 'チャート演習', library: '学ぶ', macro: '因果マップ', charts: 'チャート図鑑', traders: 'トレーダー研究', review: '復習', tools: 'ツール', ask: '質問する', glossary: '用語集' };
   var NAV_OF = { track: 'outlook', market: 'data', lesson: 'library', topic: 'library', course: 'library', chart: 'charts', trader: 'traders', search: 'ask' };
+  function useCount(k) {   // メニューに出す使用回数(この端末)。ホームは話題のタブも合わせる
+    var P = (state.usage && state.usage.pages) || {};
+    return Object.keys(P).filter(function (x) { return x === k || (k === 'home' && x.indexOf('home-') === 0); }).reduce(function (a, x) { return a + P[x].n; }, 0);
+  }
   function navHTML(cur) {
-    var due = dueList().length;
-    return NAV.map(function (g) {
-      return '<p class="side-h">' + g[0] + '</p>' + g[1].map(function (n) { return '<a href="#' + n[0] + '"' + (n[0] === cur ? ' aria-current="page"' : '') + '>' + ico(n[2]) + '<span>' + n[1] + '</span>' + (n[0] === 'review' && due ? '<em class="badge">' + due + '</em>' : '') + '</a>'; }).join('');
+    var due = dueList().length, days = Math.max(1, Math.round((Date.now() - ((state.usage && state.usage.since) || Date.now())) / DAY));
+    var tot = Object.keys((state.usage && state.usage.pages) || {}).reduce(function (a, k) { return a + state.usage.pages[k].n; }, 0) || 1;
+    return '<p class="side-h use-h">右の数字は、この端末で開いた回数(' + days + '日分)。<a href="#usage">使用状況 ›</a></p>' + NAV.map(function (g) {
+      return '<p class="side-h">' + g[0] + '</p>' + g[1].map(function (n) {
+        var c = n[0] === 'usage' ? null : useCount(n[0]), low = c != null && days >= 14 && c * 100 / tot < 2;
+        return '<a href="#' + n[0] + '"' + (n[0] === cur ? ' aria-current="page"' : '') + '>' + ico(n[2]) + '<span>' + n[1] + '</span>' + (n[0] === 'review' && due ? '<em class="badge">' + due + '</em>' : '') +
+          (c != null ? '<em class="use-n' + (low ? ' low' : '') + '">' + c + '回</em>' : '') + '</a>'; }).join('');
     }).join('');
   }
   var query = '', curName = '', lastCounted = null;
@@ -2124,7 +2132,7 @@
     if (typeof document !== 'undefined') document.title = (name === 'home' ? '' : (TITLES[name] || (name === 'lesson' && lessonById[arg] ? lessonById[arg].t.split(':')[0] : '')) + (name === 'home' ? '' : ' | ')) + '株トレ道場';
     if (name === 'plan') fsUpdate();
     var nav = NAV_OF[name] || name;
-    var BAR = [['home', '今日', 'grid'], ['why', 'なぜ', 'flow'], ['stock', '銘柄', 'search'], ['data', 'データ', 'pulse'], ['outlook', 'この先', 'compass']];
+    var BAR = [['home', '今日', 'grid'], ['news', 'ニュース', 'doc'], ['why', 'なぜ', 'flow'], ['stock', '銘柄', 'search'], ['data', 'データ', 'pulse'], ['outlook', 'この先', 'compass']];
     var inBar = BAR.some(function (b) { return b[0] === nav; });
     $('#dock').innerHTML = '<div class="nbar">' + BAR.map(function (n) { return '<a href="#' + n[0] + '"' + (n[0] === nav ? ' aria-current="page"' : '') + '>' + ico(n[2]) + '<span>' + n[1] + '</span></a>'; }).join('') +
       '<button type="button" id="menu-btn2"' + (!inBar ? ' aria-current="page"' : '') + ' aria-label="その他(メニュー)">' + ico('abc') + '<span>その他</span></button></div>';
