@@ -822,6 +822,19 @@
   .nw-src { font-size: 0.78rem; color: var(--faint); }
   .nw-src a { color: var(--muted); text-decoration: underline; }
   tr.cand td { background: #fff6f6; }
+  /* 下の帯は7つ(ニュースを左から2番目に)。メニューに使用回数 */
+  .nbar { grid-template-columns: repeat(7, 1fr); max-width: 720px; }
+  .nbar a, .nbar button { font-size: 0.64rem; gap: 2px; padding: 0 1px; white-space: nowrap; }
+  .nbar svg.ico { width: 23px; height: 23px; }
+  .menu a .use-n { margin-left: auto; font-style: normal; font-size: 0.78rem; font-weight: 700; color: #6e6e73; font-variant-numeric: tabular-nums; }
+  .menu a[aria-current] .use-n { color: #ddd; }
+  .menu a .use-n.low { color: var(--down); }
+  .menu a .badge + .use-n { margin-left: 8px; }
+  .use-h { font-weight: 500 !important; text-transform: none; }
+  .use-h a { color: inherit; text-decoration: underline; }
+  .menu .use-h a { display: inline; background: none !important; padding: 0; border-radius: 0; font-weight: 700; color: var(--ink) !important; }
+  .slist.nw-off a, .folds .slist a { flex-direction: column; align-items: flex-start; gap: 2px; }
+  .slist.nw-off a .sub, .folds .slist a .sub { white-space: nowrap; }
 </style>
 </head>
 <body>
