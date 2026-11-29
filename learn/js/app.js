@@ -1416,13 +1416,13 @@
       '<form id="stock-form" class="stock-form" autocomplete="off" role="search"><input id="stock-q" type="search" inputmode="search" placeholder="ティッカー・社名(例: NVDA、7203、トヨタ)" value="' + esc(arg ? arg : '') + '" aria-label="銘柄を検索"><button type="submit" class="btn">調べる</button></form><div id="stock-sug"></div></div>';
     loadStockIndex();
     if (!arg) {
-      var ex = ['NVDA', 'AAPL', 'MSFT', 'TSLA', 'AMZN', '7203.T', '8306.T', '6758.T', '8035.T'];
+      var ex = ['NVDA', 'AAPL', 'TSLA', '7203.T', '8035.T', 'SOXX', 'SOXL', 'QQQ', 'TQQQ', 'SPY', '1570.T'];
       h += '<section><h2>' + ico('search') + '例</h2><div class="chips">' + ex.map(function (x) { return '<a class="chip" href="#stock-' + x + '">' + x + '</a>'; }).join('') + '</div>';
       if (SIDX && SIDX.stocks) {
         var cheap = SIDX.stocks.filter(function (x) { return x.label === '割安'; }).sort(function (a, b) { return b.score - a.score; }).slice(0, 8);
         var rich = SIDX.stocks.filter(function (x) { return x.label === '割高'; }).sort(function (a, b) { return a.score - b.score; }).slice(0, 8);
         var row = function (x) { return '<li><a href="#stock-' + x.sym + '"><b>' + esc(x.sym) + '</b> ' + esc(x.name) + '<span class="sub"> ' + esc(x.sector) + '</span><span class="pill ' + labelCls(x.label) + '">' + esc(x.label) + '</span></a></li>'; };
-        h += '<p class="sub">対象は米国と日本の主要な ' + SIDX.n + ' 銘柄(毎朝7:40ごろに更新。最終 ' + esc((SIDX.updated || '').slice(5, 16).replace('-', '/').replace('T', ' ')) + ')。</p></section>' +
+        h += '<p class="sub">対象は米国と日本の主要な個別株と人気のETF、計 ' + SIDX.n + ' 銘柄(毎朝7:40ごろに更新。最終 ' + esc((SIDX.updated || '').slice(5, 16).replace('-', '/').replace('T', ' ')) + ')。</p></section>' +
           '<div class="dash"><section class="span-6"><h2>' + ico('target') + '今日、割安と判断した銘柄</h2><ul class="slist">' + cheap.map(row).join('') + '</ul></section>' +
           '<section class="span-6"><h2>' + ico('target') + '今日、割高と判断した銘柄</h2><ul class="slist">' + rich.map(row).join('') + '</ul></section></div>';
       } else h += '<p class="sub">銘柄の一覧を読み込み中…(初回の更新の前は表示されません)</p></section>';
@@ -1435,11 +1435,11 @@
     if (d === 'loading') return h + '<section><p class="sub">' + esc(sym) + ' を読み込み中…</p></section>';
     if (d === 'none') {
       var sg = stockMatches(arg);
-      return h + '<section><h2>' + ico('search') + '「' + esc(arg) + '」は対象の銘柄にありません</h2><p>今は米国と日本の主要な約170銘柄を毎朝判断しています。' + (sg.length ? '近い候補:' : '') + '</p>' + (sg.length ? '<div class="chips">' + sg.map(function (x) { return '<a class="chip" href="#stock-' + x.sym + '">' + esc(x.sym) + ' ' + esc(x.name) + '</a>'; }).join('') + '</div>' : '') + '</section>';
+      return h + '<section><h2>' + ico('search') + '「' + esc(arg) + '」は対象の銘柄にありません</h2><p>今は米国と日本の主要な約170銘柄と人気のETF約30本を毎朝判断しています。' + (sg.length ? '近い候補:' : '') + '</p>' + (sg.length ? '<div class="chips">' + sg.map(function (x) { return '<a class="chip" href="#stock-' + x.sym + '">' + esc(x.sym) + ' ' + esc(x.name) + '</a>'; }).join('') + '</div>' : '') + '</section>';
     }
     var i = d.ind || {}, v = d.val || {}, j = d.judge || {}, sc = d.sec || {}, cur = d.cur === 'JPY' ? '円' : d.cur === 'USD' ? 'ドル' : (d.cur || '');
     // 1. ティッカー
-    h += '<section class="st-head"><div class="st-sym">' + esc(d.sym) + '</div><div class="st-name"><b>' + esc(d.name) + '</b><span class="sub">' + esc(d.en) + ' ・ ' + esc(d.exch || '') + ' ・ ' + esc(d.sector) + '</span></div>' +
+    h += '<section class="st-head"><div class="st-sym">' + esc(d.sym) + '</div><div class="st-name"><b>' + esc(d.name) + '</b><span class="sub">' + esc(d.en) + ' ・ ' + esc(d.exch || '') + ' ・ ' + (d.etf ? 'ETF(' + esc(d.desc || '') + ')' : esc(d.sector)) + '</span></div>' +
       '<div class="st-px"><b>' + fmtN(i.last) + '</b><span class="sub">' + esc(cur) + '</span> <span class="' + (i.chg1 > 0 ? 'up' : i.chg1 < 0 ? 'down' : '') + '">' + pctS(i.chg1) + '</span><span class="sub"> ・ ' + esc(mdDate(i.date)) + 'の終値</span></div></section>';
     // 2. チャート
     h += '<section class="st-chart"><div class="seg small" role="group" aria-label="期間">' + [[63, '3か月'], [126, '6か月'], [252, '1年']].map(function (x) { return '<button type="button" data-srange="' + x[0] + '" class="' + (stockRange === x[0] ? 'on' : '') + '">' + x[1] + '</button>'; }).join('') + '</div>' + stockChart(d.px || [], stockRange) + '</section>';
@@ -1449,7 +1449,12 @@
       '<div class="st-meter" aria-label="割安から割高の目盛り">' + ['割安', 'やや割安', '妥当', 'やや割高', '割高'].map(function (x, k) { return '<span class="' + (k === pos ? 'on ' + labelCls(x) : '') + '">' + x + '</span>'; }).join('') + '</div>' : '<p class="st-label">判断できません</p>') +
       '<p class="sub">確信度 ' + esc(j.conf || '—') + ' ・ 業績から見た値段(時間軸は数か月〜数年)。点数 ' + (j.score == null ? '—' : (j.score > 0 ? '+' : '') + j.score) + '(割安側+2〜割高側−2)</p>' +
       '<div class="st-tech"><span class="pill ' + (j.tech && j.tech.trend === '上昇トレンド' ? 'up' : j.tech && j.tech.trend === '下落トレンド' ? 'down' : 'flat') + '">値位置: ' + esc(j.tech ? j.tech.trend : '—') + '</span>' + (j.tech && j.tech.stretch ? '<span class="pill flat">' + esc(j.tech.stretch) + '</span>' : '') + '<span class="sub">' + esc(j.tech ? j.tech.notes.join(' ・ ') : '') + '(買い時かどうかは別の軸。時間軸は数日〜数週)</span></div>' +
-      '<p class="st-sum">' + esc(j.summary || '') + '</p></section>';
+      '<p class="st-sum">' + esc(j.summary || '') + '</p>' +
+      (d.etf && j.label ? '<p class="sub">ETFにはPERの記録が無いため、中身に近い' + (d.basket_n || '') + '銘柄(この一覧の個別株)のPER等から推計しています。</p>' : '') +
+      (j.lev ? '<div class="notice"><strong>' + (j.lev.lev < 0 ? 'インバース' : 'レバレッジ') + '型(' + j.lev.lev + '倍)の注意</strong><br>' +
+        '毎日の値動きの' + j.lev.lev + '倍を目指すため、長く持つと元の指数の' + j.lev.lev + '倍にはなりません。' +
+        (j.lev.drag != null ? '元の指数の変動率 年' + j.lev.vol + '%では、指数が1年横ばいでも約' + Math.round(j.lev.drag) + '%目減りする計算です。' : '') +
+        (j.lev.r12m != null && j.lev.under_r12m != null ? '<br>直近1年: このETF ' + pctS(j.lev.r12m) + ' / 元の指数(' + esc(d.under || '') + ') ' + pctS(j.lev.under_r12m) + ' / 単純な' + j.lev.lev + '倍なら ' + pctS(j.lev.ideal) : '') + '</div>' : '') + '</section>';
     // 4. 理由
     var pts = j.parts || [];
     h += '<section><h2>' + ico('chat') + '理由(なぜそう判断したか)</h2><ol class="st-why">' + pts.map(function (p) {
@@ -1465,6 +1470,21 @@
     var mc = v.mcap == null ? '—' : d.cur === 'JPY' ? fmtN(v.mcap / 1e12, 2) + '兆円' : fmtN(v.mcap / 1e9, 1) + '億ドル'.replace('億', '0億').replace('0億ドル', '億ドル');
     if (v.mcap != null && d.cur !== 'JPY') mc = fmtN(v.mcap / 1e8, 0) + '億ドル';
     var tbl = function (title, head, rows) { return '<h3 class="mini-h">' + title + '</h3><div class="table-wrap"><table class="num st-t"><thead><tr><th class="l">指標</th><th>この銘柄</th><th>' + head[0] + '</th><th>' + head[1] + '</th></tr></thead><tbody>' + rows.join('') + '</tbody></table></div>'; };
+    var memH = d.etf && d.members && d.members.length ? '<h3 class="mini-h">中身の推計に使った銘柄(時価総額の大きい順)</h3><div class="table-wrap"><table class="num st-t"><thead><tr><th class="l">銘柄</th><th>比重</th><th>実績PER</th><th>自分の過去</th></tr></thead><tbody>' +
+      d.members.map(function (m) { return '<tr><td class="l"><a href="#stock-' + esc(m[0]) + '">' + esc(m[0]) + '</a> ' + esc(m[1]) + '</td><td>' + m[2] + '%</td><td>' + (m[3] == null ? '—' : m[3] + '倍') + '</td><td class="sub">' + (m[4] == null ? '' : '下から' + m[4] + '%') + '</td></tr>'; }).join('') + '</tbody></table></div><p class="sub">比重はこの一覧の中での時価総額の割合で、ETFの実際の組み入れ比率とは違います。</p>' : '';
+    if (d.etf) {
+      h += '<section><h2>' + ico('grid') + 'インジケーター等</h2>' + memH +
+        tbl('中身の値段の高さ(推計)', ['', '読み方'], [row('実績PER', x(v.pe, 1, '倍'), '', '時価総額で加重'), row('予想PER', x(v.fpe, 1, '倍'), '', ''), row('PEG(中央値)', x(v.peg, 2), '', '1未満=成長に比べ割安'),
+          row('中身の自分の過去との比較', v.pe_pct == null ? '—' : '下から' + v.pe_pct + '%', '', ''), row('PBR', x(v.pb, 2, '倍'), '', ''), row('EV/EBITDA', x(v.ev_ebitda, 1, '倍'), '', ''), row('EPSの前年比(中央値)', v.eps_yoy == null ? '—' : sgnN(v.eps_yoy, 0, '%'), '', '')]) +
+        tbl('値位置・テクニカル(このETF)', ['', '読み方'], [
+          row('52週の高値・安値', x(i.hi52) + ' / ' + x(i.lo52), '', i.pos52 != null ? 'その中の' + Math.round(i.pos52) + '%の位置' : ''), row('高値から', sgnN(i.from_hi, 1, '%'), '', ''),
+          row('50日線', x(i.sma50), '', i.d50 != null ? '乖離 ' + sgnN(i.d50, 1, '%') : ''), row('200日線', x(i.sma200), '', (i.d200 != null ? '乖離 ' + sgnN(i.d200, 1, '%') : '') + (i.s200_up == null ? '' : i.s200_up ? ' ・ 上向き' : ' ・ 下向き')),
+          row('RSI(14日)', x(i.rsi, 0), '', '70超=買われ過ぎ・30未満=売られ過ぎ'), row('ATR(14日の平均の値幅)', x(i.atr, 2, '%'), '', '損切りの幅の目安は2倍'),
+          row('変動率(20日・年率)', x(i.vol20, 0, '%'), '', ''), row('騰落 1か月 / 3か月', sgnN(i.r1m, 1, '%') + ' / ' + sgnN(i.r3m, 1, '%'), '', ''), row('騰落 6か月 / 1年', sgnN(i.r6m, 1, '%') + ' / ' + sgnN(i.r12m, 1, '%'), '', ''),
+          row('出来高(50日平均の何倍)', x(i.vratio, 2, '倍'), '', '')]) + '</section>';
+      h += '<p class="disclaimer">ETFの値段の高さは、中身に近い個別株(この一覧の銘柄)からの推計です。信託報酬・純資産・実際の組み入れ比率は扱っていません。レバレッジ型・インバース型は短期の売買向けの商品です。特定の銘柄の売買をすすめるものではありません。更新 ' + esc((d.updated || '').replace('T', ' ').slice(0, 16)) + '</p>';
+      return h;
+    }
     h += '<section><h2>' + ico('grid') + 'インジケーター等</h2>' +
       tbl('バリュエーション(値段の高さ)', ['業種の中央値', '自分の過去'], [
         row('実績PER', x(v.pe, 1, '倍'), x(sc.pe, 1, '倍'), v.pe_med ? '中央値 ' + x(v.pe_med, 1, '倍') + (v.pe_pct != null ? ' ・ 下から' + v.pe_pct + '%' : '') : ''),
