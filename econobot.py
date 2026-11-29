@@ -192,7 +192,8 @@ RSS_FEEDS = [
     ("Bloomberg", "https://feeds.bloomberg.com/markets/news.rss"),
     ("MarketWatch", "https://feeds.content.dowjones.io/public/rss/mw_topstories"),
     ("日本経済新聞", "https://news.google.com/rss/search?q=" + urllib.parse.quote("site:nikkei.com (株価 OR 日経平均 OR 決算 OR 日銀 OR 円相場 OR 米国株) when:2d") + "&hl=ja&gl=JP&ceid=JP:ja"),
-    ("NHK", "https://www3.nhk.or.jp/rss/news/cat5.xml"),
+    # NHK の公式のRSS(cat5)は記事の日付が古いままだったため(2026-11-30 の取得で48時間以内が0件)、Google ニュースで nhk.or.jp に絞る
+    ("NHK", "https://news.google.com/rss/search?q=" + urllib.parse.quote("site:nhk.or.jp (株価 OR 日経平均 OR 円相場 OR 日銀 OR 経済) when:2d") + "&hl=ja&gl=JP&ceid=JP:ja"),
 ]
 RSS_PER_FEED = 12   # 1つのフィードから使う記事の上限(新しい順)。要約の指示文が長くなりすぎないように
 _UA = "Mozilla/5.0 (compatible; EconoBot/1.0)"   # Yahoo・一部のRSSはUser-Agentが無いと断る

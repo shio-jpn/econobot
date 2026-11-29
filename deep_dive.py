@@ -1183,11 +1183,11 @@ CHIEF_SCHEMA = {"type": "OBJECT", "properties": {
     "playbook": {"type": "OBJECT", "properties": {
         "stance": {"type": "STRING"}, "do": {"type": "ARRAY", "items": {"type": "STRING"}},
         "avoid": {"type": "ARRAY", "items": {"type": "STRING"}}, "risk": {"type": "STRING"}},
-        "required": ["stance", "do", "avoid", "risk"]}},
+        "required": ["stance", "do", "avoid", "risk"]},
     "continuity": {"type": "STRING"},
     "forecast": {"type": "OBJECT", "properties": {m: {"type": "OBJECT", "properties": {
         "dir": {"type": "STRING", "enum": ["上昇", "下落", "もみ合い"]}, "reason": {"type": "STRING"}}, "required": ["dir", "reason"]}
-        for m in ("us", "jp")}, "required": ["us", "jp"]},
+        for m in ("us", "jp")}, "required": ["us", "jp"]}},   # 2026-11-30: forecast・continuity が properties の外に出ていて、スキーマが拒否されていた
     "required": ["headline", "us", "jp", "root_cause", "debate", "outlook_short", "outlook_mid", "change", "confidence", "lesson",
                  "supply_demand", "playbook", "forecast", "continuity"]}
 REVIEW_SCHEMA = {"type": "OBJECT", "properties": {
