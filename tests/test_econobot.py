@@ -472,6 +472,29 @@ class NewsJsonTest(unittest.TestCase):
         self.assertEqual(ev["major"][0]["title"], "主要")
 
 
+
+class NewsSourcesTest(unittest.TestCase):
+    """2026-11-30 株式に関わる経済ニュースの媒体を増やす(ロイター・日経は Google ニュースの公開のRSS)"""
+
+    def test_google_news_item_uses_original_source(self):
+        xml = ("<rss><channel><item><title>Stocks rise as Fed cut bets grow - Reuters</title>"
+               "<link>https://news.google.com/rss/articles/abc</link><pubDate>Fri, 27 Nov 2026 21:00:00 GMT</pubDate>"
+               "<description>Stocks rise as Fed cut bets grow Reuters</description>"
+               "<source url=\"https://www.reuters.com\">Reuters</source></item></channel></rss>").encode()
+        a = eb._rss_items(xml, "Reuters")[0]
+        self.assertEqual(a["title"], "Stocks rise as Fed cut bets grow")
+        self.assertEqual(a["src_url"], "https://www.reuters.com")
+        self.assertTrue(eb._is_trusted(a))                       # リンクは news.google.com でも、元の媒体で判定
+        self.assertEqual(a["description"], "")
+
+    def test_feed_urls_are_ascii_and_japanese_terms_count_as_econ(self):
+        for name, url in eb.RSS_FEEDS:
+            url.encode("ascii")                                   # 日本語のままだと urlopen が失敗する
+        self.assertTrue(eb._is_econ({"title": "日経平均が反発、半導体株に買い", "description": ""}))
+        self.assertTrue(eb._is_trusted({"url": "https://www.nikkei.com/article/x"}))
+        self.assertTrue(eb._is_trusted({"url": "https://www3.nhk.or.jp/news/html/x.html"}))
+
+
 if __name__ == "__main__" or os.environ.get("ECONOBOT_TEST_OUT"):
     if os.environ.get("ECONOBOT_TEST_OUT"):
         write_samples(os.environ["ECONOBOT_TEST_OUT"])
