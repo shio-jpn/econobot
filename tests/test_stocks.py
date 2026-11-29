@@ -66,6 +66,18 @@ class StocksTest(unittest.TestCase):
             self.assertTrue(os.path.exists(os.path.join(d, "s", "AAA.json")))
 
 
+class DividendTest(unittest.TestCase):
+    def test_div_yield(self):
+        rs = rows(300)
+        last = rs[-1][4]
+        divs = [["2020-01-01", 9.0], [rs[-200][0], 1.0], [rs[-50][0], 1.0]]
+        self.assertEqual(S.div_yield(divs, rs), round(2.0 / last * 100, 2))
+        self.assertEqual(S.div_yield([], rs), 0)
+        self.assertIsNone(S.div_yield(None, rs))
+        j = S.judge(S.valuation(ts([20, 21, 22, 23, 24, 25, 26, 27, 22])), S.indicators(rs), {}, "公益", div=4.5)
+        self.assertTrue(any(p["key"] == "div" and "減配" in p["text"] for p in j["parts"]))
+
+
 class BadTickTest(unittest.TestCase):
     def test_drop_bad_ticks(self):
         rs = rows(40)
