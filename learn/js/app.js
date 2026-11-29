@@ -1628,45 +1628,76 @@
   function srcLinks(xs) {
     return (xs || []).length ? '<p class="nw-src">出典: ' + xs.map(function (a) { return '<a href="' + esc(a.url) + '" target="_blank" rel="noopener">' + esc(a.source || '記事') + (a.time ? ' ' + esc(a.time.slice(5, 16).replace('-', '/').replace('T', ' ')) : '') + '</a>'; }).join(' ・ ') + '</p>' : '';
   }
+  var NEUTRAL_CARD = { 'ドル円': 1, '米10年債利回り': 1, '米2年債利回り': 1, 'VIX(恐怖指数)': 1, 'WTI原油': 1 };
   function viewNews() {
-    var h = '<div class="page-head"><h1>ニュース</h1><p class="page-q">今日、何が報じられ、何が公式に発表されたか</p><p class="lead">信頼できる報道機関の記事をAIが要約し、数字は元記事と機械で照合しています(EconoBot)。報道とは別に、中央銀行・統計機関の公式の発表と予定を並べます。</p></div>';
+    // 並びは EconoBot のページと同じ(前日の米国市場 → 今日の要点 → 数値 → 主要ニュース → 分野ごと → 予定 → 用語)。公式の発表は最後に補足として
+    var h = '<div class="page-head"><h1>ニュース</h1><p class="page-q">昨日の米国市場で何が起き、何が報じられたか</p><p class="lead">EconoBot が毎朝、信頼できる報道機関の記事を要約し、数字は元記事と機械で照合しています(合わない文は載せません)。最後に、中央銀行・統計機関の公式の発表を補足として並べます。</p></div>';
     if (!newsReady) return h + '<section><p class="sub">読み込み中…</p></section>';
     var N = NEWS;
     if (!N) return h + '<section><p>ニュースのデータはまだありません。次の朝の更新(8:00)から表示されます。</p></section>';
-    var e = N.econ;
-    if (e) {
-      h += '<section class="brief"><h2>' + ico('doc') + '今日の経済ニュース<span class="h-r sub">' + esc(agoText(e.summary_at || N.updated)) + '</span></h2><p class="why-head">' + esc(e.headline || '') + '</p><ol class="nw-kp">' +
-        (e.key_points || []).map(function (k) { var L = CAT_LINK[k.category]; return '<li><span class="pill flat">' + esc(k.category || '') + '</span> <b>' + esc(k.text) + '</b>' + (k.why ? '<p class="sub">なぜ大事か: ' + esc(k.why) + '</p>' : '') + srcLinks(k.sources) + (L ? '<p class="sub"><a href="#' + L[0] + '">' + L[1] + ' ›</a></p>' : '') + '</li>'; }).join('') + '</ol></section>';
-      NEWS_SECT.forEach(function (sc) {
-        var xs = (e.sections || {})[sc[0]] || [];
-        if (!xs.length) return;
-        h += '<section><h2>' + ico('chat') + sc[1] + '<a class="h-r" href="#' + sc[2] + '">関係する画面 ›</a></h2><ul class="nw-l">' + xs.map(function (x) {
-          return '<li>' + (x.title ? '<strong>' + esc(x.title) + '</strong>' : '') + '<p>' + esc(x.text) + '</p>' + (x.why ? '<p class="sub"><b>なぜ:</b> ' + esc(x.why) + '</p>' : '') + (x.effect ? '<p class="sub"><b>市場への影響:</b> ' + esc(x.effect) + '</p>' : '') + srcLinks(x.sources) + '</li>';
-        }).join('') + '</ul></section>';
-      });
+    var e = N.econ, M = N.market;
+    // 1. 前日の米国市場(数字はプログラムで計算、理由は報道から)
+    if (M && M.today) {
+      var t = M.today;
+      h += '<section class="brief"><h2>' + ico('pulse') + esc(t.trade_label || '') + 'の米国市場</h2><p class="nw-today">' + esc(t.stocks || '') + '</p>' +
+        (t.size ? '<p class="sub">S&amp;P 500の動きは「' + esc(t.size.label) + '」(この1年の1日の値動きの中で、大きい方から上位' + t.size.n + '%)</p>' : '') +
+        (t.yen ? '<p>' + esc(t.yen.line) + '</p>' : '') +
+        (t.jpy_sp ? '<p>円で見たS&amp;P 500の目安: <strong>' + esc(t.jpy_sp.text) + '</strong> <span class="sub">(株の動き ' + esc(t.jpy_sp.sp) + ' と、ドル円の動き ' + esc(t.jpy_sp.fx) + ' を合わせたもの)</span></p>' : '') +
+        (M.move ? '<p><b>値動きの理由(報道より):</b> ' + esc(M.move.text) + (M.move.same_day ? '' : ' <span class="sub">(' + esc(M.move.day) + '曜日の値動きについての報道)</span>') + '</p>' + srcLinks(M.move.sources) :
+          '<p class="sub">' + (M.ai_failed ? '今日はAIの要約を作れなかったため、値動きの理由は載せていません。' : '値動きの理由を書いた記事は、まだ取得できていません。') + '</p>') + '</section>';
     }
+    // 2. 今日の要点
+    if (e) {
+      h += '<section><h2>' + ico('doc') + '今日の要点<span class="h-r sub">' + esc(agoText(e.summary_at || N.updated)) + '</span></h2><p class="why-head">' + esc(e.headline || '') + '</p><ol class="nw-kp">' +
+        (e.key_points || []).map(function (k) { var L = CAT_LINK[k.category]; return '<li><span class="pill flat">' + esc(k.category || '') + '</span> <b>' + esc(k.text) + '</b>' + (k.why ? '<p class="sub">なぜ大事か: ' + esc(k.why) + '</p>' : '') + srcLinks(k.sources) + (L ? '<p class="sub"><a href="#' + L[0] + '">' + L[1] + ' ›</a></p>' : '') + '</li>'; }).join('') + '</ol></section>';
+    }
+    // 3. 数値(EconoBot のカード)
+    if (M && M.markets && M.markets.length) {
+      var by = {}; M.markets.forEach(function (c) { by[c.name] = c; });
+      h += '<section><h2>' + ico('grid') + '数値</h2>' + (M.groups || []).map(function (g) {
+        var cs = g[1].filter(function (n) { return by[n]; }).map(function (n) { return by[n]; });
+        return cs.length ? '<h3 class="mini-h">' + esc(g[0]) + '</h3><div class="kstrip">' + cs.map(function (c) {
+          var cls = NEUTRAL_CARD[c.name] ? '' : c.direction === 1 ? 'up' : c.direction === -1 ? 'down' : '';
+          return '<div class="kv"><span class="kv-n">' + esc(c.name) + '</span><strong class="kv-v">' + esc(c.value_text || '—') + '</strong><span class="kv-c ' + cls + '">' + (c.direction === 1 ? '▲ ' : c.direction === -1 ? '▼ ' : '') + esc(c.chg_text || '') + '</span></div>';
+        }).join('') + '</div>' : '';
+      }).join('') + '</section>';
+    }
+    // 4. 主要ニュース
     if (N.major && N.major.length) h += '<section><h2>' + ico('globe') + '主要ニュース</h2><ul class="nw-l">' + N.major.map(function (m) {
       return '<li>' + (m.category ? '<span class="pill flat">' + esc(m.category) + '</span> ' : '') + '<strong>' + esc(m.title || '') + '</strong><p>' + esc(m.text || '') + '</p>' + ((m.bullets || []).length ? '<ul>' + m.bullets.map(function (b) { return '<li>' + esc(b.text || b) + '</li>'; }).join('') + '</ul>' : '') + (m.why_it_matters ? '<p class="sub"><b>なぜ大事か:</b> ' + esc(m.why_it_matters) + '</p>' : '') + srcLinks(m.sources) + '</li>';
     }).join('') + '</ul></section>';
+    // 5. 分野ごと
+    if (e) NEWS_SECT.forEach(function (sc) {
+      var xs = (e.sections || {})[sc[0]] || [];
+      if (!xs.length) return;
+      h += '<section><h2>' + ico('chat') + sc[1] + '<a class="h-r" href="#' + sc[2] + '">関係する画面 ›</a></h2><ul class="nw-l">' + xs.map(function (x) {
+        return '<li>' + (x.title ? '<strong>' + esc(x.title) + '</strong>' : '') + '<p>' + esc(x.text) + '</p>' + (x.why ? '<p class="sub"><b>なぜ:</b> ' + esc(x.why) + '</p>' : '') + (x.effect ? '<p class="sub"><b>市場への影響:</b> ' + esc(x.effect) + '</p>' : '') + srcLinks(x.sources) + '</li>';
+      }).join('') + '</ul></section>';
+    });
+    // 6. 今後の予定(EconoBot の予定を先に、公式の予定・需給の日程で補う)
     var off = N.official || {}, fd = off.feeds || {};
-    h += '<section><h2>' + ico('shield') + '公式の発表(中央銀行)</h2>' + (Object.keys(fd).length ? Object.keys(fd).map(function (k) {
-      return '<h3 class="mini-h">' + esc(fd[k].name) + '</h3><ul class="slist nw-off">' + (fd[k].items || []).map(function (it) { return '<li><a href="' + esc(it.url) + '" target="_blank" rel="noopener">' + esc(it.title) + '<span class="sub"> ' + esc((it.time || '').slice(5, 16).replace('-', '/').replace('T', ' ')) + '</span></a></li>'; }).join('') + '</ul>';
-    }).join('') : '<p class="sub">取得できませんでした。</p>') + ((off.errors || []).length ? '<p class="sub">取得できなかったもの: ' + off.errors.map(esc).join('・') + '</p>' : '') + '</section>';
-    var cal = (off.calendar || []).map(function (c) { return { date: c.date, what: c.what, sub: c.src + ' ・ ' + c.time }; })
-      .concat(((e && e.upcoming) || []).map(function (u) { return { date: u.date, what: u.what || u.title || u.text || '', sub: '報道から' }; }))
+    var cal = ((e && e.upcoming) || []).map(function (u) { return { date: u.date, what: u.what, sub: '報道から' + (u.sources && u.sources[0] ? '(' + u.sources[0].source + ')' : '') }; })
+      .concat((off.calendar || []).map(function (c) { return { date: c.date, what: c.what, sub: c.src + ' ・ ' + c.time }; }))
       .concat(((AN && AN.flow && AN.flow.calendar) || []).map(function (c) { return { date: c.date, what: c.what, sub: '需給の日程' }; }))
       .filter(function (c) { return c.date && c.what; });
-    // 同じ日・同じ名前の予定は1つに(公式の予定を残す)
-    var norm = function (t) { return String(t).replace(/^(米|日本|米国)\s*/, '').replace(/[()(）]/g, '').slice(0, 6); };
-    cal = cal.filter(function (c, i) { return !cal.some(function (d, j) { return j < i && d.date === c.date && (norm(d.what).indexOf(norm(c.what)) >= 0 || norm(c.what).indexOf(norm(d.what)) >= 0); }); })
+    var norm = function (x) { return String(x).replace(/^\d+月(分)?の?/, '').replace(/^(米国|米|日本)\s*/, '').replace(/[()(）].*$/, '').trim(); };
+    var same = function (p, q) { var x = norm(p), y = norm(q); return x && y && (x.indexOf(y) >= 0 || y.indexOf(x) >= 0); };
+    cal = cal.filter(function (c, i) { return !cal.some(function (d, j) { return j < i && d.date === c.date && same(d.what, c.what); }); })
       .sort(function (a, b) { return a.date < b.date ? -1 : 1; });
-    if (cal.length) h += '<section><h2>' + ico('redo') + '発表と出来事の予定</h2><ul class="cal-l">' + cal.slice(0, 14).map(function (c) { return '<li><span class="cal-d"><b>' + esc(mdDate(c.date)) + '</b></span><span><strong>' + esc(c.what) + '</strong><span class="sub">' + esc(c.sub) + '</span></span></li>'; }).join('') + '</ul></section>';
+    if (cal.length) h += '<section><h2>' + ico('redo') + '今後の予定</h2><ul class="cal-l">' + cal.slice(0, 14).map(function (c) { return '<li><span class="cal-d"><b>' + esc(mdDate(c.date)) + '</b></span><span><strong>' + esc(c.what) + '</strong><span class="sub">' + esc(c.sub) + '</span></span></li>'; }).join('') + '</ul></section>';
+    // 7. このページに出てきた用語
+    if ((N.glossary || []).length) h += '<section><h2>' + ico('book') + 'このページに出てきた用語</h2><dl class="nw-gl">' + N.glossary.map(function (g) { return '<dt>' + esc(g[0]) + '</dt><dd>' + esc(g[1]) + '</dd>'; }).join('') + '</dl></section>';
+    // 8. 公式の発表(補足)と元記事
     var A = N.articles || {};
-    h += '<section><h2>' + ico('book') + '詳しく見る</h2><div class="folds">' +
+    var offH = Object.keys(fd).length ? Object.keys(fd).map(function (k) {
+      return '<h3 class="mini-h">' + esc(fd[k].name) + '</h3><ul class="slist nw-off">' + (fd[k].items || []).map(function (it) { return '<li><a href="' + esc(it.url) + '" target="_blank" rel="noopener">' + esc(it.title) + '<span class="sub"> ' + esc((it.time || '').slice(5, 16).replace('-', '/').replace('T', ' ')) + '</span></a></li>'; }).join('') + '</ul>';
+    }).join('') + ((off.errors || []).length ? '<p class="sub">取得できなかったもの: ' + off.errors.map(esc).join('・') + '</p>' : '') : '<p class="sub">取得できませんでした。</p>';
+    h += '<section><h2>' + ico('book') + '補足と出典</h2><div class="folds">' +
+      fold('shield', '公式の発表(FRB・日本銀行)', '報道とは別の一次情報', offH) +
       fold('doc', '経済の元記事(' + (A.econ || []).length + '本)', '要約に使った記事の一覧', '<ul class="slist">' + (A.econ || []).map(function (a) { return '<li><a href="' + esc(a.url) + '" target="_blank" rel="noopener">' + esc(a.title) + '<span class="sub"> ' + esc(a.source) + ' ' + esc((a.time || '').slice(5, 16).replace('-', '/').replace('T', ' ')) + '</span></a></li>'; }).join('') + '</ul>') +
       fold('doc', '主要ニュースの元記事(' + (A.major || []).length + '本)', '', '<ul class="slist">' + (A.major || []).map(function (a) { return '<li><a href="' + esc(a.url) + '" target="_blank" rel="noopener">' + esc(a.title) + '<span class="sub"> ' + esc(a.source) + '</span></a></li>'; }).join('') + '</ul>') +
       '</div></section>';
-    h += '<p class="disclaimer">要約は自動で作成したもので、誤りを含むことがあります。数字は元記事と照合し、合わないものは載せていません。判断の前に元記事と公式の発表を確かめてください。更新 ' + esc((N.updated || '').replace('T', ' ').slice(0, 16)) + '</p>';
+    h += '<p class="disclaimer">EconoBot が自動で作成したもので、誤りを含むことがあります。数字は元記事と照合し、合わないものは載せていません。投資判断の根拠にする前に、元記事と公式の発表を確かめてください。更新 ' + esc((N.updated || '').replace('T', ' ').slice(0, 16)) + '</p>';
     return h;
   }
 
@@ -2004,7 +2035,7 @@
   var NAV = [
     ['今日の市場', [['home', '今日の市場', 'grid'], ['why', 'なぜ動いたか', 'flow'], ['data', 'データ', 'pulse'], ['plan', '戦略', 'shield'], ['outlook', 'この先', 'compass'], ['track', '記録と答え合わせ', 'redo'], ['news', 'ニュース', 'doc'], ['market', '指標とチャート', 'pulse']]],
     ['練習', [['drill', 'チャート演習', 'target'], ['review', '復習', 'redo']]],
-    ['わからない時に', [['library', '学ぶ', 'book'], ['glossary', '用語集', 'abc'], ['ask', '質問する', 'chat'], ['search', '検索', 'search'], ['macro', '因果マップ', 'flow'], ['charts', 'チャート図鑑', 'candle'], ['traders', 'トレーダー研究', 'person'], ['tools', 'ツール', 'tool']]]
+    ['わからない時に', [['library', '学ぶ', 'book'], ['glossary', '用語集', 'abc'], ['ask', '質問する', 'chat'], ['search', '検索', 'search'], ['macro', '因果マップ', 'flow'], ['charts', 'チャート図鑑', 'candle'], ['traders', 'トレーダー研究', 'person'], ['tools', 'ツール', 'tool']]],
     ['その他', [['usage', '使用回数', 'grid']]],
   ];
   var ICON = {
