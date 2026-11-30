@@ -49,7 +49,8 @@ JP_SECTORS = [
     ("1633.T", "不動産"),
 ]
 STYLE = [("SPY", "S&P 500"), ("RSP", "S&P 500 均等加重"), ("IWM", "米小型株(ラッセル2000)"),
-         ("HYG", "ハイイールド債"), ("TLT", "米長期国債")]
+         ("HYG", "ハイイールド債"), ("TLT", "米長期国債"),
+         ("IEI", "米中期国債(3〜7年)")]   # 信用の比較用。HYGと残りの期間(金利への感応度)がほぼ同じ
 CROSS = [("^TNX", "米10年債利回り", "yield"), ("^IRX", "米3か月債利回り", "yield"), ("^VIX", "VIX(恐怖指数)", "level"),
          ("CL=F", "WTI原油", "px"), ("GC=F", "金", "px"), ("HG=F", "銅", "px"), ("DX-Y.NYB", "ドル指数", "px"),
          ("JPY=X", "ドル円", "px"), ("BTC-USD", "ビットコイン", "px")]
@@ -65,7 +66,9 @@ SIGNALS = [
     ("breadth", "均等加重 − 時価総額加重", ["RSP"], ["SPY"], "プラスは上昇が幅広い銘柄に広がっている、マイナスは一部の大型株頼み"),
     ("small", "小型株 − 大型株", ["IWM"], ["SPY"], "小型株は金利と国内景気に敏感。プラスは利下げ期待や景気回復期待"),
     ("rate_sens", "金利敏感株 − S&P 500", ["XLRE", "XLU"], ["SPY"], "不動産・公益は金利が下がると買われ、上がると売られやすい"),
-    ("credit", "ハイイールド債 − 米長期国債", ["HYG"], ["TLT"], "マイナスは信用不安(低格付けの社債が売られ、国債に逃げる)"),
+    # 2026-11-30: 比べる国債を長期(TLT、残りの期間約16年)から中期(IEI、約4年)に変えた。HYGは約3年なので、
+    # TLTと比べると金利が下がっただけの日(利下げ期待で株高)に「信用不安」と誤って出ていた(空想の相場の試験で確認)
+    ("credit", "ハイイールド債 − 米中期国債", ["HYG"], ["IEI"], "マイナスは信用不安(低格付けの社債が売られ、国債に逃げる)。金利の上げ下げの影響はそろえてある"),
     ("cu_au", "銅 − 金", ["HG=F"], ["GC=F"], "銅は景気、金は不安の指標。プラスは景気期待、マイナスは警戒"),
     ("jp_ext", "日本: 外需株 − 内需株", ["1622.T", "1625.T", "1624.T"], ["1630.T", "1627.T", "1617.T"],
      "プラスは円安や世界景気への期待で輸出株が買われている"),
@@ -768,66 +771,118 @@ def structure(rows, feat, sigs):
     out["crosses"] = {s: _crosses(rows[s]) for s in ("SPY", "^N225", "SMH") if s in rows}
     out["havens"] = {s: {"name": feat[s]["name"], "c5": feat[s].get("c5"), "c20": feat[s].get("c20")}
                      for s in ("TLT", "GC=F", "JPY=X", "XLU", "XLP") if s in feat}
+    out["spy_c5"] = (feat.get("SPY") or {}).get("c5")
     out["types"] = move_types(feat, sigs, out)
     return out
 
 
+TYPE_MIN_SCORE = 2.0   # 証拠の点の合計がこれ未満の日は型を決めない(弱い証拠1つで「100%」と出さない)
+QUIET_TYPE = "はっきりした型なし"
+
+
 def move_types(feat, sigs, st, h=5):
-    """直近 h 日の動きの型を、データの証拠の数と強さで判定する(合計100%)。各型の証拠は文章で残す"""
+    """直近 h 日の動きの型を、データの証拠の数と強さで判定する(合計100%)。各型の証拠は文章で残す。
+    2026-11-30 空想の相場の試験で見直し: 上昇の型が無く、利下げ期待の株高を「成長不安」、景気期待の株高を
+    「金利ショック」と誤って判定していた。株の方向で証拠の読み方を分け、上昇の型を4つ足した。
+    証拠が弱い日は「はっきりした型なし」とする。
+    判定の基準はふだんの値動きの何倍か(z値)。固定の幅(5日で10bpなど)は、平穏な相場でも4回に1回ほど超えていた"""
     k, zk = f"c{h}", f"z{h}"
     f = lambda s, key=k: (feat.get(s) or {}).get(key)   # noqa: E731
     sg = lambda sid, key=k: (_sig(sigs, sid) or {}).get(key)   # noqa: E731
     spx, tnx, tlt, vix = f("SPY"), f("^TNX"), f("TLT"), f("^VIX")
-    T = {n: {"score": 0.0, "evidence": []} for n in ("金利ショック", "成長不安・リスク回避", "内部の入れ替え", "過熱の巻き戻し(ポジション解消)", "インフレ・資源高")}
+    z = lambda s: f(s, zk)   # noqa: E731
+    zs = lambda sid: sg(sid, zk) if sg(sid) is not None else None   # noqa: E731
+    ge = lambda x, t: x is not None and x >= t   # noqa: E731
+    le = lambda x, t: x is not None and x <= t   # noqa: E731
+    names = ("金利ショック", "成長不安・リスク回避", "内部の入れ替え", "過熱の巻き戻し(ポジション解消)", "インフレ・資源高",
+             "金利低下・緩和期待の上昇", "景気期待・リスクオン", "主力株(AI・半導体)主導の上昇", "下げの後の反発(恐怖の後退)")
+    T = {n: {"score": 0.0, "evidence": []} for n in names}
 
     def add(t, w, text):
         T[t]["score"] += w
         T[t]["evidence"].append(text)
     if spx is None:
         return []
-    down = spx < 0
-    if tnx is not None and tnx >= 10 and down:
+    sz = z("SPY")
+    down, up = (sz <= -0.5, sz >= 0.5) if sz is not None else (spx < 0, spx > 0)   # ふだんの半分にも満たない動きは上げ下げと見ない
+    # 下げの型
+    if ge(z("^TNX"), 1) and down:
         add("金利ショック", 2, f"10年債利回りが{h}日で{tnx:+.0f}bp上昇する中で株が下落")
-    if tlt is not None and tlt < 0 and down:
+    if tlt is not None and tlt < 0 and down and (tnx or 0) > 0:
         add("金利ショック", 1, f"株と国債(TLT {tlt:+.2f}%)が同時に下落")
-    if (sg("rate_sens") or 0) < -1:
+    if le(zs("rate_sens"), -1) and (tnx or 0) > 0 and not up:
         add("金利ショック", 1, f"金利に敏感な不動産・公益がS&P 500より{sg('rate_sens'):+.2f}%弱い")
-    if tnx is not None and tnx <= -10:
-        add("成長不安・リスク回避", 1.5, f"10年債利回りが{h}日で{tnx:+.0f}bp低下(債券に資金が逃げた)")
-    if (sg("credit") or 0) < -1:
-        add("成長不安・リスク回避", 2, f"ハイイールド債が米国債より{sg('credit'):+.2f}%弱い(信用への警戒)")
-    if vix is not None and vix > 10:
+    if le(z("^TNX"), -1) and down:
+        add("成長不安・リスク回避", 1.5, f"株が下がる中で10年債利回りが{h}日で{tnx:+.0f}bp低下(債券に資金が逃げた)")
+    if le(zs("credit"), -1):
+        add("成長不安・リスク回避", 2, f"ハイイールド債が同じ期間の米国債より{sg('credit'):+.2f}%弱い(信用への警戒)")
+    if ge(z("^VIX"), 1) and not up:
         add("成長不安・リスク回避", 1, f"VIXが{h}日で{vix:+.2f}%上昇")
-    if (sg("cyc_def") or 0) < -1:
+    if le(zs("cyc_def"), -1) and not up:   # 上げの日の守りの株高は、金利低下で買われた分が多い
         add("成長不安・リスク回避", 1, f"景気敏感株がディフェンシブ株より{sg('cyc_def'):+.2f}%弱い")
-    if (sg("cu_au") or 0) < -2:
+    if le(zs("cu_au"), -1.2) and not up:
         add("成長不安・リスク回避", 0.5, f"銅が金より{sg('cu_au'):+.2f}%弱い(景気への警戒)")
     c = st.get("corr") or {}
-    if (sg("breadth") or 0) > 1:
+    if ge(zs("breadth"), 1) and not up:
         add("内部の入れ替え", 2, f"均等加重が時価総額加重より{sg('breadth'):+.2f}%強い(多くの銘柄は持ちこたえ、巨大株が売られた)")
-    if c.get("us_20") is not None and c.get("us_prev") is not None and c["us_20"] <= c["us_prev"]:
-        add("内部の入れ替え", 1, f"セクターどうしの相関が{c['us_prev']}→{c['us_20']}と低下(一斉売りではない)")
-    if (sg("rate_sens") or 0) > 1 and down:
+    if le(zs("semi"), -1.2) and up:
+        add("内部の入れ替え", 1.5, f"指数は上がったが、半導体はS&P 500より{sg('semi'):+.2f}%弱い(主役から出遅れ株への乗り換え)")
+    if c.get("us_20") is not None and c.get("us_prev") is not None and c["us_prev"] - c["us_20"] >= 0.1:
+        add("内部の入れ替え", 1, f"セクターどうしの相関が{c['us_prev']}→{c['us_20']}と低下(一斉の売買ではない)")
+    if ge(zs("rate_sens"), 1) and down:
         add("内部の入れ替え", 0.5, f"株が下がる中で不動産・公益はS&P 500より{sg('rate_sens'):+.2f}%強い")
-    hot = [x for x in st.get("leaders") or [] if (x.get("run_to_high") or 0) >= 40 and (x.get("from_high") or 0) <= -10]
-    if hot:
+    # 先導役の巻き戻しは「今まさに下げている」時だけ(何週間も前に高値から下げた分で、今日の型を決めない)
+    hot = [x for x in st.get("leaders") or [] if (x.get("run_to_high") or 0) >= 40 and (x.get("from_high") or 0) <= -10
+           and (x.get("c20") or 0) <= -5]
+    if hot and not up:
         add("過熱の巻き戻し(ポジション解消)", 1 + min(2, len(hot) * 0.5),
             "大きく上げていた先導役が高値から急落: " + "、".join(f"{x['name']}(安値から高値まで{x['run_to_high']:+.0f}%、高値から{x['from_high']:+.1f}%)" for x in hot[:4]))
-    if c.get("us_20") is not None and c.get("us_prev") is not None and c["us_20"] - c["us_prev"] >= 0.15:
+    if c.get("us_20") is not None and c.get("us_prev") is not None and c["us_20"] - c["us_prev"] >= 0.15 and down:
         add("過熱の巻き戻し(ポジション解消)", 1, f"セクターどうしの相関が{c['us_prev']}→{c['us_20']}に上昇(まとめて売られた)")
     v = st.get("vol") or {}
-    if v.get("spy_rv20") and v.get("spy_rv120") and v["spy_rv20"] >= v["spy_rv120"] * 1.4:
+    if v.get("spy_rv20") and v.get("spy_rv120") and v["spy_rv20"] >= v["spy_rv120"] * 1.4 and not up:
         add("過熱の巻き戻し(ポジション解消)", 1, f"S&P 500の実際の変動率が{v['spy_rv120']}%→{v['spy_rv20']}%に急上昇(変動率で量を決める運用の売りが出やすい)")
-    if (sg("semi") or 0) < -2:
+    if le(zs("semi"), -1.2) and not up:
         add("過熱の巻き戻し(ポジション解消)", 1, f"半導体がS&P 500より{sg('semi'):+.2f}%弱い")
     gold20 = (feat.get("GC=F") or {}).get("c20")
-    if gold20 is not None and gold20 <= -5 and (f("SPY", "c20") or 0) < 0:
+    if gold20 is not None and gold20 <= -5 and (f("SPY", "c20") or 0) < 0 and not up:
         add("過熱の巻き戻し(ポジション解消)", 1, f"逃避先の金まで20日で{gold20:+.2f}%下落(損失を埋めるための現金化・利益の出ている資産の売り)")
     oil = f("CL=F")
-    if oil is not None and oil >= 5 and (tnx or 0) > 0:
+    if ge(z("CL=F"), 1.2) and (tnx or 0) > 0:
         add("インフレ・資源高", 2, f"原油が{h}日で{oil:+.2f}%上昇し、利回りも上昇")
+    # 上げの型
+    if le(z("^TNX"), -1) and up:
+        add("金利低下・緩和期待の上昇", 2, f"10年債利回りが{h}日で{tnx:+.0f}bp低下する中で株が上昇")
+    if ge(zs("rate_sens"), 1) and up and (tnx or 0) < 0:
+        add("金利低下・緩和期待の上昇", 1, f"金利に敏感な不動産・公益がS&P 500より{sg('rate_sens'):+.2f}%強い")
+    if ge(zs("small"), 1) and up and (tnx or 0) < 0:
+        add("金利低下・緩和期待の上昇", 0.5, f"金利に敏感な小型株が大型株より{sg('small'):+.2f}%強い")
+    if ge(zs("cyc_def"), 1) and up:
+        add("景気期待・リスクオン", 1.5, f"景気敏感株がディフェンシブ株より{sg('cyc_def'):+.2f}%強い")
+    if ge(zs("credit"), 1) and up:
+        add("景気期待・リスクオン", 1, f"ハイイールド債が同じ期間の米国債より{sg('credit'):+.2f}%強い(信用の不安が和らいだ)")
+    s20 = f("SPY", "c20")
+    prior = (s20 - spx) if s20 is not None and h < 20 else None   # この h 日より前の約(20−h)日の動き
+    rebound = up and prior is not None and prior <= -2
+    if rebound:
+        add("下げの後の反発(恐怖の後退)", 1.5, f"S&P 500はその前の約{20 - h}日で{prior:+.2f}%下げた後、{h}日で{spx:+.2f}%戻した")
+    if le(z("^VIX"), -1) and up:
+        add("下げの後の反発(恐怖の後退)" if rebound else "景気期待・リスクオン", 1, f"VIXが{h}日で{vix:+.2f}%低下(恐怖が和らいだ)")
+    if ge(zs("cu_au"), 1.2) and up:
+        add("景気期待・リスクオン", 0.5, f"銅が金より{sg('cu_au'):+.2f}%強い(景気への期待)")
+    if ge(zs("breadth"), 1) and up:
+        add("景気期待・リスクオン", 1, f"均等加重が時価総額加重より{sg('breadth'):+.2f}%強い(上昇が幅広い銘柄に広がった)")
+    if ge(zs("semi"), 1.2) and up:
+        add("主力株(AI・半導体)主導の上昇", 1.5, f"半導体がS&P 500より{sg('semi'):+.2f}%強い")
+    if le(zs("breadth"), -1) and up:
+        add("主力株(AI・半導体)主導の上昇", 1, f"均等加重が時価総額加重より{sg('breadth'):+.2f}%弱い(上昇は一部の大型株頼み)")
     tot = sum(t["score"] for t in T.values())
-    res = [{"type": n, "share": round(t["score"] / tot * 100) if tot else 0, "evidence": t["evidence"]} for n, t in T.items() if t["score"] > 0]
+    if tot < TYPE_MIN_SCORE:
+        return [{"type": QUIET_TYPE, "share": 100, "score": round(tot, 1),
+                 "evidence": [f"S&P 500の{h}日の動きは{spx:+.2f}%" + (f"(ふだんの{abs(sz):.1f}倍)" if sz is not None else "")
+                              + "。型を決められるほどの証拠がそろっていない"]}]
+    res = [{"type": n, "share": round(t["score"] / tot * 100), "score": round(t["score"], 1), "evidence": t["evidence"]}
+           for n, t in T.items() if t["score"] > 0]
     return sorted(res, key=lambda x: -x["share"])
 
 
@@ -852,7 +907,7 @@ def chain_material(st):
     if g is not None and g <= -5:
         out.append(("増幅", f"逃避先の金まで20日で{g:+.2f}%下落。損失を埋めるため、利益の出ている資産まで売って現金を作る動き", ["GC=F"]))
     t = (hv.get("TLT") or {}).get("c5")
-    if t is not None and t >= 1:
+    if t is not None and t >= 1 and (st.get("spy_c5") or 0) < 0:   # 株が上がった日の国債高は逃避ではない(利下げ期待)
         out.append(("下地", f"米長期国債が5日で{t:+.2f}%上昇(利回りは低下)。資金が株から安全な国債へ逃げた。金利の上昇による下げではない", ["TLT", "^TNX"]))
     return out
 
@@ -946,7 +1001,7 @@ def rule_drivers(feat, sigs, h=5, contrib=None):
     cr = _sig(sigs, "credit")
     if cr and cr.get(zk) is not None and cr[zk] <= -1:
         add("信用への不安(社債が売られ国債へ逃避)", abs(cr[zk]), "下落要因",
-            f"ハイイールド債は米長期国債より{h}日で{_fmt(cr[k])}。株より先に動きやすい信用市場の警戒信号",
+            f"ハイイールド債は同じ期間の米国債(IEI)より{h}日で{_fmt(cr[k])}。株より先に動きやすい信用市場の警戒信号",
             ["HYG", "credit"])
     oil_z, oil = _f(feat, "CL=F", zk), _f(feat, "CL=F", k)
     if oil_z is not None and abs(oil_z) >= 1.2:

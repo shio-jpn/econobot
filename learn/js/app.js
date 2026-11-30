@@ -1019,6 +1019,7 @@
   }
   function typesHTML() {
     var ty = AN.structure && AN.structure.types; if (!ty || !ty.length) return '';
+    if (ty.length === 1 && ty[0].type === 'はっきりした型なし') return '<h3 class="mini-h">動きの型<span class="sub mini-s">直近5日・データの判定(AIを使わない計算)</span></h3><p class="sub">はっきりした型はありません。' + esc((ty[0].evidence || [])[0] || '') + '</p>';   // 証拠が弱い日は割合を出さない
     return '<h3 class="mini-h">動きの型<span class="sub mini-s">直近5日・データの判定(AIを使わない計算)</span></h3><ul class="types">' +
       ty.map(function (t) { return '<li><div class="cause-h"><strong>' + esc(t.type) + '</strong><span class="cause-w">' + t.share + '%</span></div><div class="wbar"><i style="width:' + t.share + '%"></i></div><details class="chain"><summary>データの証拠(' + t.evidence.length + '件)</summary><ul class="ev-list">' + t.evidence.map(function (e) { return '<li>' + esc(e) + '</li>'; }).join('') + '</ul></details></li>'; }).join('') + '</ul>';
   }
@@ -1072,6 +1073,16 @@
   function rateTile(label, r) {
     return '<div class="kv"><span class="kv-n">' + esc(label) + '</span><strong class="kv-v">' + (r && r.n ? r.pct + '%' : '—') + '</strong><span class="kv-c">' + (r && r.n ? r.hit + ' / ' + r.n + ' 的中' : 'まだ採点なし') + '</span></div>';
   }
+  /* 比べる基準: 考えずに毎回同じ答えを出した場合の的中率。予想がこれを上回って初めて見立てに意味がある */
+  function baseHTML(s) {
+    var b = s && s.baseline, a = s && s.all;
+    if (!b || !b.majority || !a || !a.n) return '';
+    var mo = b.momentum || {}, edge = b.edge;
+    var verdict = a.n < 20 ? '採点がまだ' + a.n + '件なので、差は偶然の範囲です(20件を超えると比べられるようになります)。'
+      : edge > 0 ? '予想は基準を' + edge + 'ポイント上回っています。' : edge < 0 ? '予想は基準を' + Math.abs(edge) + 'ポイント下回っています。方向の読みの根拠を見直す時です。' : '予想は基準と同じです。';
+    return '<div class="kstrip">' + rateTile('基準: 毎回「上昇」', b.always_up) + rateTile('基準: 毎回「' + b.majority.dir + '」', b.majority) + rateTile('基準: 勢いが続く', mo) + '</div>' +
+      '<p class="sub">比べる基準は、考えずに毎回同じ答えを出した場合の的中率です。もみ合いの幅が狭いので、毎回「上昇」でもかなり当たります。予想の的中率がこれを上回って初めて、見立てに意味があると言えます。' + verdict + '</p>';
+  }
   function trackMini(s) {
     if (!s) return '';
     var a = s.all || {};
@@ -1108,6 +1119,7 @@
     if (!items.length) return h + '<section><h2>' + ico('redo') + 'まだ記録がありません</h2><p>次の分析から予想の保存が始まり、5営業日後に最初の採点が出ます。採点は、5営業日後の終値の騰落が「もみ合いの幅」(ふだんの1日の値動き × √5 × 0.25)を超えたかで判定します。</p></section>';
     var bm = s.by_market || {}, bc = s.by_conf || {};
     h += '<section class="brief"><h2>' + ico('target') + '予想の成績</h2><div class="kstrip">' + rateTile('全体', s.all) + rateTile('米国(S&P 500)', bm.us) + rateTile('日本(日経平均)', bm.jp) + rateTile('直近20件', s.recent20) + rateTile('確信度「高」', bc['高']) + '</div>' +
+      baseHTML(s) +
       (s.kinds && Object.keys(s.kinds).length ? '<p class="sub">結果の内訳: ' + Object.keys(s.kinds).map(function (k) { return esc(k) + ' ' + s.kinds[k]; }).join(' ・ ') + '</p>' : '') + '</section>';
     if (s.lessons && s.lessons.length) h += '<section><h2>' + ico('book') + '次の分析に渡している教訓</h2><ul class="lessons">' + s.lessons.map(function (l) { return '<li><span class="pill ' + (l.hit ? 'up' : 'down') + '">' + (l.hit ? '的中' : '外れ') + '</span> ' + esc(l.lesson) + ' <span class="sub">(' + esc(mdDate(l.date)) + ' ' + esc(MKT_NAME[l.market] || '') + ')</span></li>'; }).join('') + '</ul></section>';
     var pend = items.filter(function (x) { return x.status === 'pending'; }).reverse();

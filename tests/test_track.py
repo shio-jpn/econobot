@@ -112,3 +112,32 @@ class TrackTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BaselineTest(unittest.TestCase):
+    """比べる基準(2026-11-30): 考えずに毎回同じ答えを出した場合の的中率と比べる"""
+    def test_baseline_counts_and_edge(self):
+        ev = [{"status": "evaluated", "actual": a, "hit": h, "prev5": p, "band": 1.0}
+              for a, h, p in [("上昇", True, 2.0), ("上昇", False, -2.0), ("下落", True, -3.0), ("もみ合い", False, 0.5)]]
+        b = T.baseline(ev)
+        self.assertEqual(b["always_up"]["hit"], 2)
+        self.assertEqual(b["majority"]["dir"], "上昇")
+        self.assertEqual(b["momentum"]["hit"], 3)      # 2.0→上昇 / -2.0→下落(外れ) / -3.0→下落 / 0.5→もみ合い
+        self.assertEqual(b["edge"], 0)                 # 予想 2/4 と 基準 2/4
+        self.assertEqual(T.baseline([]), {})
+
+    def test_evaluate_fills_prev5_and_context_mentions_baseline(self):
+        r = series([100 + i for i in range(30)])
+        tr = {"items": []}
+        for i in range(6, 18):
+            tr["items"].append({"id": f"us:{r[i][0]}", "market": "us", "base_date": r[i][0], "dir": "下落", "band": 0.2,
+                                "status": "pending", "confidence": "中"})
+        T.evaluate(tr, {"us": r, "jp": []}, {}, {}, {})
+        ev = [x for x in tr["items"] if x["status"] == "evaluated"]
+        self.assertTrue(ev and all(x.get("prev5") is not None for x in ev))
+        s = T.summary(tr)
+        self.assertEqual(s["baseline"]["always_up"]["pct"], 100)
+        self.assertLess(s["baseline"]["edge"], 0)
+        txt = T.context(tr, {"us": 0.5, "jp": 0.6})
+        self.assertIn("比べる基準", txt)
+        self.assertIn("基準を下回っている", txt)
