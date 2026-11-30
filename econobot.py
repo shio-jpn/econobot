@@ -2855,9 +2855,19 @@ def _gh_put_file(path, new_bytes, message):
                 payload.pop("sha", None)
 
 
-def publish_to_github_pages(html_content):
+def app_redirect_page(out=None):
+    """サイトの入口: 株トレ道場のニュースへ移る短いページ(ニュースはすべてアプリにまとめた)"""
+    head = _esc(((out or {}).get("econ") or {}).get("headline") or "米国経済ニュース")
+    return f"""<!DOCTYPE html>
+<html lang="ja"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="refresh" content="0; url=learn/#news"><title>株トレ道場 — ニュース</title>
+<style>body{{font-family:-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;margin:0;padding:40px 20px;color:#141414;background:#fff}}a{{color:#141414}}</style></head>
+<body><p>今日のニュース「{head}」は、株トレ道場のニュースにまとめています。</p><p><a href="learn/#news">株トレ道場のニュースを開く ›</a></p></body></html>"""
+
+
+def publish_to_github_pages(html_content, path="index.html"):
     now_str = datetime.now(JST).strftime("%Y-%m-%d %H:%M JST")
-    _gh_put_file("index.html", html_content.encode("utf-8"), f"📰 EconoBot update: {now_str}")
+    _gh_put_file(path, html_content.encode("utf-8"), f"📰 EconoBot update: {now_str}" + ("" if path == "index.html" else f" ({path})"))
     username, reponame = GITHUB_REPO.split("/")
     page_url = f"https://{username}.github.io/{reponame}/"
     print(f"  公開URL: {page_url}")
@@ -3128,7 +3138,7 @@ def build_slack_payload(page_url, econ, major, major_articles, now=None):
             blocks.append({"type": "section", "text": {"type": "mrkdwn",
                            "text": f"*今日の用語* {_slack_esc(g[0][1])}:{_slack_esc(g[0][2])}"}})
     blocks.append({"type": "section", "text": {"type": "mrkdwn",
-                   "text": f"<{page_url}learn/#home|アプリで続きを読む(なぜ動いたか・データ・この先)>  ・  <{page_url}learn/#news|ニュースと公式の発表>  ・  <{page_url}|今日のページ>"}})
+                   "text": f"<{page_url}learn/#news|アプリでニュースを読む(要点・分野ごと・公式の発表)>  ・  <{page_url}learn/#home|アプリで続きを読む(なぜ動いたか・データ・この先)>"}})
     head = headline if econ["ok"] else f"{date_str}(要約準備中)"
     if t:
         parts = [f"米国株 S&P 500 {t['sp_text']}"]
@@ -3469,9 +3479,14 @@ def learn_only():
     """手動実行で learn_only が指定された時: 学習アプリのデータ(市場データと深掘り分析)だけを作り直す。
     ページの公開・Slackへの投稿・投稿済みの記録はしない。ニュースは要約せず、見出しと概要をそのまま深掘り分析に渡す"""
     print("📚 学習アプリのデータだけを作り直す(公開・投稿はしない)")
-    rss = fetch_rss()
-    out = {"econ": {"ok": False}, "major": {"ok": False},
-           "econ_articles": usable_econ_articles(fetch_news(rss)), "major_articles": usable_major_articles(fetch_major_news(rss))}
+    try:
+        # 2026-11-30: ニュースはすべてアプリにまとめるため、夕方の更新でも EconoBot の要約を作って news.json に入れる(公開・Slackの投稿はしない)
+        out = build_outputs()
+    except Exception as e:
+        print(f"  [WARN] ニュースの要約に失敗(見出しだけで続ける): {type(e).__name__}: {e}")
+        rss = fetch_rss()
+        out = {"econ": {"ok": False}, "major": {"ok": False},
+               "econ_articles": usable_econ_articles(fetch_news(rss)), "major_articles": usable_major_articles(fetch_major_news(rss))}
     print(f"  ニュース: 経済{len(out['econ_articles'])}件・主要{len(out['major_articles'])}件")
     publish_news_json(out)
     learn_data = publish_market_json({"ok": False})
@@ -3588,7 +3603,10 @@ def main():
                 warnings.append("投稿済みの記録(state/last_posted.txt)を読めなかったため、確認せずに投稿しました。二重になっている場合があります")
 
         print("🚀 GitHub Pagesに公開中...")
-        page_url = publish_to_github_pages(out["html"])
+        # 2026-11-30 Shio「ニュースの投稿はすべて株トレ道場にまとめる」: 入口(index.html)はアプリのニュースへの案内にし、
+        # EconoBot のページは予備として econobot.html に残す(Slack からはリンクしない)
+        publish_to_github_pages(out["html"], "econobot.html")
+        page_url = publish_to_github_pages(app_redirect_page(out))
 
         print("📤 Slackに投稿中...")
         try:

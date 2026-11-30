@@ -357,7 +357,8 @@ class TestEconobot(unittest.TestCase):
         # 「主な数値の上位3つ」のcontextは1段目(昨日の米国市場)と重なるため削除した(仕様8)
         self.assertEqual(p["text"], "米国経済 朝刊|利下げ観測で買い広がる")
         s = json.dumps(p, ensure_ascii=False)
-        self.assertIn("learn/#news|ニュースと公式の発表", s)   # 2026-11-30 併合: リンク先はアプリ
+        self.assertIn("learn/#news|アプリでニュースを読む", s)   # 2026-11-30 ニュースはすべてアプリに
+        self.assertNotIn("|今日のページ>", s)
         self.assertIn("learn/#home|アプリで続きを読む", s)
         self.assertIn("[規制・政策] トランプ氏", s)
         self.assertNotIn("WTI", s)
@@ -502,6 +503,16 @@ class NewsSourcesTest(unittest.TestCase):
 if __name__ == "__main__" or os.environ.get("ECONOBOT_TEST_OUT"):
     if os.environ.get("ECONOBOT_TEST_OUT"):
         write_samples(os.environ["ECONOBOT_TEST_OUT"])
+
+class AppRedirectTest(unittest.TestCase):
+    def test_redirect_to_app_news(self):
+        """2026-11-30 ニュースはすべて株トレ道場に: 入口のページはアプリのニュースへ移る"""
+        h = eb.app_redirect_page({"econ": {"headline": "利下げ観測<で>買い"}})
+        self.assertIn('url=learn/#news', h)
+        self.assertIn('href="learn/#news"', h)
+        self.assertIn("利下げ観測&lt;で&gt;買い", h)
+        self.assertIn("learn/#news", eb.app_redirect_page(None))
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -1259,7 +1270,7 @@ class TimeoutResilienceTest(unittest.TestCase):
         patches = self._fetch_mocks() + [
             mock.patch.dict(os.environ, env),
             mock.patch.object(eb.urllib.request, "urlopen", side_effect=fake_urlopen),
-            mock.patch.object(eb, "publish_to_github_pages", side_effect=lambda h: published.append(h) or "https://shio-jpn.github.io/econobot/"),
+            mock.patch.object(eb, "publish_to_github_pages", side_effect=lambda h, path="index.html": published.append(h) or "https://shio-jpn.github.io/econobot/"),
             mock.patch.object(eb, "post_to_slack", side_effect=lambda *a: posted.append(a)),
             mock.patch.object(eb, "notify_failure", side_effect=lambda stage, error: notified.append((stage, error))),
             # 2026-11-18:mainは投稿済みの記録の読み書きと8:00の待ちもするようになった。この試験はAIの失敗だけを見るので差し替える
@@ -1277,7 +1288,8 @@ class TimeoutResilienceTest(unittest.TestCase):
         models = [m for m, _ in gemini_calls]
         self.assertEqual(models, ["gemini-2.5-flash-lite", "gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.5-flash"] * 2)
         self.assertTrue(all(t == eb.GEMINI_TIMEOUT for _, t in gemini_calls))   # 待つ上限は120秒
-        self.assertEqual(len(published), 1)
+        self.assertEqual(len(published), 2)   # EconoBot のページ(予備の econobot.html)と、入口の案内(アプリのニュースへ)
+        self.assertIn("learn/#news", published[1])
         self.assertEqual(len(posted), 1)
         page = published[0]
         self.assertIn("今日はAIの要約を作れませんでした(数字は通常どおり)。", visible(page))
@@ -1513,7 +1525,7 @@ class PostTimeTest(unittest.TestCase):
             mock.patch.object(eb, "GITHUB_REPO", "shio-jpn/econobot"),
             mock.patch.object(eb.urllib.request, "urlopen", side_effect=fake_urlopen),
             mock.patch.object(eb, "build_outputs", fake_build),
-            mock.patch.object(eb, "publish_to_github_pages", side_effect=lambda h: published.append((st["now"], h)) or "https://shio-jpn.github.io/econobot/"),
+            mock.patch.object(eb, "publish_to_github_pages", side_effect=lambda h, path="index.html": (published.append((st["now"], h)) if path == "econobot.html" else None) or "https://shio-jpn.github.io/econobot/"),
             mock.patch.object(eb, "post_to_slack", side_effect=lambda *a: (posted.append(st["now"]), slack_exc and (_ for _ in ()).throw(slack_exc))),
             mock.patch.object(eb, "notify_failure", side_effect=lambda stage, error: notified.append((stage, error)))]
         err = None
