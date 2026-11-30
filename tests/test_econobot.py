@@ -471,6 +471,10 @@ class NewsJsonTest(unittest.TestCase):
         ev = eb.build_news_json({"econ": {"ok": False}, "major": {"ok": False}, "econ_articles": [], "major_articles": []}, {"feeds": {}}, prev=d, now=NOW)
         self.assertEqual(ev["econ"]["headline"], "見出し")      # 夕方の更新では朝の要約を残す
         self.assertEqual(ev["major"][0]["title"], "主要")
+        thin = eb.build_news_json({"econ": {"ok": True, "headline": "空", "key_points": []}, "major": {"ok": True, "items": []},
+                                   "econ_articles": [], "major_articles": []}, {"feeds": {}}, prev=d, now=NOW)
+        self.assertEqual(thin["econ"]["headline"], "見出し")    # 夕方の要約が空なら朝の要約を残す(空で上書きしない)
+        self.assertEqual(thin["major"][0]["title"], "主要")
 
 
 

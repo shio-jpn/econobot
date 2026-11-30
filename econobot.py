@@ -3440,7 +3440,8 @@ def build_news_json(out, official, prev=None, now=None):
             doc["glossary"] = []
     elif prev and prev.get("market"):
         doc["market"], doc["glossary"] = prev["market"], prev.get("glossary") or []
-    if econ and econ.get("ok"):
+    # 2026-11-30: 夕方も要約を作るため、要点が0件・主要ニュースが0本の時は前回(朝)の中身を残す(空で上書きしない)
+    if econ and econ.get("ok") and econ.get("key_points"):
         doc["econ"] = {"headline": econ.get("headline"), "summary_at": doc["updated"],
                        "key_points": [_with_sources(k, ea) for k in econ.get("key_points") or []],
                        "sections": {k: [_with_sources(x, ea) for x in v] for k, v in (econ.get("sections") or {}).items()},
@@ -3449,7 +3450,7 @@ def build_news_json(out, official, prev=None, now=None):
                                     for u in econ.get("upcoming") or []]}
     elif prev and prev.get("econ"):
         doc["econ"] = prev["econ"]
-    if major and major.get("ok"):
+    if major and major.get("ok") and major.get("items"):
         doc["major"] = [_with_sources(dict(it, text=it.get("lead") or it.get("text") or ""), ma) for it in major.get("items") or []]
     elif prev and prev.get("major"):
         doc["major"] = prev["major"]
