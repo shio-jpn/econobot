@@ -125,6 +125,16 @@ def evaluate(track, closes, rows, names, groups):
         it["facts"] = window_facts(rows, names, it["base_date"], it["eval_date"], groups)
         it.pop("remaining", None)
         n += 1
+    # 比べる基準(勢いがそのまま続くと答えた場合)のために、基準日までの5日の騰落を残す。前からある採点済みにも足す
+    for it in track["items"]:
+        if it.get("status") != "evaluated" or it.get("prev5") is not None:
+            continue
+        r = closes.get(it["market"]) or []
+        days = [d for d, _ in r]
+        if it["base_date"] in days:
+            i = days.index(it["base_date"])
+            if i >= HORIZON and r[i - HORIZON][1]:
+                it["prev5"] = _r((r[i][1] / r[i - HORIZON][1] - 1) * 100)
     return n
 
 
@@ -209,6 +219,26 @@ def record(track, res, closes, bnds):
     return n
 
 
+def baseline(ev):
+    """比べる基準(2026-11-30 空想の相場の試験で追加)。もみ合いの幅が狭いので、考えずに毎回「上昇」と答えても4割ほど当たる。
+    予想の的中率がこれを上回って初めて、見立てに意味があると言える。
+    always_up: 毎回「上昇」、majority: 採点済みでいちばん多かった結果を毎回、momentum: 直前5日の動きがそのまま続くと答えた場合"""
+    if not ev:
+        return {}
+    cnt = {k: sum(1 for x in ev if x.get("actual") == k) for k in DIRS}
+    top = max(DIRS, key=lambda k: cnt[k])
+    pct = lambda h, n: round(100 * h / n) if n else None   # noqa: E731
+    mo = [x for x in ev if x.get("prev5") is not None and x.get("band") is not None]
+    mh = sum(1 for x in mo if classify(x["prev5"], x["band"]) == x.get("actual"))
+    hit = sum(1 for x in ev if x.get("hit"))
+    out = {"always_up": {"n": len(ev), "hit": cnt["上昇"], "pct": pct(cnt["上昇"], len(ev))},
+           "majority": {"dir": top, "n": len(ev), "hit": cnt[top], "pct": pct(cnt[top], len(ev))},
+           "momentum": {"n": len(mo), "hit": mh, "pct": pct(mh, len(mo))},
+           "actual": cnt}
+    out["edge"] = pct(hit, len(ev)) - out["majority"]["pct"]   # 予想の的中率 − いちばん多い結果を答え続けた場合(ポイント)
+    return out
+
+
 def summary(track):
     ev = [x for x in track["items"] if x.get("status") == "evaluated"]
 
@@ -225,6 +255,7 @@ def summary(track):
         k = (x.get("reflection") or {}).get("kind")
         if k:
             kinds[k] = kinds.get(k, 0) + 1
+    out["baseline"] = baseline(ev)
     out["kinds"] = kinds
     seen, lessons = set(), []
     for x in sorted(ev, key=lambda x: x["eval_date"], reverse=True):
@@ -252,6 +283,14 @@ def context(track, bnds):
         lines.append(f"全体 {a['hit']}/{a['n']}(米国 {bm['us']['hit']}/{bm['us']['n']}、日本 {bm['jp']['hit']}/{bm['jp']['n']})。"
                      + "確信度別: " + "、".join(f"{k} {v['hit']}/{v['n']}" for k, v in bc.items() if v["n"])
                      + "。予想の方向別: " + "、".join(f"{k} {v['hit']}/{v['n']}" for k, v in s["by_dir"].items() if v["n"]))
+        b = s.get("baseline") or {}
+        if b.get("majority") and a["n"] >= 10:
+            mo = b.get("momentum") or {}
+            lines.append(f"比べる基準: 毎回「上昇」と答えた場合 {b['always_up']['hit']}/{b['always_up']['n']}、"
+                         f"直前5日の動きが続くと答えた場合 {mo.get('hit')}/{mo.get('n')}。実際の結果の内訳 "
+                         + "、".join(f"{k} {v}" for k, v in (b.get("actual") or {}).items())
+                         + ("。予想の的中が基準を下回っている。方向は、データの裏付けが強い時だけ基準と違う答えにする"
+                            if (b.get("edge") or 0) < 0 else "。予想は基準を上回っている。当たっている根拠の型を続ける"))
         ev = [x for x in track["items"] if x.get("status") == "evaluated"][-6:]
         lines.append("直近の結果:")
         for x in reversed(ev):

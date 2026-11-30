@@ -123,9 +123,12 @@ class RuleTest(unittest.TestCase):
         drop = {s: series(last=(1, -0.04), phase=i) for i, s in enumerate(("^STOXX50E", "^HSI", "^N225", "^KS11"))}
         drop["1622.T"] = series(last=(1, -0.06))
         rows = base_rows(**drop)
-        titles = [x["title"] for x in dd.rule_drivers(dd.features(rows), dd.signals(rows), 1)]
+        rules = dd.rule_drivers(dd.features(rows), dd.signals(rows), 1)
+        titles = [x["title"] for x in rules]
         self.assertTrue(any("世界の株が同時に下落" in t for t in titles))
-        self.assertTrue(any("外需株" in t for t in titles))     # 型に当てはまらない大きな資金の流れも拾う
+        # 大きく振れた外需株−内需株の流れを拾う(円の動きと合えば円の型、合わなければ型に当てはまらない資金の流れとして)
+        self.assertTrue(any("jp_ext" in x["evidence"] for x in rules))
+        self.assertTrue(any("日経平均 − TOPIX" in t for t in titles))   # 型に当てはまらない大きな資金の流れも拾う
 
     def test_quiet_market_has_few_rules(self):
         rows = base_rows()
@@ -461,6 +464,52 @@ class StructureTest(unittest.TestCase):
 
 
 
+class MoveTypeScenarioTest(unittest.TestCase):
+    """空想の相場(2026-11-30): 上げの日を下げの型と取り違えない、平穏な日に型を言い切らない、信用の指標が金利に引きずられない"""
+    def types(self, **over):
+        rows = base_rows(**over)
+        feat = dd.features(rows)
+        sigs = dd.signals(rows)
+        return {t["type"]: t for t in dd.structure(rows, feat, sigs)["types"]}, sigs
+
+    def test_rate_cut_rally_is_not_growth_scare(self):
+        ty, sigs = self.types(**{"SPY": series(last=(5, 0.04)), "^TNX": yields(last_bp=(5, -35)), "TLT": series(last=(5, 0.05)),
+                                 "IEI": series(last=(5, 0.012), phase=5), "HYG": series(last=(5, 0.012), phase=7),
+                                 "XLRE": series(last=(5, 0.07)), "XLU": series(last=(5, 0.065), phase=3), "IWM": series(last=(5, 0.06))})
+        self.assertIn("金利低下・緩和期待の上昇", ty)
+        self.assertNotIn("成長不安・リスク回避", ty)
+        credit = next(x for x in sigs if x["id"] == "credit")
+        self.assertGreater(credit["z5"], -1)    # 長期国債(TLT)の上げに引きずられて「信用不安」にならない
+        self.assertIn("米中期国債", credit["name"])
+
+    def test_quiet_market_has_no_type(self):
+        ty, _ = self.types()
+        self.assertEqual(list(ty), [dd.QUIET_TYPE])
+        self.assertIn("証拠がそろっていない", ty[dd.QUIET_TYPE]["evidence"][0])
+
+    def test_rate_shock_still_detected(self):
+        ty, _ = self.types(**{"SPY": series(last=(5, -0.04)), "^TNX": yields(last_bp=(5, 40)), "TLT": series(last=(5, -0.05)),
+                              "XLRE": series(last=(5, -0.08)), "XLU": series(last=(5, -0.07), phase=3)})
+        top = max(ty.values(), key=lambda t: t["share"])
+        self.assertEqual(top["type"], "金利ショック")
+        self.assertIn("score", top)
+
+    def test_rebound_after_selloff(self):
+        spy = series(last=(20, -0.07))
+        for i in range(len(spy) - 5, len(spy)):   # 15日で約7%下げた後、5日で約2%戻す
+            spy[i] = (spy[i][0], spy[i - 1][1] * 1.004)
+        ty, _ = self.types(**{"SPY": spy, "^VIX": series(last=(5, -0.3), phase=2)})
+        top = max(ty.values(), key=lambda t: t["share"])
+        self.assertEqual(top["type"], "下げの後の反発(恐怖の後退)")
+        self.assertNotIn("成長不安・リスク回避", ty)
+
+    def test_bond_rally_on_up_day_is_not_flight(self):
+        st = {"havens": {"TLT": {"c5": 3.0}}, "spy_c5": 2.5}
+        self.assertFalse(any("TLT" in e for _, _, e in dd.chain_material(st)))
+        st["spy_c5"] = -2.5
+        self.assertTrue(any("TLT" in e for _, _, e in dd.chain_material(st)))
+
+
 class DepthGuardTest(unittest.TestCase):
     def test_vague_steps_become_guess(self):
         ch = dd.clean_chain([{"kind": "下地", "text": "AIブームへの過度な期待があった。", "evidence": ["SMH"], "status": "データで確認"},
@@ -479,7 +528,7 @@ class DepthGuardTest(unittest.TestCase):
         st = {"leaders": [{"sym": "SMH", "name": "半導体", "run_to_high": 97.8, "from_high": -36.8}],
               "corr": {"us_20": 0.51, "us_prev": 0.15, "jp_20": 0.54, "jp_prev": 0.29},
               "vol": {"spy_rv20": 31.6, "spy_rv120": 16.8}, "crosses": {"SPY": [{"ma": 200, "dir": "下抜け", "date": "2026-11-19"}]},
-              "havens": {"GC=F": {"c20": -12.73}, "TLT": {"c5": 2.52}}}
+              "havens": {"GC=F": {"c20": -12.73}, "TLT": {"c5": 2.52}}, "spy_c5": -4.1}
         cm = dd.chain_material(st)
         txt = " ".join(t for _, t, _ in cm)
         for want in ("+98%", "0.15→0.51", "16.8%→31.6%", "200日線", "-12.73%", "+2.52%"):

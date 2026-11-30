@@ -2,7 +2,7 @@
    ・データ(data/*.json)は常にネットから取り、取れない時(電波が無い等)だけ最後に取れた分を出す
    ・画面の部品(html・js・css・アイコン)もネットを先に取り、更新がすぐ見えるようにする。オフラインの時だけ手元の分
    これでホーム画面から開くのが速くなり、オフラインでも最後の分析が読める。毎日の更新は今までどおり届く */
-var CACHE = 'kabutore-v16';   // デザインを変えたら上げる(古い部品を消す)
+var CACHE = 'kabutore-v17';   // デザインを変えたら上げる(古い部品を消す)
 var SHELL = ['./', 'index.html', 'js/app.js', 'js/market.js', 'js/outlook.js', 'js/charts.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', function (e) {
