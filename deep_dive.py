@@ -1909,10 +1909,19 @@ def publish_analysis(out=None, market=None, fetch=None, prev=None, saved_news=No
         prev = _read_prev()
     tr, closes, bnds = track_before(fetched)
     mem = memory_before(fetched)
-    res = build_analysis(fetched, market, out, saved_news=saved_news, prev=prev, flow_fn=flow_fn)
+    # 2026-12-01: 同じ米国の取引日のAIの見解が既にあれば、AIは動かさず前回の見解を使う(夕方の更新・予備の起動)。
+    # Geminiの1日の枠はJST 17:00に切り替わり、夕方17:30と翌朝8:00が同じ枠に入る。11/30夕方に7人の分析を全部動かしたら
+    # 軽いモデルを11回使い、12/01朝の分析の途中で1日の上限に達して3人分が抜けた。夕方に新しいのは日本の終値だけなので、
+    # 数字・需給・構造は今回の取得で作り直し、AIの見解は朝のものを残して枠を翌朝に回す
+    spy = (fetched.get("rows") or {}).get("SPY") or []
+    pa = (prev or {}).get("ai") or {}
+    skip_ai = bool(spy) and pa.get("ok") and ((prev or {}).get("asof") or {}).get("us") == spy[-1][0]
+    res = build_analysis(fetched, market, out, ai=not skip_ai, saved_news=saved_news, prev=prev, flow_fn=flow_fn)
     if res is None:
         print("  深掘り分析: 米国セクターのデータが足りないため更新しません")
         return False
+    if skip_ai:
+        res["ai"]["errors"] = ["同じ米国の取引日の見解が既にあるため、AIは動かさない(Geminiの1日の枠を翌朝の分析に残す)"]
     reuse_ai(res, prev)
     add_history(res, prev)
     track_after(tr, res, closes, bnds)

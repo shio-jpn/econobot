@@ -253,6 +253,26 @@ class PublishTest(unittest.TestCase):
         self.assertIsNotNone(d["contrib"]["us"])        # 主力銘柄の寄与
         self.assertEqual(d["contrib"]["jp"]["index"], "^N225")
 
+    def test_same_us_day_reuses_ai_without_calling(self):
+        """夕方の更新(米国の取引日が朝と同じ)はAIを動かさず、朝の見解を残す(Geminiの1日の枠を翌朝に回す)"""
+        rows = base_rows()
+        day = rows["SPY"][-1][0]
+        prev = {"updated": "2026-11-27T08:00+09:00", "asof": {"us": day, "jp": "2026-11-26"},
+                "ai": {"ok": True, "chief": {"headline": "朝の見立て", "us": {"direction": "上昇"}, "jp": {"direction": "上昇"},
+                                              "outlook_short": ""}}}
+        call = mock.Mock(side_effect=AssertionError("AIを呼んではいけない"))
+        with mock.patch.object(eb, "_call_gemini", call), \
+             mock.patch.object(dd, "expected_us_date", return_value=day), \
+             mock.patch.object(eb, "_gh_get_file", return_value=("sha", json.dumps(prev).encode())), \
+             mock.patch.object(eb, "_gh_put_file") as put, \
+             mock.patch.object(eb, "datetime") as dt:
+            dt.now.return_value = NOW
+            self.assertTrue(dd.publish_analysis({}, None, fetch=fetcher(rows), prev=prev))
+        call.assert_not_called()
+        d = json.loads(put.call_args[0][1].decode())
+        self.assertEqual(d["ai"]["chief"]["headline"], "朝の見立て")
+        self.assertIn("翌朝", d["ai"]["reuse_reason"])
+
     def test_not_enough_data(self):
         with mock.patch.object(eb, "_gh_put_file") as put:
             self.assertFalse(dd.publish_analysis({}, None, fetch=lambda s: (_ for _ in ()).throw(OSError("x"))))
