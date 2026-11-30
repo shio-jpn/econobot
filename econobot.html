@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="light">
+<link rel="icon" href="data:,">
+<title>米国経済ニュース | 12月1日(火)</title>
+<meta name="description" content="AI関連株が市場をけん引、FRB高官は早期利下げに慎重姿勢 | AIが自動生成する米国経済ニュースの朝刊まとめ">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:wght@600;700&family=Noto+Sans+JP:wght@400;500;700&family=Noto+Serif+JP:wght@700&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    color-scheme: light;
+    --brand: #dc2626; --ink: #16181d; --text: #24272e; --muted: #5b6472; --line: #e6e8eb;
+    --up: #166534; --up-bg: #f0fdf4; --down: #b91c1c; --down-bg: #fef2f2; --flat: #475569; --flat-bg: #f1f5f9;
+    --focus: #1e40af; --panel: #f8fafc;
+    --sans: 'Roboto', 'Noto Sans JP', sans-serif; --serif: 'Newsreader', 'Noto Serif JP', serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { -webkit-text-size-adjust: 100%; }
+  @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+  body { background: #ffffff; color: var(--text); font-family: var(--sans); font-size: 16px; line-height: 1.8; }
+  a { color: inherit; }
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+  [id] { scroll-margin-top: 64px; }
+
+  header { position: sticky; top: 0; z-index: 10; background: #ffffff; border-bottom: 3px solid var(--brand); }
+  .bar { max-width: 680px; margin: 0 auto; padding: 0 16px; height: 45px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .logo { font-family: 'Newsreader', serif; font-size: 20px; font-weight: 700; color: var(--ink); letter-spacing: 0.02em; }
+  .logo span { color: var(--brand); }
+  .stamp { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+  main { max-width: 680px; margin: 0 auto; padding: 20px 16px 56px; }
+  .asof { font-size: 13px; font-weight: 500; color: var(--muted); line-height: 1.6; margin-bottom: 6px; }
+  h1 { font-family: var(--serif); font-size: 26px; font-weight: 700; line-height: 1.35; color: var(--ink); }
+  .notice { margin-top: 24px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 8px; font-size: 15px; }
+
+  .block { margin-top: 40px; }
+  h2 { display: flex; align-items: center; gap: 8px; font-size: 18px; font-weight: 700; line-height: 1.4; color: var(--ink); margin-bottom: 16px; }
+  .h-icon { display: inline-flex; width: 20px; height: 20px; color: var(--muted); flex-shrink: 0; }
+  .h-icon svg { width: 100%; height: 100%; }
+
+  .today { margin-top: 20px; padding: 16px; border: 1px solid var(--line); border-left: 4px solid var(--ink); border-radius: 8px; background: var(--panel); }
+  .today h2 { font-size: 16px; margin-bottom: 8px; }
+  .today p { font-size: 15px; line-height: 1.75; color: var(--ink); }
+  .today p + p { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); }
+  .today-stocks { font-weight: 500; }
+  .size-label { font-weight: 400; color: var(--text); }
+  .today-jpy-sp strong { font-variant-numeric: tabular-nums; }
+  .today-note { display: block; font-size: 12px; color: var(--muted); line-height: 1.6; margin-top: 2px; }
+  .today-why { font-size: 14px !important; color: var(--text) !important; }
+  .today-ref { display: block; margin-top: 4px; color: var(--muted); }
+
+  .kps { list-style: none; display: grid; gap: 14px; }
+  .kp { display: grid; grid-template-columns: 28px 1fr; gap: 12px; align-items: start; }
+  .kp-num { width: 28px; height: 28px; border-radius: 50%; background: var(--brand); color: #ffffff; font-size: 15px; font-weight: 700; display: flex; align-items: center; justify-content: center; margin-top: 1px; font-variant-numeric: tabular-nums; }
+  .kp-body { font-size: 17px; font-weight: 500; line-height: 1.6; color: var(--ink); }
+  .kp-why { display: block; margin: 4px 0 0 1em; font-size: 15px; font-weight: 400; line-height: 1.7; color: var(--text); }
+  .kp-date { display: block; margin-left: 1em; font-size: 12px; font-weight: 400; color: var(--muted); }
+  .tag { display: inline-block; font-size: 12px; font-weight: 500; line-height: 1.5; color: var(--muted); border: 1px solid #cfd4da; border-radius: 4px; padding: 0 6px; margin-right: 8px; vertical-align: 2px; white-space: nowrap; }
+
+  .tt-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .tt { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 14px; white-space: nowrap; }
+  .tt th, .tt td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: right; }
+  .tt th[scope="row"], .tt thead th:first-child { text-align: left; position: sticky; left: 0; background: #fff; }
+  .tt thead th { font-size: 12px; font-weight: 600; color: var(--muted); white-space: normal; }
+  .tt .tt-date { display: block; font-size: 11px; font-weight: 400; color: var(--muted); }
+  .tt td.up { color: var(--up); } .tt td.down { color: var(--down); } .tt td.na { color: var(--muted); }
+  .tt-note { font-size: 12px; color: var(--muted); line-height: 1.6; margin-top: 8px; }
+  .sub-h { font-size: 14px; font-weight: 700; color: var(--muted); margin: 14px 0 6px; }
+  @media (max-width: 480px) {
+    /* 4列をスマホ幅(375px)に収める:指数名は折り返し、余白と文字を詰める */
+    .tt { font-size: 12.5px; }
+    .tt th, .tt td { padding: 7px 3px; }
+    .tt th[scope="row"] { white-space: normal; width: 5.2em; }
+    .tt td span[aria-hidden] { font-size: 10px; }
+  }
+  .grp-h { font-size: 14px; font-weight: 700; color: var(--muted); margin: 18px 0 8px; }
+  .grp-h:first-of-type { margin-top: 0; }
+  .cards { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+  .card { display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; font-variant-numeric: tabular-nums; }
+  .card.up { background: var(--up-bg); } .card.up .card-chg { color: var(--up); }
+  .card.down { background: var(--down-bg); } .card.down .card-chg { color: var(--down); }
+  .card.flat { background: var(--flat-bg); } .card.flat .card-chg { color: var(--flat); }
+  .card.neutral { background: var(--flat-bg); } .card.neutral .card-chg { color: var(--ink); }
+  .card-name { font-size: 13px; font-weight: 700; color: var(--ink); line-height: 1.4; }
+  .card-desc { font-size: 12px; color: var(--muted); line-height: 1.5; margin-bottom: 4px; }
+  .card-value { display: block; font-family: 'Roboto', sans-serif; font-size: 22px; font-weight: 700; color: var(--ink); line-height: 1.3; }
+  .card-value.none { font-family: var(--sans); font-size: 13px; font-weight: 400; color: var(--muted); line-height: 1.7; padding: 3px 0 2px; }
+  .card-chg { display: block; font-family: 'Roboto', 'Noto Sans JP', sans-serif; font-size: 15px; font-weight: 700; line-height: 1.4; }
+  .card-note { display: block; font-size: 12px; color: var(--flat); line-height: 1.4; }
+  .card-range { font-size: 12px; color: var(--muted); line-height: 1.5; margin-top: 4px; }
+  .card-date { font-size: 12px; font-weight: 700; color: var(--muted); line-height: 1.4; }
+  .card-date.at-time { font-weight: 400; }
+  .asof-note { font-size: 12px; color: var(--muted); line-height: 1.6; margin-top: 10px; }
+  .note { font-size: 12px; color: var(--muted); line-height: 1.6; margin-top: 8px; }
+
+  .policy-rate { font-size: 16px; font-weight: 700; color: var(--ink); line-height: 1.6; }
+  .policy-desc { font-size: 14px; color: var(--text); line-height: 1.7; margin-top: 4px; }
+
+  .inds { border-top: 1px solid var(--line); }
+  .ind { padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .ind-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+  .ind-name { font-size: 15px; font-weight: 700; color: var(--ink); }
+  .ind-period { font-size: 12px; color: var(--muted); }
+  .ind-val { margin-left: auto; font-size: 15px; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
+  .ind p { font-size: 13px; line-height: 1.65; color: var(--text); }
+  .ind .ind-desc, .ind .ind-prev, .ind .ind-base { color: var(--muted); }
+  .ind .ind-read { color: var(--ink); margin-top: 2px; }
+
+  .heads { list-style: none; border-top: 1px solid var(--line); }
+  .heads li { border-bottom: 1px solid var(--line); }
+  .heads a { display: block; padding: 10px 0; min-height: 44px; font-size: 16px; font-weight: 500; line-height: 1.6; color: var(--ink); text-decoration: none; }
+  .heads a:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .heads .src-name { display: block; margin-top: -8px; padding-bottom: 8px; }
+
+  .jump { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 40px; padding-top: 16px; border-top: 1px solid var(--line); }
+  .jump a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; border: 1px solid #cfd4da; border-radius: 6px; font-size: 15px; font-weight: 500; color: var(--ink); text-decoration: none; }
+  .jump a:hover { border-color: var(--ink); }
+
+  .lines { list-style: none; display: grid; gap: 12px; }
+  .lines li { position: relative; padding-left: 16px; font-size: 16px; line-height: 1.8; }
+  .lines li.story-item { padding-left: 0; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+  .lines li.story-item::before { display: none; }
+  .l-title { display: block; font-size: 16px; font-weight: 700; color: var(--ink); line-height: 1.6; margin-bottom: 2px; }
+  .s-what { display: block; font-size: 15px; line-height: 1.85; }
+  .s-why, .s-effect { display: block; font-size: 15px; line-height: 1.8; margin-top: 2px; }
+  .story-meta { display: block; font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .lines li::before { content: ""; position: absolute; left: 2px; top: 0.8em; width: 5px; height: 5px; border-radius: 50%; background: #9aa1ac; }
+  .src { display: inline-block; margin-left: 8px; font-size: 12px; color: var(--muted); text-underline-offset: 2px; white-space: nowrap; }
+  .src + .src { margin-left: 6px; }
+  .src:hover { color: var(--ink); }
+
+  .story + .story { margin-top: 32px; padding-top: 24px; border-top: 1px solid var(--line); }
+  .story h3 { font-family: var(--serif); font-size: 19px; font-weight: 700; line-height: 1.45; color: var(--ink); margin-bottom: 8px; }
+  .story h3 .tag { font-family: var(--sans); vertical-align: 3px; }
+  .lead { font-size: 16px; font-weight: 500; line-height: 1.7; margin-bottom: 12px; color: var(--ink); }
+  .why-matters { font-size: 15px; line-height: 1.75; margin-top: 10px; padding: 8px 12px; background: var(--panel); border-radius: 6px; }
+
+  .upc { list-style: none; border-top: 1px solid var(--line); }
+  .upc li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 15px; }
+  .upc-date { font-weight: 700; color: var(--ink); white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+  .gl dt { font-size: 15px; font-weight: 700; color: var(--ink); margin-top: 12px; }
+  .gl dt:first-child { margin-top: 0; }
+  .gl dd { font-size: 14px; line-height: 1.75; color: var(--text); }
+
+  .sources summary { display: flex; align-items: center; min-height: 44px; font-size: 16px; font-weight: 700; color: var(--ink); cursor: pointer; border-top: 1px solid var(--line); }
+  .src-list { list-style: none; }
+  .src-list a { display: block; padding: 10px 0; border-bottom: 1px solid var(--line); text-decoration: none; }
+  .src-list a:hover .src-title { text-decoration: underline; }
+  .src-name { display: block; font-size: 12px; color: var(--muted); line-height: 1.5; }
+  .src-title { display: block; font-size: 14px; line-height: 1.6; color: var(--text); }
+
+  footer { border-top: 1px solid var(--line); }
+  .howmade { max-width: 680px; margin: 0 auto; padding: 20px 16px 32px; font-size: 12px; line-height: 1.7; color: var(--muted); }
+  .howmade h2 { font-size: 13px; color: var(--ink); margin-bottom: 4px; }
+  .howmade ul { list-style: none; }
+  .howmade p { margin-top: 8px; }
+
+  @media (min-width: 600px) {
+    main { padding-top: 32px; }
+    h1 { font-size: 34px; }
+    h2 { font-size: 20px; }
+    .today h2 { font-size: 17px; }
+    .block { margin-top: 48px; }
+    .today { margin-top: 24px; }
+    .kp-body { font-size: 18px; }
+    .lines li { font-size: 16.5px; }
+    .stamp, .src-name { font-size: 13px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; }
+  }
+  .applink { display: block; margin: 18px 0; padding: 14px 16px; border-radius: 14px; border: 1px solid rgba(244, 169, 59, 0.45);
+    background: rgba(244, 169, 59, 0.10); color: inherit; text-decoration: none; }
+  .applink b { display: block; font-size: 16px; }
+  .applink span { font-size: 14px; opacity: 0.85; }
+</style>
+</head>
+<body>
+<!-- 起動: 時計の起動(朝。7:25取得・8:00投稿) JST 2026-12-01 07:00 -->
+<header>
+  <div class="bar">
+    <div class="logo">ECONO<span>BOT</span></div>
+    <div class="stamp">12月1日(火) 7:25 更新</div>
+  </div>
+</header>
+<main id="main">
+  <p class="asof" data-trade-date="2026-11-30">11月30日(月)の米国市場 ・ ニュースも同じ日までの報道</p>
+  <h1>AI関連株が市場をけん引、FRB高官は早期利下げに慎重姿勢</h1>
+    <section class="block today" id="today" aria-labelledby="h-today">
+      <h2 id="h-today">11月30日(月)の米国市場</h2>
+      <p class="today-stocks">米国株は上昇。S&amp;P 500 +0.65%、ナスダック +1.45%、ダウ +0.10%。<br>S&amp;P 500の動きは<span class="size-label">「ふつうの動き」(この1年の1日の値動きの中で、大きい方から上位38%)</span></p>
+      <p class="today-yen">1ドル=159.61円。前の日より0.09円の円安(ドルが高くなった)。</p>
+      <p class="today-jpy-sp">円で見たS&amp;P 500の目安:<strong>+0.70%</strong>(株の動き +0.65% と、ドル円の動き +0.05% を合わせたもの)<span class="today-note">円建ての投資信託の値段は日本の朝の為替レートで決まるため、この数字と一致はしません。</span></p>
+      <p class="today-why">11月30日(月)の値動きの理由を書いた記事は、まだ取得できていません(使っているニュースの一部は約1日遅れで届くため)。<span class="today-ref">参考:11/30の報道 ─ 米国株はAI関連株を中心に上昇し、ダウ平均は続伸、ナスダック総合も続伸した。AI関連株への見直し買いが入った。<a class="src" href="https://www.bloomberg.com/news/articles/2026-11-30/stock-market-today-dow-s-p-live-updates" target="_blank" rel="noopener noreferrer" aria-label="出典:Bloomberg(新しいタブで開く)">出典</a></span></p>
+    </section>
+    <section class="block" aria-labelledby="h-kp">
+      <h2 id="h-kp">今日の要点</h2>
+      <ol class="kps">
+        <li class="kp">
+          <span class="kp-num" aria-hidden="true">1</span>
+          <div class="kp-body"><span class="tag">株式</span><span class="kp-text">米国株はAI関連株を中心に上昇、ナスダック総合は続伸した。</span><a class="src" href="https://news.google.com/rss/articles/CBMibEFVX3lxTE01M1lJc29wRjVXTnRJdVUzNEZhT3hnN2MxTThtMlhfT3NWQTRnWkdPaUNkZ1BMZ2NWRmVfd194cDBsRGVWdDJRdVZMVzQtY0VWR0ZwV202RjN6NmR1SGFBb0FKdTM2MlY3UUgtLQ?oc=5" target="_blank" rel="noopener noreferrer" aria-label="出典1:日本経済新聞(新しいタブで開く)">出典1</a><a class="src" href="https://news.google.com/rss/articles/CBMibEFVX3lxTE1tM2VaaUhTTnRrNGEwTGpjay1wanpQdDdwaFA2MzZwRURlWFF4QzZZWDg0enFKalJTUXlPQTBPRGN6Y1g3UDY1d0t5QzR2dFBSQy1meUFXbmhRZi0yeHpJUE03cmt0WDVZcmhPTw?oc=5" target="_blank" rel="noopener noreferrer" aria-label="出典2:日本経済新聞(新しいタブで開く)">出典2</a><a class="src" href="https://www.bloomberg.com/news/articles/2026-11-30/stock-market-today-dow-s-p-live-updates" target="_blank" rel="noopener noreferrer" aria-label="出典3:Bloomberg(新しいタブで開く)">出典3</a><a class="src" href="https://www.bloomberg.com/news/videos/2026-11-30/anthropic-surges-16-closing-bell-video" target="_blank" rel="noopener noreferrer" aria-label="出典4:Bloomberg(新しいタブで開く)">出典4</a><a class="src" href="https://news.google.com/rss/articles/CBMirwFBVV95cUxPRlJmVlBoSVZOT3o1cWxPemdBdWhRWktXZWJLWDFXbTNTSXJvZUpteU93N0RSNmI4MURtUlBPVk1DX3p5dnRaV3oxM3ZrN25KRUpPMnhGWkFMbzVoQWVhTVliZTVmSEZtMGtlc3I2NEUxVTZXOUVNNWhOVXdocFdYVWxwM2NicU41LS1mM01OMTF3SzItYTJWWkFBRFFLclZOSXIyNGM0YngyTlloNlNR?oc=5" target="_blank" rel="noopener noreferrer" aria-label="出典5:Reuters(新しいタブで開く)">出典5</a><a class="src" href="https://news.google.com/rss/articles/CBMioAFBVV95cUxOMUFoX3BOa3ZyYzVrUVU1bjZ0bUFWNTJFMzdzX1VEcmRXTU1QSzJhMThTcWR2UHFfRlpPbW9RMlB4a1V6Vk81ZV9lZ2JkRmpUcjZRbjB2bV9KQjF5QmdhcnU5Zk16QzJlOTZCb3BLdnhvUXR0LUwxay05Z29MaUd4cXg4VXFUYmFzMDRudEdmQ3gtMEw0QktzOVJlV29jRVVy?oc=5" target="_blank" rel="noopener noreferrer" aria-label="出典6:Reuters(新しいタブで開く)">出典6</a><span class="kp-why"><span aria-hidden="true">→ </span>AI関連株への見直し買いが入ったため。</span><span class="kp-date">11/30の報道</span></div>
+        </li>
+        <li class="kp">
+          <span class="kp-num" aria-hidden="true">2</span>
+          <div class="kp-body"><span class="tag">金融政策</span><span class="kp-text">FRBのボウマン理事は、大手銀行向けの資本規制案を近く最終化する意向を示した。</span><a class="src" href="https://www.bloomberg.com/news/articles/2026-11-30/fed-s-bowman-to-finalize-basel-plan-soon-in-win-for-wall-street" target="_blank" rel="noopener noreferrer" aria-label="出典:Bloomberg(新しいタブで開く)">出典</a><span class="kp-why"><span aria-hidden="true">→ </span>これにより、数千億ドルの貸付や自社株買い、配当が可能になる可能性があるため。</span><span class="kp-date">11/30の報道</span></div>
+        </li>
+        <li class="kp">
+          <span class="kp-num" aria-hidden="true">3</span>
+          <div class="kp-body"><span class="tag">その他</span><span class="kp-text">米国のガソリン需要は、夏のピーク時と比較して減少した。</span><a class="src" href="https://www.bloomberg.com/news/articles/2026-11-30/us-gasoline-demand-dipped-during-peak-driving-season-eia-says" target="_blank" rel="noopener noreferrer" aria-label="出典:Bloomberg(新しいタブで開く)">出典</a><span class="kp-why"><span aria-hidden="true">→ </span>ガソリン価格の高騰が、ドライバーの燃料購入習慣を変えたため。</span><span class="kp-date">11/30の報道</span></div>
+        </li>
+      </ol>
+    </section>
+    <section class="block" id="markets" aria-labelledby="h-mk">
+      <h2 id="h-mk">主な数値</h2>
+      <h3 class="grp-h" id="h-mk-0">米国株</h3>
+      <ul class="cards" aria-labelledby="h-mk-0">
+        <li class="card up" role="group" aria-label="S&amp;P 500、7,344.73、前の取引日より0.65%上昇、1年の範囲 6,343.72〜7,818.93 ・ 中ほど">
+          <span class="card-name" aria-hidden="true">S&amp;P 500</span>
+          <span class="card-desc" aria-hidden="true">米国の大企業約500社の株価をまとめた指数。米国株全体の物差し</span>
+          <span aria-hidden="true"><span class="card-value">7,344.73</span></span>
+          <span aria-hidden="true"><span class="card-chg"><span aria-hidden="true">▲ </span>+0.65%</span></span>
+          <span class="card-range">1年の範囲 6,343.72〜7,818.93 ・ 中ほど</span>
+        </li>
+        <li class="card up" role="group" aria-label="ナスダック総合、24,479.21、前の取引日より1.45%上昇、1年の範囲 20,794.64〜27,599.79 ・ 中ほど">
+          <span class="card-name" aria-hidden="true">ナスダック総合</span>
+          <span class="card-desc" aria-hidden="true">ハイテク企業が多い市場の指数。IT・AI関連の動きが出やすい</span>
+          <span aria-hidden="true"><span class="card-value">24,479.21</span></span>
+          <span aria-hidden="true"><span class="card-chg"><span aria-hidden="true">▲ </span>+1.45%</span></span>
+          <span class="card-range">1年の範囲 20,794.64〜27,599.79 ・ 中ほど</span>
+        </li>
+        <li class="card up" role="group" aria-label="ダウ平均、50,823.73、前の取引日より0.10%上昇、1年の範囲 45,166.64〜54,349.12 ・ 中ほど">
+          <span class="card-name" aria-hidden="true">ダウ平均</span>
+          <span class="card-desc" aria-hidden="true">米国を代表する30社の株価から計算する指数</span>
+          <span aria-hidden="true"><span class="card-value">50,823.73</span></span>
+          <span aria-hidden="true"><span class="card-chg"><span aria-hidden="true">▲ </span>+0.10%</span></span>
+          <span class="card-range">1年の範囲 45,166.64〜54,349.12 ・ 中ほど</span>
+        </li>
+      </ul>
+      <h3 class="grp-h" id="h-mk-1">円と金利</h3>
+      <ul class="cards" aria-labelledby="h-mk-1">
+        <li class="card neutral" role="group" aria-label="ドル円、159.61円、前の取引日より0.09円円安、1年の範囲 152.45〜163.86円 ・ 中ほど">
+          <span class="card-name" aria-hidden="true">ドル円</span>
+          <span class="card-desc" aria-hidden="true">1ドルが何円か。数字が大きくなるほど円安</span>
+          <span aria-hidden="true"><span class="card-value">159.61円</span></span>
+          <span aria-hidden="true"><span class="card-chg"><span aria-hidden="true">▲ </span>+0.09円 円安</span></span>
+          <span class="card-range">1年の範囲 152.45〜163.86円 ・ 中ほど</span>
+        </li>
+        <li class="card neutral" role="group" aria-label="米10年債利回り、4.92%、前の取引日より0.02ポイント下落、前日は4.94%、1年の範囲 3.96〜5.31% ・ 中ほど">
+          <span class="card-name" aria-hidden="true">米10年債利回り</span>
+          <span class="card-desc" aria-hidden="true">米国が10年間お金を借りる時の金利。住宅ローンなど長い借入の金利の目安</span>
+          <span aria-hidden="true"><span class="card-value">4.92%</span></span>
+          <span aria-hidden="true"><span class="card-chg"><span aria-hidden="true">▼ </span>−0.02ポイント(前日 4.94%)</span></span>
+          <span class="card-range">1年の範囲 3.96〜5.31% ・ 中ほど</span>
+        </li>
+        <li class="card neutral" role="group" aria-label="米2年債利回り、4.74%、前の取引日より0.05ポイント上昇、前日は4.69%、1年の範囲 3.38〜4.92% ・ 高い方">
+          <span class="card-name" aria-hidden="true">米2年債利回り</span>
+          <span class="card-desc" aria-hidden="true">2年の金利。FRBの金利の先行きを映しやすい</span>
+          <span aria-hidden="true"><span class="card-value">4.74%</span></span>
+          <span aria-hidden="true"><span class="card-chg"><span aria-hidden="true">▲ </span>+0.05ポイント(前日 4.69%)</span></span>
+          <span class="card-range">1年の範囲 3.38〜4.92% ・ 高い方</span>
+        </li>
+      </ul>
+      <h3 class="grp-h" id="h-mk-2">その他の市場</h3>
+      <ul class="cards" aria-labelledby="h-mk-2">
+        <li class="card neutral" role="group" aria-label="VIX(恐怖指数)、21.96、前の取引日より1.85下落、前日は23.81、1年の範囲 13.47〜35.89 ・ 中ほど">
+          <span class="card-name" aria-hidden="true">VIX(恐怖指数)</span>
+          <span class="card-desc" aria-hidden="true">今後1か月の株価の荒れ具合の予想。高いほど市場が不安</span>
+          <span aria-hidden="true"><span class="card-value">21.96</span></span>
+          <span aria-hidden="true"><span class="card-chg"><span aria-hidden="true">▼ </span>−1.85(前日 23.81)</span></span>
+          <span class="card-range">1年の範囲 13.47〜35.89 ・ 中ほど</span>
+        </li>
+        <li class="card neutral" role="group" aria-label="WTI原油、$82.51、前の取引日より0.69%下落、1年の範囲 $55.27〜$112.95 ・ 中ほど、12/1 07:25(日本時間)時点の値。あとで変わることがあります">
+          <span class="card-name" aria-hidden="true">WTI原油</span>
+          <span class="card-desc" aria-hidden="true">米国の原油の値段(1バレルあたり)。ガソリン代のもと</span>
+          <span aria-hidden="true"><span class="card-value">$82.51</span></span>
+          <span aria-hidden="true"><span class="card-chg"><span aria-hidden="true">▼ </span>−0.69%</span></span>
+          <span class="card-range">1年の範囲 $55.27〜$112.95 ・ 中ほど</span>
+          <span class="card-date at-time">12/1 07:25(日本時間)時点の値。あとで変わることがあります</span>
+        </li>
+        <li class="card down" role="group" aria-label="ビットコイン、$58,877、前の取引日より1.81%下落、1年の範囲 $58,559〜$96,929 ・ 低い方、12/1 07:25(日本時間)時点の値。あとで変わることがあります">
+          <span class="card-name" aria-hidden="true">ビットコイン</span>
+          <span class="card-desc" aria-hidden="true">代表的な暗号資産。値動きが大きい</span>
+          <span aria-hidden="true"><span class="card-value">$58,877</span></span>
+          <span aria-hidden="true"><span class="card-chg"><span aria-hidden="true">▼ </span>−1.81%</span></span>
+          <span class="card-range">1年の範囲 $58,559〜$96,929 ・ 低い方</span>
+          <span class="card-date at-time">12/1 07:25(日本時間)時点の値。あとで変わることがあります</span>
+        </li>
+      </ul>
+      <p class="asof-note">株価指数・利回り・VIXは11月30日(月)の終値、ドル円は同じ日の米東部17時の値。WTI原油・ビットコインは取得時点の値</p>
+    </section>
+  <a class="applink" href="learn/#home"><b>深掘り分析を見る(株トレ道場) ›</b><span>なぜ動いたか(原因を根本まで)・データと需給・戦略・この先・これまでの記録</span></a>
+    <section class="block" id="major" aria-labelledby="h-major">
+      <h2 id="h-major">主要ニュース</h2>
+      <ul class="heads">
+        <li><a href="#major-1"><span class="tag">規制・政策</span>米、中国をビジネスリスク高と警告</a></li>
+      </ul>
+    </section>
+    <nav class="jump" aria-label="分野へ移動"><a href="#sec-stock">株式</a><a href="#sec-fed">金利・FRB</a><a href="#sec-jobs">物価・雇用</a><a href="#major-detail">主要ニュース</a><a href="#glossary">用語</a></nav>
+    <section class="block" id="sec-stock" aria-labelledby="h-sec-stock">
+      <h2 id="h-sec-stock"><span class="h-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 17 9 11 13 15 21 6"/><polyline points="14 6 21 6 21 13"/></svg></span>株式市場</h2>
+      <h3 class="sub-h" id="h-tt">株価指数の推移</h3>
+      <div class="tt-wrap" role="region" aria-labelledby="h-tt" tabindex="0">
+        <table class="tt">
+          <thead><tr><th scope="col">指数</th><th scope="col">1週間</th>
+            <th scope="col">1か月</th><th scope="col">年初来</th><th scope="col">1年の高値から</th></tr></thead>
+          <tbody>
+          <tr><th scope="row">S&amp;P 500</th><td class="up"><span aria-hidden="true">▲</span>+1.49%</td><td class="down"><span aria-hidden="true">▼</span>−3.10%</td><td class="up"><span aria-hidden="true">▲</span>+7.29%</td><td class="down"><span aria-hidden="true">▼</span>−6.06%</td></tr>
+          <tr><th scope="row">ダウ平均</th><td class="up"><span aria-hidden="true">▲</span>+2.48%</td><td class="down"><span aria-hidden="true">▼</span>−1.83%</td><td class="up"><span aria-hidden="true">▲</span>+5.74%</td><td class="down"><span aria-hidden="true">▼</span>−6.49%</td></tr>
+          <tr><th scope="row">ナスダック総合</th><td class="up"><span aria-hidden="true">▲</span>+1.62%</td><td class="down"><span aria-hidden="true">▼</span>−3.77%</td><td class="up"><span aria-hidden="true">▲</span>+5.32%</td><td class="down"><span aria-hidden="true">▼</span>−11.31%</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="tt-note">1年の高値から:この1年でいちばん高かった終値から、今どれだけ下にいるか。0%なら最高値にいる。</p>
+      <h3 class="sub-h">ニュースから</h3>
+      <ul class="lines">
+        <li class="story-item"><span class="l-title">米国株、AI関連株が市場をけん引</span><span class="s-what">米国株はAI関連株を中心に上昇し、ダウ平均は続伸、ナスダック総合も続伸した。AI関連株への見直し買いが入った。</span><span class="s-why">なぜ:AI関連株の勢いが2セッション続いたため。</span><span class="s-effect">影響:AI関連株の反発が市場全体を押し上げた。</span><span class="story-meta"><span class="story-date">11/30の報道</span><a class="src" href="https://news.google.com/rss/articles/CBMibEFVX3lxTE01M1lJc29wRjVXTnRJdVUzNEZhT3hnN2MxTThtMlhfT3NWQTRnWkdPaUNkZ1BMZ2NWRmVfd194cDBsRGVWdDJRdVZMVzQtY0VWR0ZwV202RjN6NmR1SGFBb0FKdTM2MlY3UUgtLQ?oc=5" target="_blank" rel="noopener noreferrer" aria-label="出典1:日本経済新聞(新しいタブで開く)">出典1</a><a class="src" href="https://news.google.com/rss/articles/CBMibEFVX3lxTE1tM2VaaUhTTnRrNGEwTGpjay1wanpQdDdwaFA2MzZwRURlWFF4QzZZWDg0enFKalJTUXlPQTBPRGN6Y1g3UDY1d0t5QzR2dFBSQy1meUFXbmhRZi0yeHpJUE03cmt0WDVZcmhPTw?oc=5" target="_blank" rel="noopener noreferrer" aria-label="出典2:日本経済新聞(新しいタブで開く)">出典2</a><a class="src" href="https://www.bloomberg.com/news/articles/2026-11-30/stock-market-today-dow-s-p-live-updates" target="_blank" rel="noopener noreferrer" aria-label="出典3:Bloomberg(新しいタブで開く)">出典3</a><a class="src" href="https://www.bloomberg.com/news/videos/2026-11-30/anthropic-surges-16-closing-bell-video" target="_blank" rel="noopener noreferrer" aria-label="出典4:Bloomberg(新しいタブで開く)">出典4</a><a class="src" href="https://news.google.com/rss/articles/CBMirwFBVV95cUxPRlJmVlBoSVZOT3o1cWxPemdBdWhRWktXZWJLWDFXbTNTSXJvZUpteU93N0RSNmI4MURtUlBPVk1DX3p5dnRaV3oxM3ZrN25KRUpPMnhGWkFMbzVoQWVhTVliZTVmSEZtMGtlc3I2NEUxVTZXOUVNNWhOVXdocFdYVWxwM2NicU41LS1mM01OMTF3SzItYTJWWkFBRFFLclZOSXIyNGM0YngyTlloNlNR?oc=5" target="_blank" rel="noopener noreferrer" aria-label="出典5:Reuters(新しいタブで開く)">出典5</a><a class="src" href="https://news.google.com/rss/articles/CBMioAFBVV95cUxOMUFoX3BOa3ZyYzVrUVU1bjZ0bUFWNTJFMzdzX1VEcmRXTU1QSzJhMThTcWR2UHFfRlpPbW9RMlB4a1V6Vk81ZV9lZ2JkRmpUcjZRbjB2bV9KQjF5QmdhcnU5Zk16QzJlOTZCb3BLdnhvUXR0LUwxay05Z29MaUd4cXg4VXFUYmFzMDRudEdmQ3gtMEw0QktzOVJlV29jRVVy?oc=5" target="_blank" rel="noopener noreferrer" aria-label="出典6:Reuters(新しいタブで開く)">出典6</a></span></li>
+        <li class="story-item"><span class="l-title">バイオテクノロジー株、新薬の好結果で急騰</span><span class="s-what">バイオテクノロジー企業のサミット・セラピューティクス株は、肺がん治療薬がメルク社のキイトルーダよりも効果的だったとの発表を受け、92%急騰した。</span><span class="s-why">なぜ:開発中の薬剤が、がん進行を抑えつつ患者の生存期間を延ばす点で、キイトルーダを上回る結果を示したため。</span><span class="s-effect">影響:新薬が患者の延命に貢献する可能性が示唆された。</span><span class="story-meta"><span class="story-date">11/30の報道</span><a class="src" href="https://www.marketwatch.com/story/this-biotechs-stock-rocketed-68-after-lung-cancer-drug-outperforms-mercks-keytruda-3e0823c6?mod=mw_rss_topstories" target="_blank" rel="noopener noreferrer" aria-label="出典:MarketWatch(新しいタブで開く)">出典</a></span></li>
+        <li class="story-item"><span class="l-title">マイクロン株、11月は低迷も12月に期待</span><span class="s-what">半導体メーカーのマイクロン・テクノロジーの株価は11月に低迷したが、決算発表と大規模な自社株買いプログラムの開始を控えており、12月の見通しは明るい。</span><span class="s-why">なぜ:決算発表と自社株買いプログラムの開始が予定されているため。</span><span class="s-effect">影響:今後の業績と株主還元策への期待から、株価回復の可能性がある。</span><span class="story-meta"><span class="story-date">11/30の報道</span><a class="src" href="https://www.marketwatch.com/story/microns-stock-took-a-beating-in-november-heres-how-december-could-change-its-fortunes-5404da8e?mod=mw_rss_topstories" target="_blank" rel="noopener noreferrer" aria-label="出典:MarketWatch(新しいタブで開く)">出典</a></span></li>
+        <li class="story-item"><span class="l-title">サイバーセキュリティ株、AI関連の進展期待で上昇</span><span class="s-what">AIによる暗号解読のブレークスルーに関する噂が、サイバーセキュリティ株の上昇を後押ししている。</span><span class="s-why">なぜ:AIによる暗号解読の可能性が、サイバーセキュリティ企業の株価を押し上げているため。</span><span class="s-effect">影響:AI技術の進展がサイバーセキュリティ分野に新たな機会をもたらすとの見方がある。</span><span class="story-meta"><span class="story-date">11/30の報道</span><a class="src" href="https://www.marketwatch.com/story/has-ai-cracked-digital-encryption-cybersecurity-stocks-are-soaring-but-the-situation-isnt-so-clear-c38c4743?mod=mw_rss_topstories" target="_blank" rel="noopener noreferrer" aria-label="出典:MarketWatch(新しいタブで開く)">出典</a></span></li>
+      </ul>
+    </section>
+    <section class="block" id="sec-fed" aria-labelledby="h-sec-fed">
+      <h2 id="h-sec-fed"><span class="h-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" y1="21" x2="21" y2="21"/><line x1="5" y1="21" x2="5" y2="10"/><line x1="19" y1="21" x2="19" y2="10"/><line x1="12" y1="21" x2="12" y2="10"/><polygon points="12 3 21 8 3 8"/></svg></span>金利・FRB</h2>
+      <p class="policy-rate">政策金利(FRBが決める金利):3.75〜4.00% ・ 最後の変更は2026年9月17日の利上げ(+0.25ポイント)</p>
+      <p class="policy-desc">FRBは物価の上がり方(目標は年2%)と雇用を見て、この金利を上げ下げします。上げると借金の利息が増え、景気と物価を冷やす方向に働きます。</p>
+      <h3 class="sub-h">ニュースから</h3>
+      <ul class="lines">
+        <li class="story-item"><span class="l-title">FRB理事、大手銀行向け資本規制案を近く最終化</span><span class="s-what">FRBのボウマン理事は、大手銀行向けの主要な資本計画を近く最終化する見通しを示した。</span><span class="s-why">なぜ:規制の最終化が、金融機関の資本配分に柔軟性をもたらすため。</span><span class="s-effect">影響:これにより、銀行は貸付、自社株買い、配当に充てるための数十億ドルを新たに利用できるようになる可能性がある。</span><span class="story-meta"><span class="story-date">11/30の報道</span><a class="src" href="https://www.bloomberg.com/news/articles/2026-11-30/fed-s-bowman-to-finalize-basel-plan-soon-in-win-for-wall-street" target="_blank" rel="noopener noreferrer" aria-label="出典:Bloomberg(新しいタブで開く)">出典</a></span></li>
+      </ul>
+    </section>
+    <section class="block" id="sec-jobs" aria-labelledby="h-sec-jobs">
+      <h2 id="h-sec-jobs"><span class="h-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg></span>物価・雇用</h2>
+      <h3 class="sub-h" id="h-mc">最新の指標</h3>
+      <div class="inds">
+        <div class="ind" data-series="UNRATE">
+          <div class="ind-head"><span class="ind-name">失業率</span><span class="ind-period">10月分</span><span class="ind-val">4.1%</span></div>
+          <p class="ind-desc">働く意思があるのに仕事が無い人の割合。上がると景気が弱っているサイン</p>
+          <p class="ind-prev">前回(9月分) 4.2%</p>
+          <p class="ind-base">基準:1年前の同じ月の値</p>
+          <p class="ind-read">読み方:1年前の同じ月の統計が欠けているため、比べられません。</p>
+        </div>
+        <div class="ind" data-series="PAYEMS">
+          <div class="ind-head"><span class="ind-name">雇用者数の増減(農業以外)</span><span class="ind-period">10月分</span><span class="ind-val">+16.5万人</span></div>
+          <p class="ind-desc">会社などで働く人が前の月から何人増えたか。景気の強さを見る代表的な数字</p>
+          <p class="ind-prev">前回(9月分) +6.0万人</p>
+          <p class="ind-base">基準:直前12か月の増減の平均 +4.8万人</p>
+          <p class="ind-read">読み方:ふだん(直前12か月の平均 +4.8万人)より多い</p>
+        </div>
+        <div class="ind" data-series="CES0500000003">
+          <div class="ind-head"><span class="ind-name">平均時給(前年比)</span><span class="ind-period">10月分</span><span class="ind-val">前年比 +3.1%</span></div>
+          <p class="ind-desc">働く人の1時間あたりの給料。物価の伸びより高ければ、暮らしにゆとりが出やすい</p>
+          <p class="ind-prev">前回(9月分) 前年比 +3.2%</p>
+        </div>
+        <div class="ind" data-series="CPIAUCSL">
+          <div class="ind-head"><span class="ind-name">消費者物価(CPI)</span><span class="ind-period">10月分</span><span class="ind-val">前年比 ― ・ 前月比 +0.4%</span></div>
+          <p class="ind-desc">消費者が買うモノ・サービスの値段の変化。物価の代表的な物差し</p>
+          <p class="ind-prev">前回(9月分) 前年比 +3.7% ・ 前月比 +0.6%</p>
+          <p class="ind-base">基準:FRBの物価目標 年2%(目安)</p>
+          <p class="ind-read">読み方:1年前の統計が欠けているため前年比は出せません。前月比は+0.4%で、前の月(+0.6%)より小さい</p>
+        </div>
+        <div class="ind" data-series="CPILFESL">
+          <div class="ind-head"><span class="ind-name">コアCPI(食品・エネルギー除く)</span><span class="ind-period">10月分</span><span class="ind-val">前年比 ― ・ 前月比 +0.3%</span></div>
+          <p class="ind-desc">CPIから値動きの激しい食品とエネルギーを除いたもの。物価の流れを見る</p>
+          <p class="ind-prev">前回(9月分) 前年比 +2.6% ・ 前月比 +0.3%</p>
+          <p class="ind-base">基準:FRBの物価目標 年2%(目安)</p>
+          <p class="ind-read">読み方:1年前の統計が欠けているため前年比は出せません。前月比は+0.3%で、前の月(+0.3%)と同じ</p>
+        </div>
+        <div class="ind" data-series="PCEPILFE">
+          <div class="ind-head"><span class="ind-name">コアPCE物価(FRBが重視)</span><span class="ind-period">10月分</span><span class="ind-val">前年比 +3.3% ・ 前月比 +0.3%</span></div>
+          <p class="ind-desc">FRBが物価の流れを見るのに重視する物差し。目標は年2%(PCE全体で測る)</p>
+          <p class="ind-prev">前回(9月分) 前年比 +3.1% ・ 前月比 +0.3%</p>
+          <p class="ind-base">基準:FRBの物価目標 年2%</p>
+          <p class="ind-read">読み方:目標の2%を1.3ポイント上回る</p>
+        </div>
+        <div class="ind" data-series="ICSA">
+          <div class="ind-head"><span class="ind-name">新規失業保険申請</span><span class="ind-period">11/21までの週</span><span class="ind-val">18.9万件</span></div>
+          <p class="ind-desc">その週に新しく失業手当を申請した人の数。増えると解雇が増えているサイン</p>
+          <p class="ind-prev">前回(11/14までの週) 20.2万件</p>
+          <p class="ind-base">基準:直前52週の平均 20.9万件</p>
+          <p class="ind-read">読み方:ふだん(直前52週の平均 20.9万件)より少ない</p>
+        </div>
+        <div class="ind" data-series="JTSJOL">
+          <div class="ind-head"><span class="ind-name">求人件数</span><span class="ind-period">9月分</span><span class="ind-val">752万件</span></div>
+          <p class="ind-desc">企業が出している求人の数。多いほど人手が足りない</p>
+          <p class="ind-prev">前回(8月分) 719万件</p>
+          <p class="ind-base">基準:1年前の同じ月の値</p>
+          <p class="ind-read">読み方:1年前(717万件)より多い</p>
+        </div>
+      </div>
+      <p class="note">発表は月1回(新規失業保険申請は週1回)のため、毎日は変わりません。</p>
+      <h3 class="sub-h">ニュースから</h3>
+      <ul class="lines">
+        <li class="story-item"><span class="l-title">米国のガソリン需要、価格高騰で減少</span><span class="s-what">米国の夏のピーク時のガソリン需要は、前年と比較して減少した。</span><span class="s-why">なぜ:米国とイランの戦争による原油価格高騰が、ガソリン価格を押し上げたため。</span><span class="s-effect">影響:ドライバーは燃料購入習慣を見直している。</span><span class="story-meta"><span class="story-date">11/30の報道</span><a class="src" href="https://www.bloomberg.com/news/articles/2026-11-30/us-gasoline-demand-dipped-during-peak-driving-season-eia-says" target="_blank" rel="noopener noreferrer" aria-label="出典:Bloomberg(新しいタブで開く)">出典</a></span></li>
+      </ul>
+    </section>
+    <section class="block" id="major-detail" aria-labelledby="h-major-detail">
+      <h2 id="h-major-detail"><span class="h-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h13a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H7a3 3 0 0 1-3-3V4z"/><path d="M18 8h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/><line x1="8" y1="8" x2="14" y2="8"/><line x1="8" y1="12" x2="14" y2="12"/><line x1="8" y1="16" x2="11" y2="16"/></svg></span>主要ニュース 詳細</h2>
+      <article class="story" id="major-1" aria-labelledby="h-major-1">
+        <h3 id="h-major-1"><span class="tag">国際</span><span class="tag">規制・政策</span>米、中国をビジネスリスク高と警告</h3>
+        <p class="lead">米国政府は、中国でのビジネスに伴うリスクに関する勧告を発表した。</p>
+        <ul class="lines">
+          <li><span>中国でのビジネスリスクに関する勧告は、両国間の緊張関係を示唆している。</span><a class="src" href="https://news.google.com/rss/articles/CBMimAFBVV95cUxQU3BRc1Y5RG9TNHZ3bG1IMURGRnJVQVB2UWllX3JWeE9XUzNBTkFlakEwZUhzbmw2M294d280azF1TW41XzFlQnVKMUtMenlvOU9NZUIxTG1QTmFGSWxXbEZVdGhRY0JLenFtbVJzRDY5Zkh2UzJMMThtRGxUeXF2YnRWMVljaGJXRVVzVmxaTFZtTFZ6U002Rg?oc=5" target="_blank" rel="noopener noreferrer" aria-label="出典:Reuters(新しいタブで開く)">出典</a></li>
+        </ul>
+        <p class="why-matters">私たちへのつながり:米中関係の悪化は、世界経済や株式市場に影響を与える可能性があるため。</p>
+        <p class="story-meta"><span class="story-date">11/30の報道</span></p>
+      </article>
+    </section>
+    <section class="block" id="glossary" aria-labelledby="h-glossary">
+      <h2 id="h-glossary">このページに出てきた用語</h2>
+      <dl class="gl">
+        <dt id="g-frb">FRB</dt><dd>米国の中央銀行(連邦準備制度理事会)。物価と雇用の安定のために政策金利を上げ下げします。物価の目標は年2%。</dd>
+        <dt id="g-hike">利上げ・利下げ</dt><dd>政策金利を上げること・下げること。一般に、利上げは株価や物価の上昇を抑える方向に、利下げは押し上げる方向に働きやすい。</dd>
+        <dt id="g-dow">ダウ平均</dt><dd>米国を代表する30社の株価から計算する、歴史の長い株価指数。</dd>
+        <dt id="g-nasdaq">ナスダック総合</dt><dd>ハイテク企業が多く上場する米国の市場「ナスダック」の、ほぼ全銘柄の株価をまとめた指数。IT・AI関連の動きが出やすい。</dd>
+        <dt id="g-dividend">配当</dt><dd>会社が利益の一部を株主に配るお金。「特別配当」は、いつもの配当とは別に臨時で配るもの。</dd>
+        <dt id="g-semis">半導体</dt><dd>スマホ・AI・自動車に欠かせない電子部品(チップ)の材料・部品。エヌビディアやTSMCが代表的な企業。</dd>
+      </dl>
+    </section>
+    <details class="block sources">
+      <summary>元記事一覧(10本)</summary>
+      <ul class="src-list">
+        <li><a href="https://www.bloomberg.com/news/articles/2026-11-30/stock-market-today-dow-s-p-live-updates" target="_blank" rel="noopener noreferrer"><span class="src-name">Bloomberg<span class="src-date"> ・ 11/30</span></span><span class="src-title" lang="en">Stocks Poised to Gain in Asia as Tech Rally Builds: Markets Wrap</span></a></li>
+        <li><a href="https://news.google.com/rss/articles/CBMibEFVX3lxTE01M1lJc29wRjVXTnRJdVUzNEZhT3hnN2MxTThtMlhfT3NWQTRnWkdPaUNkZ1BMZ2NWRmVfd194cDBsRGVWdDJRdVZMVzQtY0VWR0ZwV202RjN6NmR1SGFBb0FKdTM2MlY3UUgtLQ?oc=5" target="_blank" rel="noopener noreferrer"><span class="src-name">日本経済新聞<span class="src-date"> ・ 11/30</span></span><span class="src-title" lang="en">米国株、ダウ続伸し48ドル高 AI関連に押し目買い ナスダック続伸</span></a></li>
+        <li><a href="https://news.google.com/rss/articles/CBMibEFVX3lxTE1tM2VaaUhTTnRrNGEwTGpjay1wanpQdDdwaFA2MzZwRURlWFF4QzZZWDg0enFKalJTUXlPQTBPRGN6Y1g3UDY1d0t5QzR2dFBSQy1meUFXbmhRZi0yeHpJUE03cmt0WDVZcmhPTw?oc=5" target="_blank" rel="noopener noreferrer"><span class="src-name">日本経済新聞<span class="src-date"> ・ 11/30</span></span><span class="src-title" lang="en">米国株15時、ダウ続伸 AI関連株に見直し買い SOX高い</span></a></li>
+        <li><a href="https://www.bloomberg.com/news/videos/2026-11-30/anthropic-surges-16-closing-bell-video" target="_blank" rel="noopener noreferrer"><span class="src-name">Bloomberg<span class="src-date"> ・ 11/30</span></span><span class="src-title" lang="en">Anthropic Surges 16% as AI Stocks Rebound From November Selloff | Closing Bell</span></a></li>
+        <li><a href="https://news.google.com/rss/articles/CBMirwFBVV95cUxPRlJmVlBoSVZOT3o1cWxPemdBdWhRWktXZWJLWDFXbTNTSXJvZUpteU93N0RSNmI4MURtUlBPVk1DX3p5dnRaV3oxM3ZrN25KRUpPMnhGWkFMbzVoQWVhTVliZTVmSEZtMGtlc3I2NEUxVTZXOUVNNWhOVXdocFdYVWxwM2NicU41LS1mM01OMTF3SzItYTJWWkFBRFFLclZOSXIyNGM0YngyTlloNlNR?oc=5" target="_blank" rel="noopener noreferrer"><span class="src-name">Reuters<span class="src-date"> ・ 11/30</span></span><span class="src-title" lang="en">Wall Street ends up, led by rebounding Alphabet, other AI stocks</span></a></li>
+        <li><a href="https://news.google.com/rss/articles/CBMioAFBVV95cUxOMUFoX3BOa3ZyYzVrUVU1bjZ0bUFWNTJFMzdzX1VEcmRXTU1QSzJhMThTcWR2UHFfRlpPbW9RMlB4a1V6Vk81ZV9lZ2JkRmpUcjZRbjB2bV9KQjF5QmdhcnU5Zk16QzJlOTZCb3BLdnhvUXR0LUwxay05Z29MaUd4cXg4VXFUYmFzMDRudEdmQ3gtMEw0QktzOVJlV29jRVVy?oc=5" target="_blank" rel="noopener noreferrer"><span class="src-name">Reuters<span class="src-date"> ・ 11/30</span></span><span class="src-title" lang="en">AI trade&#x27;s wild November ride batters Nasdaq</span></a></li>
+        <li><a href="https://www.bloomberg.com/news/articles/2026-11-30/fed-s-bowman-to-finalize-basel-plan-soon-in-win-for-wall-street" target="_blank" rel="noopener noreferrer"><span class="src-name">Bloomberg<span class="src-date"> ・ 11/30</span></span><span class="src-title" lang="en">Fed’s Bowman to Finalize Basel Plan Soon in Win for Wall Street</span></a></li>
+        <li><a href="https://www.bloomberg.com/news/articles/2026-11-30/us-gasoline-demand-dipped-during-peak-driving-season-eia-says" target="_blank" rel="noopener noreferrer"><span class="src-name">Bloomberg<span class="src-date"> ・ 11/30</span></span><span class="src-title" lang="en">US Gasoline Demand Dipped During Peak Driving Season, EIA Says</span></a></li>
+        <li><a href="https://www.marketwatch.com/story/this-biotechs-stock-rocketed-68-after-lung-cancer-drug-outperforms-mercks-keytruda-3e0823c6?mod=mw_rss_topstories" target="_blank" rel="noopener noreferrer"><span class="src-name">MarketWatch<span class="src-date"> ・ 11/30</span></span><span class="src-title" lang="en">This biotech’s stock rocketed 92% after lung-cancer drug outperforms Merck’s Keytruda</span></a></li>
+        <li><a href="https://www.marketwatch.com/story/microns-stock-took-a-beating-in-november-heres-how-december-could-change-its-fortunes-5404da8e?mod=mw_rss_topstories" target="_blank" rel="noopener noreferrer"><span class="src-name">MarketWatch<span class="src-date"> ・ 11/30</span></span><span class="src-title" lang="en">Micron’s stock took a beating in November. Here’s how December could change its fortunes.</span></a></li>
+      </ul>
+    </details>
+</main>
+<footer>
+  <div class="howmade">
+    <h2>このページの作り方</h2>
+    <ul>
+      <li>・数値:Yahoo Finance・米国財務省(米2年債利回り)の終値と米政府統計。取れない時はセントルイス連邦準備銀行のFRED</li>
+      <li>・文章:信頼できる報道機関の英語記事を、AI(Gemini)が要約。数字は元記事と機械で照合し、合わないものは載せていません。各文の「出典」から元記事を確かめられます</li>
+      <li>・数字の読み方・用語の説明:あらかじめ用意した定型文です(AIの文ではありません)</li>
+    </ul>
+    <p>この内容は自動で作成したもので、誤りを含むことがあります。投資判断の根拠にしないでください。</p>
+  </div>
+</footer>
+</body>
+</html>
