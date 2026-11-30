@@ -773,6 +773,39 @@ class SpecUpgradeTest(unittest.TestCase):
         econ0 = eb.parse_summary(up_json(upcoming=up[:4]), UP_ARTS, TD)
         self.assertNotIn('id="upcoming"', page_for(econ0, market=BASIC))
 
+    def test_b4b_upcoming_without_date(self):
+        """2026-11-30: 日付の無い予定 → 文の曜日と配信日で決める。日本語の「12月4日」も通る。決められなければ「日付なし」で残し、公式の予定と合えば出す"""
+        arts = UP_ARTS + [
+            P("Reuters", "Jobs data ahead", "Investors await the jobs report on Friday for clues on rates.",
+              "https://example.com/u1", "2026-11-17T15:00:00Z"),                                   # 火曜の配信 → 金曜は11/20
+            P("日本経済新聞", "日銀会合", "日銀は12月18日に金融政策決定会合の結果を公表する。",
+              "https://example.com/u2", "2026-11-12T03:00:00Z"),
+            P("CNBC", "CPI next week", "The consumer price index report next week will be key for the Fed.",
+              "https://example.com/u3", "2026-11-12T15:00:00Z"),
+            P("CNBC", "Last Friday", "Stocks fell last Friday and the jobs report comes later.",
+              "https://example.com/u4", "2026-11-12T15:00:00Z"),
+        ]
+        n = len(UP_ARTS)
+        up = [
+            {"date_iso": None, "event": "米雇用統計の発表", "quote": "Investors await the jobs report on Friday for clues on rates.", "source": n + 1},
+            {"date_iso": "2026-12-18", "event": "日銀の金融政策決定会合の結果", "quote": "日銀は12月18日に金融政策決定会合の結果を公表する。", "source": n + 2},
+            {"date_iso": None, "event": "米消費者物価指数の発表", "quote": "The consumer price index report next week will be key for the Fed.", "source": n + 3},
+            {"date_iso": None, "event": "米雇用統計", "quote": "Stocks fell last Friday and the jobs report comes later.", "source": n + 4},
+        ]
+        econ = eb.parse_summary(up_json(upcoming=up), arts, TD)
+        self.assertEqual([(u["date"].isoformat(), u["event"]) for u in econ["upcoming"]],
+                         [("2026-11-20", "米雇用統計の発表"), ("2026-12-18", "日銀の金融政策決定会合の結果")])
+        self.assertEqual(econ["upcoming"][0]["by"], "weekday")
+        self.assertEqual([u["event"] for u in econ["upcoming_nodate"]], ["米消費者物価指数の発表", "米雇用統計"])   # 「next week」「last Friday」は曜日で決めない
+        official = {"feeds": {}, "calendar": [{"date": "2026-12-10", "what": "米消費者物価指数(CPI)"}, {"date": "2026-12-04", "what": "米雇用統計"}]}
+        d = eb.build_news_json({"econ": econ, "major": {"ok": False}, "econ_articles": arts, "major_articles": []}, official, now=NOW)
+        got = [(u["date"], u["what"]) for u in d["econ"]["upcoming"]]
+        self.assertIn(("2026-12-10", "米消費者物価指数(CPI)"), got)      # 公式の予定(BLS)の日付と名前で出す
+        self.assertIn(("2026-12-04", "米雇用統計"), got)
+        self.assertIsNone(eb._weekday_date("来週の金曜に発表", arts[n]))
+        self.assertIsNotNone(eb._weekday_date("金曜に発表", arts[n]))
+        json.dumps(d, ensure_ascii=False, default=str)
+
     def test_b5_money(self):
         """B5:「5億ドル」と$500 million → 通る。$50 million → 落ちる。「1兆2000億ドル」→ 落ちる"""
         self.assertIsNone(eb._nums_problem("新規売上は5億ドルの見込み", [3], UP_ARTS))

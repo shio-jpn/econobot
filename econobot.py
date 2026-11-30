@@ -744,9 +744,9 @@ sections(分野別の詳しい説明):各項目は title(25字以内の見出し
   jobs(最大5):物価(CPI・PCE・ガソリン代など暮らしの値段)と雇用(雇用統計・失業率・新規失業保険申請・賃金・企業の人員削減)。指標は名前と数値、市場予想や前回との比較、FRBの判断への影響が記事にあればそれも。
   earnings(最大3):大手企業の決算発表。
   該当する記事が無い分野は空の配列 [] にします。関係の薄い記事で埋めません。
-upcoming(最大4):記事に書かれている、これから先の予定(経済指標の発表、FOMC、大手企業の決算など)。
-  date_iso:英語の文に月と日がはっきり書かれている時だけ "YYYY-MM-DD"。"next week" "later this month" のような書き方なら、その予定は入れません(日付を計算しないため)。
-  event(40字以内):何の予定か。quote:その予定が書かれた英語の文を一字一句そのまま。source:記事番号。
+upcoming(最大6):記事に書かれている、これから先の予定(経済指標の発表、FOMC、日銀の会合、大手企業の決算など)。
+  date_iso:元の文に月と日がはっきり書かれている時だけ "YYYY-MM-DD"(英語 "Dec. 4"、日本語「12月4日」)。曜日だけ("on Friday"・「金曜」)や、日付が書かれていない時("next week"・「来週」)は null にして、予定そのものは入れます。日付を推し量って書きません(日付はプログラムが文の曜日と配信日、公式の発表予定から決めます。決められない予定は出しません)。
+  event(40字以内):何の予定か。quote:その予定が書かれた元の文(英語または日本語)を一字一句そのまま。source:記事番号。
 
 ■ 形の見本(中身は架空です。形と書き方だけを参考にし、内容は使わないでください)
 sections.stock の1項目:
@@ -762,7 +762,7 @@ sections.stock の1項目:
   "key_points": [{{"category": "株式|金融政策|雇用・物価|決算|企業|その他", "text": "60字以内", "why": "60字以内 または null", "sources": [記事番号]}}],
   "sections": {{"stock": [{{"title": "25字以内", "what": "100字以内", "why": "80字以内 または null", "effect": "80字以内 または null", "sources": [記事番号]}}],
                "fed": [], "jobs": [], "earnings": []}},
-  "upcoming": [{{"date_iso": "YYYY-MM-DD", "event": "40字以内", "quote": "英語の文をそのまま", "source": 記事番号}}],
+  "upcoming": [{{"date_iso": "YYYY-MM-DD または null", "event": "40字以内", "quote": "元の文(英語または日本語)をそのまま", "source": 記事番号}}],
   "markets": [{{"name": "S&P 500|ナスダック総合|ダウ平均|VIX(恐怖指数)|米10年債利回り|米2年債利回り|ドル円|WTI原油|ビットコイン",
                "value_text": "記事にある値 または null", "change_value": 変動の数値 または null,
                "change_unit": "%|bp", "quote": "その数値が書かれた英語の文をそのまま", "source": 記事番号}}]}}
@@ -1932,6 +1932,39 @@ def _check_market_move(mm, articles, trade_date):
     return {"day": day, "text": _unbp(text), "sources": srcs, "same_day": same}, status + note
 
 
+_EN_WDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+
+
+def _quote_has_date(nq, d):
+    """文に、その日付の月と日が書かれているか(英語の月名+日、または日本語の「12月4日」)"""
+    names = _EN_MONTHS[d.month]
+    month_ok = any(re.search(r"(?<![a-z])" + n + (r"\.?\s+\d" if n == "may" else r"(?![a-z])"), nq) for n in names)
+    if month_ok and _num_pos(str(d.day), nq.replace(",", "")) >= 0:
+        return True
+    return re.search(rf"(?<!\d){d.month}月\s*{d.day}日", nq) is not None
+
+
+def _weekday_date(nq, art):
+    """文の曜日(1つだけ)と記事の配信日(米国東部)から日付を決める。「先週」「来週」「next」など、ずれるかもしれない書き方は使わない"""
+    try:
+        pub = _to_et(datetime.fromisoformat(str(art.get("publishedAt") or "").replace("Z", "+00:00"))).date()
+    except ValueError:
+        return None
+    hits = set()
+    for i, n in enumerate(_EN_WDAYS):
+        for m in re.finditer(r"(?:([a-z]+)\s+)?(?<![a-z])" + n + r"(?![a-z])", nq):
+            if m.group(1) in ("last", "past", "previous", "next", "following"):
+                return None
+            hits.add(i)
+    for m in re.finditer(r"(先週|前週|来週|再来週|翌週)?(?:の)?([月火水木金土日])曜", nq):
+        if m.group(1):
+            return None
+        hits.add("月火水木金土日".index(m.group(2)))
+    if len(hits) != 1:
+        return None
+    return pub + timedelta(days=(hits.pop() - pub.weekday()) % 7)
+
+
 def _check_upcoming(u, articles, trade_date):
     """今後の予定1件の照合(仕様7-3)。ダメならNone"""
     if not isinstance(u, dict):
@@ -1946,20 +1979,24 @@ def _check_upcoming(u, articles, trade_date):
     if nq not in _article_text(articles[src - 1]):
         print(f"    [drop 予定] quoteが元記事に無い: {str(u.get('event'))[:20]}")
         return None
-    d = _to_iso_date(u.get("date_iso")) if isinstance(u.get("date_iso"), str) else None
-    base = trade_date or datetime.now(JST).date()
-    if not d or d <= base:
-        print(f"    [drop 予定] 日付が無い/対象日以前: {u.get('date_iso')}")
-        return None
-    names = _EN_MONTHS[d.month]
-    month_ok = any(re.search(r"(?<![a-z])" + n + (r"\.?\s+\d" if n == "may" else r"(?![a-z])"), nq) for n in names)
-    if not month_ok or _num_pos(str(d.day), nq.replace(",", "")) < 0:
-        print(f"    [drop 予定] quoteに月名か日の数字が無い: {u.get('date_iso')}")
-        return None
     event = _strip_filler(_clean(u.get("event")))
     if not event or _nums_problem(event, [src], articles):
         return None
-    return {"date": d, "event": _unbp(event), "source": src}
+    base = _to_iso_date(trade_date) or datetime.now(JST).date()
+    d = _to_iso_date(u.get("date_iso")) if isinstance(u.get("date_iso"), str) else None
+    how = "date"
+    if d and not _quote_has_date(nq, d):
+        print(f"    [予定] quoteに月と日が無い(曜日・公式の予定で決める): {u.get('date_iso')}")
+        d = None
+    if not d:
+        # 2026-11-30: 日付の無い予定を捨てずに、文の曜日と配信日から決める。決められなければ「日付なし」で残し、公式の発表予定と合えばその日付にする
+        d, how = _weekday_date(nq, articles[src - 1]), "weekday"
+    if d and d <= base:
+        print(f"    [drop 予定] 対象日以前: {d}")
+        return None
+    if not d:
+        return {"date": None, "event": _unbp(event), "source": src, "quote": nq}
+    return {"date": d, "event": _unbp(event), "source": src} if how == "date" else {"date": d, "event": _unbp(event), "source": src, "by": "weekday"}
 
 
 def _pending(headline="米国経済ニュース(要約準備中)"):
@@ -2029,14 +2066,14 @@ def parse_summary(raw, econ_articles, trade_date=None):
         sections[key] = lines[:limit]
         print(f"  {key}: AI出力{len(items)}件 → 照合通過{len(sections[key])}件")
 
-    upcoming = []
+    upcoming, nodate = [], []
     up = data.get("upcoming") if isinstance(data.get("upcoming"), list) else []
     for u in up:
         r = _check_upcoming(u, econ_articles, td)
         if r:
-            upcoming.append(r)
-    upcoming = sorted(upcoming, key=lambda x: x["date"])[:4]
-    print(f"  upcoming: AI出力{len(up)}件 → 照合通過{len(upcoming)}件")
+            (upcoming if r["date"] else nodate).append(r)
+    upcoming = sorted(upcoming, key=lambda x: x["date"])[:6]
+    print(f"  upcoming: AI出力{len(up)}件 → 照合通過{len(upcoming)}件・日付なし{len(nodate)}件(公式の予定と合えばアプリに出す)")
     print(f"  [filler] {_FILLER_COUNT['n']}文を削除")
 
     if not key_points and not markets and not any(sections.values()) and not mm:
@@ -2044,7 +2081,7 @@ def parse_summary(raw, econ_articles, trade_date=None):
         print("  [WARN] summary items all dropped by validation")
         return _pending()
     return {"ok": True, "headline": headline, "market_move": mm, "key_points": key_points,
-            "markets": markets, "sections": sections, "upcoming": upcoming}
+            "markets": markets, "sections": sections, "upcoming": upcoming, "upcoming_nodate": nodate}
 
 
 def econ_used_urls(econ, econ_articles):
@@ -3418,6 +3455,31 @@ def _round_robin(articles, n):
     return out
 
 
+# 日付の無い予定を、公式の発表予定(BLS)の名前と合わせる(2026-11-30)
+_CAL_MATCH = [
+    ("米雇用統計", r"jobs report|payrolls?|employment report|employment situation|unemployment rate|雇用統計"),
+    ("米消費者物価指数(CPI)", r"(?<![a-z])cpi(?![a-z])|consumer price|消費者物価"),
+    ("米生産者物価指数(PPI)", r"(?<![a-z])ppi(?![a-z])|producer price|生産者物価"),
+    ("米求人件数(JOLTS)", r"jolts|job openings|求人件数"),
+    ("米雇用コスト指数", r"employment cost|雇用コスト"),
+]
+
+
+def _dated_by_calendar(nodate, official):
+    """日付の無い予定のうち、公式の発表予定と同じ発表のものに、公式の日付(いちばん近い回)を付ける。合わないものは出さない"""
+    cal = sorted((official or {}).get("calendar") or [], key=lambda c: c.get("date") or "")
+    res, used = [], set()
+    for u in nodate or []:
+        t = _norm(f"{u.get('event') or ''} {u.get('quote') or ''}")
+        for name, pat in _CAL_MATCH:
+            c = next((c for c in cal if c.get("what") == name), None) if re.search(pat, t) else None
+            if c and name not in used:
+                used.add(name)
+                res.append(dict(u, date=c["date"], event=name, by="official"))   # 名前は公式にそろえる(アプリで同じ発表を1つにまとめるため)
+                break
+    return res
+
+
 def build_news_json(out, official, prev=None, now=None):
     """学習アプリのニュースの画面のデータ。econ・major が無い(夕方の更新)時は、前回の朝の要約を残す"""
     now = now or datetime.now(JST)
@@ -3445,9 +3507,9 @@ def build_news_json(out, official, prev=None, now=None):
         doc["econ"] = {"headline": econ.get("headline"), "summary_at": doc["updated"],
                        "key_points": [_with_sources(k, ea) for k in econ.get("key_points") or []],
                        "sections": {k: [_with_sources(x, ea) for x in v] for k, v in (econ.get("sections") or {}).items()},
-                       "upcoming": [{"date": str(u.get("date")), "what": u.get("event") or "",
+                       "upcoming": [{"date": str(u.get("date")), "what": u.get("event") or "", "by": u.get("by") or "date",
                                      "sources": [_art(ea[u["source"] - 1])] if isinstance(u.get("source"), int) and 0 < u["source"] <= len(ea) else []}
-                                    for u in econ.get("upcoming") or []]}
+                                    for u in (econ.get("upcoming") or []) + _dated_by_calendar(econ.get("upcoming_nodate"), official)]}
     elif prev and prev.get("econ"):
         doc["econ"] = prev["econ"]
     if major and major.get("ok") and major.get("items"):

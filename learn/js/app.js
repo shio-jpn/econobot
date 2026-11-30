@@ -1669,7 +1669,7 @@
     }).join('') + '</ul></section>';
     // 4. 今後の予定(EconoBot の予定を先に、公式の予定・需給の日程で補う)
     var off = N.official || {}, fd = off.feeds || {};
-    var cal = ((e && e.upcoming) || []).map(function (u) { return { date: u.date, what: u.what, sub: '報道から' + (u.sources && u.sources[0] ? '(' + u.sources[0].source + ')' : '') }; })
+    var cal = ((e && e.upcoming) || []).map(function (u) { return { date: u.date, what: u.what, sub: '報道から' + (u.sources && u.sources[0] ? '(' + u.sources[0].source + ')' : '') + (u.by === 'weekday' ? ' ・ 日付は記事の曜日と配信日から' : u.by === 'official' ? ' ・ 日付は公式の発表予定から' : '') }; })
       .concat((off.calendar || []).map(function (c) { return { date: c.date, what: c.what, sub: c.src + ' ・ ' + c.time }; }))
       .concat(((AN && AN.flow && AN.flow.calendar) || []).map(function (c) { return { date: c.date, what: c.what, sub: '需給の日程' }; }))
       .filter(function (c) { return c.date && c.what; });
