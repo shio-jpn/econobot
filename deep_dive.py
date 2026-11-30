@@ -1089,14 +1089,16 @@ def facts(feat):
             c = f.get(f"c{h}")
             if c is None:
                 continue
+            # 横ばいの幅はふだんの値動きの0.25倍(下限は今までの幅)。12/01、5日で+1bpを「上昇」と渡し、AIが「金利は上昇傾向」と書いた
+            tol = lambda floor: max(floor, 0.25 * (f.get("sd") or 0) * math.sqrt(h))   # noqa: E731
             if sym in YIELD_SYMS:
-                w = "上昇" if c > 0.5 else "低下" if c < -0.5 else "ほぼ横ばい"
+                w = "上昇" if c > tol(2) else "低下" if c < -tol(2) else "ほぼ横ばい"
                 words.append(f"{h}日 {c:+.0f}bp({w})")
             elif sym == "JPY=X":
-                w = "円安" if c > 0.1 else "円高" if c < -0.1 else "ほぼ横ばい"
+                w = "円安" if c > tol(0.1) else "円高" if c < -tol(0.1) else "ほぼ横ばい"
                 words.append(f"{h}日 {c:+.2f}%({w})")
             else:
-                w = "上昇" if c > 0.1 else "下落" if c < -0.1 else "ほぼ横ばい"
+                w = "上昇" if c > tol(0.1) else "下落" if c < -tol(0.1) else "ほぼ横ばい"
                 words.append(f"{h}日 {c:+.2f}%({w})")
         out.append(f"{name}({f['date']}): " + "、".join(words))
     return "■事実の確認(方向をこのとおりに書く。これと逆の記述は誤り)\n" + "\n".join(out)

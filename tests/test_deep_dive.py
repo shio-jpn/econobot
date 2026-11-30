@@ -530,6 +530,18 @@ class MoveTypeScenarioTest(unittest.TestCase):
         self.assertTrue(any("TLT" in e for _, _, e in dd.chain_material(st)))
 
 
+class FactsTest(unittest.TestCase):
+    def test_tiny_yield_move_is_flat(self):
+        feat = {"^TNX": {"sym": "^TNX", "date": "2026-11-30", "c1": -1.3, "c5": 1.1, "sd": 5.0},
+                "SPY": {"sym": "SPY", "date": "2026-11-30", "c1": 0.63, "c5": 6.25, "sd": 1.0}}
+        txt = dd.facts(feat)
+        self.assertIn("5日 +1bp(ほぼ横ばい)", txt)
+        self.assertIn("1日 -1bp(ほぼ横ばい)", txt)
+        self.assertIn("5日 +6.25%(上昇)", txt)
+        feat["^TNX"]["c5"] = 12.0
+        self.assertIn("5日 +12bp(上昇)", dd.facts(feat))
+
+
 class DepthGuardTest(unittest.TestCase):
     def test_vague_steps_become_guess(self):
         ch = dd.clean_chain([{"kind": "下地", "text": "AIブームへの過度な期待があった。", "evidence": ["SMH"], "status": "データで確認"},
