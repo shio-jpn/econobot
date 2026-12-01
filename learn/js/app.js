@@ -1431,10 +1431,10 @@
   function normSym(q) {
     q = String(q || '').trim(); if (!q) return '';
     var u = q.toUpperCase().replace(/\s+/g, '').replace(/^([A-Z]+)\.([A-Z])$/, '$1-$2');
-    if (/^\d{4}$/.test(u)) u += '.T';
+    if (/^\d{3}[0-9A-Z]$/.test(u)) u += '.T';   // 東証のコード(285A のような英字入りの新しいコードも)
     if (SIDX && SIDX.stocks) {
       if (SIDX.stocks.some(function (x) { return x.sym === u; })) return u;
-      var hit = SIDX.stocks.filter(function (x) { return x.name.indexOf(q) >= 0 || x.en.toUpperCase().indexOf(q.toUpperCase()) >= 0; });
+      var nq = norm(q), hit = SIDX.stocks.filter(function (x) { return norm(x.name).indexOf(nq) >= 0 || x.en.toUpperCase().indexOf(q.toUpperCase()) >= 0; });   // ひらがな・全角でも引ける
       if (hit.length === 1) return hit[0].sym;
     }
     return u;
@@ -1442,8 +1442,8 @@
   function stockMatches(q) {
     if (!SIDX || !SIDX.stocks) return [];
     q = String(q || '').trim(); if (!q) return [];
-    var U = q.toUpperCase();
-    return SIDX.stocks.filter(function (x) { return x.sym.indexOf(U) === 0 || x.sym.replace('.T', '') === U || x.name.indexOf(q) >= 0 || x.en.toUpperCase().indexOf(U) >= 0; }).slice(0, 8);
+    var U = q.normalize('NFKC').toUpperCase(), nq = norm(q);
+    return SIDX.stocks.filter(function (x) { return x.sym.indexOf(U) === 0 || x.sym.replace('.T', '') === U || norm(x.name).indexOf(nq) >= 0 || x.en.toUpperCase().indexOf(U) >= 0; }).slice(0, 8);
   }
   var LABEL_POS = { '割安': 0, 'やや割安': 1, '妥当': 2, 'やや割高': 3, '割高': 4 };
   function labelCls(l) { return /割安/.test(l || '') ? 'up' : /割高/.test(l || '') ? 'down' : ''; }
@@ -1534,7 +1534,7 @@
   }
   function viewStock(arg) {
     var h = '<div class="page-head"><h1>銘柄検索</h1><p class="page-q">この銘柄は今、割安か割高か</p>' +
-      '<form id="stock-form" class="stock-form" autocomplete="off" role="search"><input id="stock-q" type="search" inputmode="search" placeholder="ティッカー・社名(例: NVDA、7203、トヨタ)" value="' + esc(arg ? arg : '') + '" aria-label="銘柄を検索"><button type="submit" class="btn">調べる</button></form><div id="stock-sug"></div></div>';
+      '<form id="stock-form" class="stock-form" autocomplete="off" role="search"><input id="stock-q" type="search" inputmode="search" placeholder="ティッカー・社名(例: NVDA、7203、キオクシア)" value="' + esc(arg ? arg : '') + '" aria-label="銘柄を検索"><button type="submit" class="btn">調べる</button></form><div id="stock-sug"></div></div>';
     loadStockIndex();
     if (!arg) {
       var ex = ['NVDA', 'AAPL', 'TSLA', '7203.T', '8035.T', 'SOXX', 'SOXL', 'QQQ', 'TQQQ', 'SPY', '1570.T'];
@@ -1557,7 +1557,7 @@
     if (d === 'loading') return h + '<section><p class="sub">' + esc(sym) + ' を読み込み中…</p></section>';
     if (d === 'none') {
       var sg = stockMatches(arg);
-      return h + '<section><h2>' + ico('search') + '「' + esc(arg) + '」は対象の銘柄にありません</h2><p>今は米国と日本の主要な約170銘柄と人気のETF約30本を毎朝判断しています。' + (sg.length ? '近い候補:' : '') + '</p>' + (sg.length ? '<div class="chips">' + sg.map(function (x) { return '<a class="chip" href="#stock-' + x.sym + '">' + esc(x.sym) + ' ' + esc(x.name) + '</a>'; }).join('') + '</div>' : '') + '</section>';
+      return h + '<section><h2>' + ico('search') + '「' + esc(arg) + '」は対象の銘柄にありません</h2><p>今は米国と日本の主要な約250銘柄(日本は約150)と人気のETF約30本を毎朝判断しています。' + (sg.length ? '近い候補:' : '') + '</p>' + (sg.length ? '<div class="chips">' + sg.map(function (x) { return '<a class="chip" href="#stock-' + x.sym + '">' + esc(x.sym) + ' ' + esc(x.name) + '</a>'; }).join('') + '</div>' : '') + '</section>';
     }
     var i = d.ind || {}, v = d.val || {}, j = d.judge || {}, sc = d.sec || {}, cur = d.cur === 'JPY' ? '円' : d.cur === 'USD' ? 'ドル' : (d.cur || '');
     // 1. ティッカー
