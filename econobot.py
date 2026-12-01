@@ -609,7 +609,7 @@ ECON_SCHEMA = {
         "key_points": {"type": "ARRAY", "items": {
             "type": "OBJECT",
             "properties": {"category": {"type": "STRING", "enum": KEY_CATEGORIES},
-                           "text": {"type": "STRING"}, "why": _NSTR, "sources": _SRC_ARRAY},
+                           "text": {"type": "STRING"}, "detail": _NSTR, "why": _NSTR, "sources": _SRC_ARRAY},
             "required": ["category", "text", "sources"]}},
         "sections": {"type": "OBJECT", "properties": {
             "stock": {"type": "ARRAY", "items": _STORY}, "fed": {"type": "ARRAY", "items": _STORY},
@@ -737,6 +737,7 @@ market_move:記事が書いている「米国の株式市場全体が、ある1�
   sources:記事番号。
 key_points(最大3つ):読者がこれだけ読めば足りる、いちばん重要な出来事から順に。
   text(60字以内):何が起きたか。記事に数字があれば1つ入れます。
+  detail(150字以内・2〜3文、材料が見出ししか無ければ null):詳しい要約。誰が・何を・いつ(数字があれば数字)→ 背景や経緯 → 市場や企業への影響、の順に、記事の説明文・本文に書かれている範囲で。同じ話題の記事が複数あれば、全部の記事から事実を集めて sources に全部の番号を入れます。text と同じ文を繰り返しません。
   why(60字以内、無ければ null):それがなぜ起きたか、または株価・金利・物価・円にどう関係するかを、記事に書かれている範囲で。
 sections(分野別の詳しい説明):各項目は title(25字以内の見出し)/what(100字以内:何が起きたか)/why(80字以内、無ければ null:記事にある理由)/effect(80字以内、無ければ null:記事にある影響や見通し。誰の見方かを書く)/sources。1つの項目では1つの話題だけを扱います。
   stock(最大6):次の順に、記事があれば。(1)主な指数の動きと理由 (2)大きく動いた個別銘柄と理由(銘柄名と変動率) (3)業種(テック・エネルギー・金融など)の動き (4)AIなど相場全体に影響した材料
@@ -759,7 +760,7 @@ sections.stock の1項目:
 ■ JSONの形
 {{"headline": "24字以内",
   "market_move": {{"day": "月|火|水|木|金|不明", "text": "120字以内", "quote": "英語の文をそのまま", "sources": [記事番号]}} または null,
-  "key_points": [{{"category": "株式|金融政策|雇用・物価|決算|企業|その他", "text": "60字以内", "why": "60字以内 または null", "sources": [記事番号]}}],
+  "key_points": [{{"category": "株式|金融政策|雇用・物価|決算|企業|その他", "text": "60字以内", "detail": "150字以内・2〜3文 または null", "why": "60字以内 または null", "sources": [記事番号]}}],
   "sections": {{"stock": [{{"title": "25字以内", "what": "100字以内", "why": "80字以内 または null", "effect": "80字以内 または null", "sources": [記事番号]}}],
                "fed": [], "jobs": [], "earnings": []}},
   "upcoming": [{{"date_iso": "YYYY-MM-DD または null", "event": "40字以内", "quote": "元の文(英語または日本語)をそのまま", "source": 記事番号}}],
@@ -2040,7 +2041,7 @@ def parse_summary(raw, econ_articles, trade_date=None):
     key_points = []
     kp = data.get("key_points") if isinstance(data.get("key_points"), list) else []
     for item in kp:
-        line = _check_line(item, econ_articles, opt=("why",))
+        line = _check_line(item, econ_articles, opt=("why", "detail"))   # detail(2026-12-01追加): 詳しい要約。数字が合わなければその欄だけ空
         if line:
             cat = line.get("category")
             line["category"] = cat if cat in KEY_CATEGORIES else "その他"

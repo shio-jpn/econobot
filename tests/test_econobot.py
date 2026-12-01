@@ -288,6 +288,20 @@ class TestEconobot(unittest.TestCase):
         self.assertEqual([c["name"] for c in econ["markets"]], ["ナスダック総合"])
         self.assertEqual(econ["sections"]["stock"], [])
 
+    def test_key_point_detail_checked(self):
+        """要点の詳しい要約(detail): 数字が記事と合えば残し、合わなければその欄だけ空にする(要点は残す)"""
+        j = {"headline": "小型株が上昇",
+             "key_points": [
+                 {"category": "株式", "text": "小型株が上昇", "detail": "ラッセル2000は0.55%上昇した。金利の低下が支えになった。", "sources": [10]},
+                 {"category": "株式", "text": "小型株が上昇した日", "detail": "ラッセル2000は5.5%上昇した。", "sources": [10]},
+             ],
+             "sections": {"stock": [], "fed": [], "jobs": [], "earnings": []}}
+        econ = eb.parse_summary(json.dumps(j, ensure_ascii=False), ECON)
+        self.assertEqual(len(econ["key_points"]), 2)
+        self.assertIn("0.55%", econ["key_points"][0]["detail"])
+        self.assertIsNone(econ["key_points"][1]["detail"])
+        self.assertIn("detail", eb.ECON_SCHEMA["properties"]["key_points"]["items"]["properties"])
+
     def test_all_dropped_goes_to_pending(self):
         """照合で全部捨てられたら、見出しだけのページにせず「要約準備中」にする"""
         j = {"headline": "米株、史上最高値を更新",

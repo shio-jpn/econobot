@@ -1662,7 +1662,7 @@
         (M.move ? '<p><b>相場の動きの理由(報道より):</b> ' + esc(M.move.text) + '</p>' + srcLinks(M.move.sources) : '') +
         '<ol class="nw-kp">' + (e.key_points || []).map(function (k) {
           var L = CAT_LINK[k.category];
-          return '<li><span class="pill flat">' + esc(k.category || 'その他') + '</span> <b>' + esc(k.text) + '</b>' + (k.why ? '<p class="sub">' + esc(k.why) + '</p>' : '') + srcLinks(k.sources) + (L ? '<p class="sub"><a href="#' + L[0] + '">' + L[1] + ' ›</a></p>' : '') + '</li>';
+          return '<li><span class="pill flat">' + esc(k.category || 'その他') + '</span> <b>' + esc(k.text) + '</b>' + (k.detail ? '<p class="kp-detail">' + esc(k.detail) + '</p>' : '') + (k.why ? '<p class="sub">' + (k.detail ? '<b>なぜ・影響:</b> ' : '') + esc(k.why) + '</p>' : '') + srcLinks(k.sources) + (L ? '<p class="sub"><a href="#' + L[0] + '">' + L[1] + ' ›</a></p>' : '') + '</li>';
         }).join('') + '</ol></section>';
     }
     // 2. 分野ごと
