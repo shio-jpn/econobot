@@ -230,12 +230,14 @@ def putcall_block(expected_us, hist, get=_get):
         except Exception as e:
             print(f"    [需給 CBOE {ds}] 取得失敗 {type(e).__name__}")
     rows = [hist[k] for k in sorted(hist)][-260:]
-    if not rows or rows[-1]["date"] != expected_us:
+    # 2026-12-02: CBOEは前日分を朝7:25(米東部の夕方)にはまだ出していないことが多く、朝は毎日空になっていた。
+    # 直前の取引日の値までは、日付つき(lag)で使う(当日分は夕方の更新で取れる)
+    if not rows or rows[-1]["date"] not in want[:2]:
         return {"ok": False, "hist": rows}
     eq = [r["equity"] for r in rows if "equity" in r]
     tot = [r["total"] for r in rows if "total" in r]
     last = rows[-1]
-    return {"ok": True, "date": last["date"], "total": last.get("total"), "equity": last.get("equity"),
+    return {"ok": True, "date": last["date"], "lag": last["date"] != expected_us, "total": last.get("total"), "equity": last.get("equity"),
             "index": last.get("index"), "spx": last.get("spx"),
             "equity10": _r(sum(eq[-10:]) / len(eq[-10:])) if len(eq) >= 10 else None,
             "total10": _r(sum(tot[-10:]) / len(tot[-10:])) if len(tot) >= 10 else None,

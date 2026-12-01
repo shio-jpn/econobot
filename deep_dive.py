@@ -1801,7 +1801,7 @@ def reuse_ai(res, prev):
     keep["reused_asof"] = pai.get("reused_asof") or pa
     keep["reuse_reason"] = (ai.get("errors") or ["AIの分析に失敗"])[0][:200]
     res["ai"] = keep
-    print(f"  深掘り分析: AIに失敗したため、同じ米国の取引日の前回の見解({keep['reused_from']})を使う")
+    print(f"  深掘り分析: {'AIを動かさず' if '翌朝' in keep['reuse_reason'] else 'AIに失敗したため'}、同じ米国の取引日の前回の見解({keep['reused_from']})を使う")
     return True
 
 
