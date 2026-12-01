@@ -155,9 +155,17 @@ class OptionsAndCOTTest(unittest.TestCase):
         self.assertEqual(len(calls), 2)                   # 2回目は直近2営業日だけ取り直す(速報を確定値に入れ替えるため)
         self.assertIsNotNone(pc2["equity10"])
 
-    def test_putcall_not_ok_when_today_missing(self):
-        pc = F.putcall_block("2026-11-25", [{"date": "2026-11-24", "equity": 0.6}] * 30, get=lambda u: (_ for _ in ()).throw(OSError()))
+    def test_putcall_uses_previous_day_when_today_missing(self):
+        """朝はCBOEが当日分をまだ出していない。直前の取引日の値までは日付つき(lag)で使い、それより古ければ使わない"""
+        fail = lambda u: (_ for _ in ()).throw(OSError())   # noqa: E731
+        pc = F.putcall_block("2026-11-25", [{"date": "2026-11-24", "equity": 0.6, "total": 0.9}], get=fail)
+        self.assertTrue(pc["ok"])
+        self.assertTrue(pc["lag"])
+        self.assertEqual(pc["date"], "2026-11-24")
+        pc = F.putcall_block("2026-11-25", [{"date": "2026-11-21", "equity": 0.6}], get=fail)
         self.assertFalse(pc["ok"])
+        pc = F.putcall_block("2026-11-24", [{"date": "2026-11-24", "equity": 0.6}], get=fail)
+        self.assertFalse(pc["lag"])
 
     def test_cot_index(self):
         def get(u):
