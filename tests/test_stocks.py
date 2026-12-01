@@ -136,5 +136,22 @@ class EtfTest(unittest.TestCase):
         self.assertTrue(all(x["etf"] for x in idx))
 
 
+
+class UniverseTest(unittest.TestCase):
+    """銘柄の一覧(2026-12-01 キオクシアなど主要国内銘柄を追加)"""
+    def test_major_jp_names_and_shape(self):
+        syms = [x[0] for x in S.UNIVERSE]
+        self.assertEqual(len(syms), len(set(syms)))                 # 重複なし
+        for s in ("285A.T", "6526.T", "7735.T", "5803.T", "9434.T", "8697.T"):
+            self.assertIn(s, syms)
+        self.assertTrue(all(len(x) == 4 and x[3] in ("us", "jp") for x in S.UNIVERSE))
+        self.assertTrue(all(x[0].endswith(".T") == (x[3] == "jp") for x in S.UNIVERSE))
+        jp = {}
+        for _, _, sec, m in S.UNIVERSE:
+            if m == "jp":
+                jp[sec] = jp.get(sec, 0) + 1
+        self.assertTrue(all(n >= 3 for n in jp.values()), jp)     # 業種の中央値と比べられる(3社以上)
+
+
 if __name__ == "__main__":
     unittest.main()
