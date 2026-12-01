@@ -220,6 +220,14 @@
   q('"to say that you are sorry for something" に当てはまる語はどれか。', ['apologize', 'appreciate', 'complain', 'promise', 'refuse'], '謝る、わびるは apologize。');
   q('"a person who travels to a place for pleasure" に当てはまる語はどれか。', ['tourist', 'passenger', 'resident', 'guide', 'citizen'], '楽しみのために旅行する人は tourist(観光客)。');
 
+  c('短文読解');
+  q("Ken usually goes to school by bike. However, it was raining heavily this morning, so his mother drove him to school.\nHow did Ken go to school this morning?", ['By car.', 'By bike.', 'On foot.', 'By bus.', 'By train.'], '「今朝は大雨だったので、母親が車で送った」とあるので、車で行った。usually(ふだんは)自転車という部分にまどわされない。');
+  q("The library opens at 9 a.m. on weekdays and at 10 a.m. on weekends. It closes at 6 p.m. every day except Monday, when it is closed all day.\nWhich is true about the library?", ['It is closed on Mondays.', 'It opens at 9 a.m. on Sundays.', 'It closes at 5 p.m. on Saturdays.', 'It is open every day.', 'It opens at 10 a.m. on Tuesdays.'], '「月曜日は終日休館」とある。週末(土日)の開館は10時、閉館は毎日18時。');
+  q("Tom has two sisters. Mary is three years older than Tom, and Lucy is two years younger than Tom. Lucy is ten years old.\nHow old is Mary?", ['15', '13', '12', '10', '8'], 'Lucy は10歳で、Tom より2歳年下なので Tom は12歳。Mary は Tom より3歳年上なので15歳。');
+  q("Many people think that drinking coffee at night makes it hard to sleep. This is because coffee contains caffeine, which keeps the brain awake.\nAccording to the passage, why is it hard to sleep after drinking coffee at night?", ['Because caffeine keeps the brain awake.', 'Because coffee is too hot.', 'Because people drink too much water.', 'Because coffee makes people hungry.', 'Because the brain needs more sugar.'], '「コーヒーにはカフェインが含まれ、脳を目覚めた状態に保つから」とある。');
+  q("Emi wanted to buy a new bag. The red one cost 5,000 yen and the blue one cost 3,000 yen. She liked the red one better, but she bought the blue one because she had only 4,000 yen.\nWhy did Emi buy the blue bag?", ["She didn't have enough money for the red one.", 'She liked the blue one better.', 'The red one was sold out.', 'Her friend told her to buy it.', 'The blue one was bigger.'], '赤いほうが気に入っていたが、4000円しか持っていなかったので3000円の青いバッグを買った。');
+  q("Please note: The meeting scheduled for Friday has been moved to Thursday at the same time, because the meeting room is not available on Friday.\nWhat is the main point of this notice?", ['The meeting day has changed.', 'The meeting has been canceled.', 'The meeting time has changed.', 'The meeting room has changed.', 'A new member will join the meeting.'], '「金曜日の会議は、同じ時刻のまま木曜日に変更」とある。変わったのは曜日だけ。');
+
   /* ===================== 常識 ===================== */
   s('常識');
 

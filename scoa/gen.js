@@ -192,6 +192,24 @@ window.SCOA_GEN = { 数理: [], 論理: [] };
     return { q: `${p(a)}${p(b)} を展開しなさい。`, ch: opts(f(a + b, a * b), [f(a + b, -a * b), f(a * b, a + b), f(a - b, a * b), f(-(a + b), a * b), f(a + b, a + b), f(a + b + 1, a * b)]), e: `(x + a)(x + b) = x² + (a + b)x + ab。xの係数は ${a < 0 ? '(' + a + ')' : a} + ${b < 0 ? '(' + b + ')' : b} = ${a + b}、定数項は ${a < 0 ? '(' + a + ')' : a} × ${b < 0 ? '(' + b + ')' : b} = ${a * b}。よって ${f(a + b, a * b)}。` };
   });
 
+  /* 資料(表)の読み取り:構成比と増加率 */
+  M('資料の読み取り', () => {
+    const names = ['A店', 'B店', 'C店', 'D店', 'E店'];
+    if (R(0, 1)) {
+      let ps; for (let t = 0; t < 50; t++) { const a = [R(2, 8), R(2, 8), R(2, 8), R(2, 8)]; const rest = 20 - a.reduce((x, y) => x + y, 0); if (rest >= 2 && rest <= 8) { ps = a.concat(rest).map((v) => v * 5); break; } }
+      if (!ps) return null;
+      const T = pick([400, 600, 800, 1200]), vals = ps.map((v) => (v * T) / 100), k = R(0, 4);
+      const fig = '店舗 │ 売上(万円)\n' + names.map((n, i) => `${n} │ ${vals[i]}`).join('\n') + `\n合計 │ ${T}`;
+      return { q: `表は、5つの店舗の1か月の売上である。${names[k]}の売上は、合計のおよそ何%を占めるか。`, fig, ch: nopts(ps[k], [Math.round((vals[k] / (T - vals[k])) * 100), ps[(k + 1) % 5]], { step: 5, fmt: (v) => v + '%' }), e: `${vals[k]} ÷ ${T} × 100 = ${ps[k]}%。` };
+    }
+    const rates = shuffle([5, 10, 15, 20, 25, 30, 40, 50]).slice(0, 5), base = names.map(() => pick([80, 120, 160, 200, 240, 300, 400]));
+    const now = base.map((b, i) => (b * (100 + rates[i])) / 100);
+    if (now.some((v) => !Number.isInteger(v))) return null;
+    const best = rates.indexOf(Math.max(...rates)), diff = now.map((v, i) => v - base[i]), bigDiff = diff.indexOf(Math.max(...diff));
+    const fig = '店舗 │ 前年 │ 今年\n' + names.map((n, i) => `${n} │ ${base[i]} │ ${now[i]}`).join('\n');
+    return { q: '表は、5つの店舗の前年と今年の来店者数(人)である。前年からの増加率が最も大きい店舗はどれか。', fig, ch: [names[best]].concat(names.filter((_, i) => i !== best)), e: `増加率 = 増加数 ÷ 前年 × 100。${names.map((n, i) => `${n} ${diff[i]} ÷ ${base[i]} = ${rates[i]}%`).join('、')}。最も大きいのは${names[best]}。${bigDiff !== best ? `増加数が最も多い${names[bigDiff]}とは限らない点に注意。` : ''}` };
+  });
+
   /* ===================== 論理 ===================== */
   const PROPS = [['犬が好きな人', '犬が好きでない人'], ['早起きする人', '早起きしない人'], ['健康な人', '健康でない人'], ['読書が好きな人', '読書が好きでない人'], ['数学が得意な人', '数学が得意でない人'], ['英語が得意な人', '英語が得意でない人'], ['運動が好きな人', '運動が好きでない人'], ['料理が得意な人', '料理が得意でない人'], ['音楽が好きな人', '音楽が好きでない人'], ['旅行が好きな人', '旅行が好きでない人'], ['几帳面な人', '几帳面でない人'], ['コーヒーを飲む人', 'コーヒーを飲まない人']];
   const pred = (s) => s.replace(/な人$/, 'である').replace(/人$/, '');
