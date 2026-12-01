@@ -323,6 +323,22 @@ body.sheet-open { overflow: hidden; }
 .sheet-head .round { box-shadow: none; background: var(--tile); }
 .sheet-body { overflow-y: auto; -webkit-overflow-scrolling: touch; padding-bottom: 12px; }
 .sheet-foot .primary { width: 100%; }
+/* 第2弾:サクッと5問・きょうの特集・○×スピード */
+.actions.duo { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.actions.duo .action { min-height: 76px; padding: 14px 16px; }
+.actions.duo .action:only-child { grid-column: 1 / -1; }
+.action.feat b { color: var(--gen); }
+.game-ox { grid-column: 1 / -1; min-height: 72px; background: radial-gradient(80% 120% at 90% 0%, rgba(255, 220, 90, .85), transparent 70%), linear-gradient(150deg, #1f9a7a, #1d5f8f); }
+.ox-cand { background: var(--surface); border-radius: var(--r-card); box-shadow: var(--shadow-s); padding: 18px 20px; display: flex; flex-direction: column; gap: 6px; text-align: center; }
+.ox-cand small { color: var(--muted); font-size: 13px; }
+.ox-cand b { font-size: 22px; line-height: 1.45; overflow-wrap: anywhere; }
+.ox-cand span { color: var(--ok); font-weight: 700; font-size: 15px; overflow-wrap: anywhere; }
+.ox-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.ox-b { min-height: 108px; border-radius: var(--r-card); background: var(--surface); box-shadow: var(--shadow-s); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border: 2px solid transparent; }
+.ox-b b { font-size: 44px; line-height: 1; font-weight: 700; } .ox-b small { font-size: 13px; color: var(--muted); }
+.ox-o b { color: var(--ok); } .ox-x b { color: var(--ng); }
+.ox-b:disabled { opacity: 1; }
+.ox-b.ok { border-color: var(--ok); background: var(--ok-bg); } .ox-b.ng { border-color: var(--ng); background: var(--ng-bg); } .ox-b.dim { opacity: .5; box-shadow: none; }
 @media (max-width: 359px) { .pill button { width: 46px; } .fab { width: 54px; height: 54px; } }
 @media (prefers-reduced-motion: no-preference) { .bar i { transition: width .3s; } .choice, .tile, .action, .fab { transition: transform .12s; } .choice:active, .tile:active, .action:active, .fab:active { transform: scale(.97); } }
 </style>
@@ -332,6 +348,7 @@ body.sheet-open { overflow: hidden; }
 <nav id="nav" aria-label="メニュー"></nav>
 <script src="questions.js"></script>
 <script src="questions2027.js"></script>
+<script src="questions_s2.js"></script>
 <script src="updates.js"></script>
 <script src="gen.js"></script>
 <script src="notes.js"></script>

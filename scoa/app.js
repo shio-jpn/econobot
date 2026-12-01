@@ -46,7 +46,7 @@
   const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
   const mmss = (s) => `${Math.floor(s / 60)}:${pad(s % 60)}`;
 
-  const PREF_KEY = 'scoa-a.prefs', P = { goal: 50, old: false, recall: false };
+  const PREF_KEY = 'scoa-a.prefs', P = { goal: 50, old: false, prev: false, recall: false };
   try { Object.assign(P, JSON.parse(localStorage.getItem(PREF_KEY) || '{}')); } catch (e) { /* 既定値で開始 */ }
   const savePrefs = () => { try { localStorage.setItem(PREF_KEY, JSON.stringify(P)); } catch (e) { /* 保存できなくても動作は続ける */ } };
   /* 定期更新(updates.js)の反映:追加問題は since つきで加え、引退した問題は出題だけ止めて履歴用に残す */
@@ -54,8 +54,8 @@
   const UPD = (Array.isArray(window.SCOA_UPDATES) ? window.SCOA_UPDATES : []).filter((u) => u && u.date).sort((a, b) => (a.date < b.date ? -1 : 1));
   const asofLabel = (a) => { const [y, m] = a.split('-').map(Number); return `${y}年${m}月時点`; };
   /* 版の区別:ed のない固定問題は旧版(2026年版)。既定では新規出題・習得率・復習の対象から外す(履歴には残る) */
-  BANK.forEach((q) => { q.id = idOf(q); if (!q.ed) q.old = true; });
-  const EDITION = '2027';
+  BANK.forEach((q) => { q.id = idOf(q); if (!q.ed) q.old = true; else if (q.ed === '2027') q.prev = true; });
+  const EDITION = '2027', SEASON = '第2弾'; // 第1弾(ed:'2027')は新規出題から外すが、復習は続ける
   const BY_ID = Object.fromEntries(BANK.map((q) => [q.id, q]));
   UPD.forEach((u) => (u.add || []).forEach((q) => {
     if (!q || !CLS[q.s] || !q.q || !q.e || !Array.isArray(q.ch) || q.ch.length !== 5 || new Set(q.ch).size !== 5) return;
@@ -64,7 +64,7 @@
   }));
   UPD.forEach((u) => (u.retire || []).forEach((id) => { if (BY_ID[id]) BY_ID[id].x = true; }));
   let LIVE = [];
-  const relive = () => { LIVE = BANK.filter((q) => !q.x && (P.old || !q.old)); };
+  const relive = () => { LIVE = BANK.filter((q) => !q.x && (P.old || !q.old) && (P.prev || !q.prev)); };
   relive();
   const LATEST = UPD.length ? UPD[UPD.length - 1].date : '';
 
@@ -128,6 +128,7 @@
     if (stCache && stRev === Store.rev) return stCache;
     const m = new Map();
     Store.all().forEach((r) => {
+      if (r.m === 'x' && r.ok) return; // ○×スピードの正解は2択なので定着の判定に使わない(間違いだけ復習に回す)
       const k = recKey(r), s = m.get(k) || { streak: 0, wrong: false, wd: -1 }, dn = dnum(r.t / 10);
       if (!r.ok || r.g) { s.streak = 0; s.wrong = true; s.wd = dn; } // 不正解、または勘で当たった
       else if (s.wd !== dn) s.streak++; // 間違えた当日の解き直しは数えない(翌日以降に思い出せて初めて定着)
@@ -183,8 +184,18 @@
     return [{ l: `${P.goal}問解く`, v: Math.min(t.length, P.goal), n: P.goal }, { l: '5問連続で正解する', v: Math.min(best, 5), n: 5 }, { l: 'きょうの復習を終わらせる', v: t.length && !dueRecs().length ? 1 : 0, n: 1 }, { l: 'ゲームに1回挑戦する', v: t.some((r) => r.gm) ? 1 : 0, n: 1 }];
   }
   const bestScore = (g) => Store.all().reduce((a, r) => (r.gm === g && r.sc > a ? r.sc : a), 0);
-  const GAME = { ta: { n: '60秒タイムアタック', u: '点', d: '60秒でどこまで取れるか。連続正解で得点アップ、5連続ごとに+5秒' }, sv: { n: 'サバイバル', u: '問', d: '3回間違えたら終了。1問20秒以内に何問正解を続けられるか' } };
+  const GAME = { ta: { n: '60秒タイムアタック', u: '点', d: '60秒でどこまで取れるか。連続正解で得点アップ、5連続ごとに+5秒' }, sv: { n: 'サバイバル', u: '問', d: '3回間違えたら終了。1問20秒以内に何問正解を続けられるか' }, ox: { n: '○×スピード', u: '問', d: '60秒間、表示された答えが正しいかを○×で判定。2択なので直感でどんどん' } };
   function arcadeBatch() { return shuffle(SUBJ.flatMap((x) => buildSet(x.k, [], 4, 'rand'))); }
+  /* ○×スピード:正解か誤答の1つを「答え」として見せ、正しいかどうかを判定させる */
+  function oxBatch() { return arcadeBatch().map((q) => ({ ...q, cand: Math.random() < 0.5 ? 0 : 1 + rnd(4) })); }
+  function prevMastery() { const st = states(), f = BANK.filter((b) => b.prev && !b.x), got = f.filter((b) => { const x = st.get(b.id); return x && x.streak >= 1; }).length; return { got, tot: f.length, p: pct(got, f.length) }; }
+  /* きょうの特集:第2弾の分野を日替わりで1つ取り上げる */
+  function feature() {
+    const m = new Map(); LIVE.filter((b) => b.ed === '2027s2').forEach((b) => { const k = b.s + '|' + b.c; m.set(k, (m.get(k) || 0) + 1); });
+    const ks = [...m.keys()].filter((k) => m.get(k) >= 6).sort(); if (!ks.length) return null;
+    const [s, c] = ks[dnum(Date.now()) % ks.length].split('|'), lm = latestMap(), un = LIVE.filter((b) => b.s === s && b.c === c && !lm.has(b.id)).length;
+    return { s, c, n: m.get(s + '|' + c), un };
+  }
   function subjStat(k) { const rs = Store.all().filter((r) => r.s === k); return { n: rs.length, ok: rs.filter((r) => r.ok).length }; }
   function streak() { let n = 0; const d = new Date(); if (!Store.days[dayKey(d)]) d.setDate(d.getDate() - 1); while ((Store.days[dayKey(d)] || []).length) { n++; d.setDate(d.getDate() - 1); } return n; }
 
@@ -239,7 +250,7 @@
   function startTimer() {
     clearInterval(tick); const z = S.quiz; if (!z) return;
     if (z.mode === 'arcade') {
-      if (z.game === 'ta') { if (!z.end) z.end = Date.now() + 60000; const f = () => { z.left = Math.max(0, Math.ceil((z.end - Date.now()) / 1000)); paintTimer(); if (!z.left && z.picked === null) finishArcade(); }; tick = setInterval(f, 200); f(); }
+      if (z.game === 'ta' || z.game === 'ox') { if (!z.end) z.end = Date.now() + 60000; const f = () => { z.left = Math.max(0, Math.ceil((z.end - Date.now()) / 1000)); paintTimer(); if (!z.left && z.picked === null) finishArcade(); }; tick = setInterval(f, 200); f(); }
       else if (z.picked === null) { const end = Date.now() + 20000; z.left = 20; tick = setInterval(() => { z.left = Math.max(0, Math.ceil((end - Date.now()) / 1000)); paintTimer(); if (!z.left) arcadeAnswer(-1); }, 200); }
       paintTimer(); return;
     }
@@ -252,6 +263,13 @@
   function mkRec(q, disp, mode, sec) {
     const u = disp < 0 ? -1 : q.order[disp];
     const r = { t: Store.stamp(), s: q.s, c: q.c, u, ok: u === 0, m: mode };
+    if (sec >= 1) r.d = Math.min(999, Math.round(sec));
+    if (q.id) r.id = q.id; else { r.q = q.q; r.ch = q.ch; r.e = q.e; if (q.f) r.f = q.f; }
+    return r;
+  }
+  /* ○×の記録:disp 1=○ 0=×。誤って「×」とした正解は u=-2、誤って「○」とした誤答はその選択肢の番号 */
+  function oxRec(q, disp, sec) {
+    const ok = disp >= 0 && (disp === 1) === (q.cand === 0), r = { t: Store.stamp(), s: q.s, c: q.c, u: ok ? 0 : q.cand === 0 ? -2 : q.cand, ok, m: 'x' };
     if (sec >= 1) r.d = Math.min(999, Math.round(sec));
     if (q.id) r.id = q.id; else { r.q = q.q; r.ch = q.ch; r.e = q.e; if (q.f) r.f = q.f; }
     return r;
@@ -269,18 +287,18 @@
   /* ゲーム(タイムアタック・サバイバル):解説は挟まず、正誤を一瞬見せて自動で次へ進む。間違えた問題は終了後に確認できる */
   function arcadeAnswer(disp) {
     const z = S.quiz; if (!z || z.picked !== null) return;
-    z.picked = disp; lap(); const ta = z.game === 'ta';
-    const r = mkRec(z.qs[z.i], disp, ta ? 't' : 'v', z.spent[z.i]); z.recs.push(r); Store.add(r); z.last = r; z.bonus = false;
+    z.picked = disp; lap(); const ta = z.game === 'ta', ox = z.game === 'ox', glob = ta || ox, q = z.qs[z.i];
+    const r = ox ? oxRec(q, disp, z.spent[z.i]) : mkRec(q, disp, ta ? 't' : 'v', z.spent[z.i]); z.recs.push(r); Store.add(r); z.last = r; z.bonus = false;
     if (r.ok) { z.combo++; z.maxCombo = Math.max(z.maxCombo, z.combo); z.score += ta ? 100 + Math.min(200, 20 * (z.combo - 1)) : 1; if (ta && z.combo % 5 === 0) { z.end += 5000; z.bonus = true; } }
-    else { z.combo = 0; if (!ta) z.lives--; }
-    if (!ta) clearInterval(tick);
+    else { z.combo = 0; if (!glob) z.lives--; }
+    if (!glob) clearInterval(tick);
     render(); paintTimer();
     setTimeout(() => {
       if (S.quiz !== z) return;
-      if ((!ta && z.lives <= 0) || (ta && Date.now() >= z.end)) return finishArcade();
-      if (z.i + 1 >= z.qs.length) { const more = arcadeBatch(); z.qs.push(...more); more.forEach(() => { z.spent.push(0); z.answers.push(null); }); }
+      if ((!glob && z.lives <= 0) || (glob && Date.now() >= z.end)) return finishArcade();
+      if (z.i + 1 >= z.qs.length) { const more = ox ? oxBatch() : arcadeBatch(); z.qs.push(...more); more.forEach(() => { z.spent.push(0); z.answers.push(null); }); }
       z.i++; z.picked = null; z.bonus = false; z.t0 = Date.now(); render(); window.scrollTo(0, 0); startTimer();
-    }, r.ok ? 450 : 1300);
+    }, r.ok ? 450 : ox ? 1100 : 1300);
   }
   function finishArcade() {
     const z = S.quiz; if (!z) return; clearInterval(tick); z.prevBest = bestScore(z.game);
@@ -304,7 +322,7 @@
     const q = r.id ? BY_ID[r.id] : r; if (!q) return '';
     const ch = q.ch, body = ch.map((c, j) => `<li class="${j === 0 ? 'is-ok' : j === r.u ? 'is-ng' : ''}">${esc(c)}${j === 0 ? '<b>正解</b>' : ''}${j === r.u ? '<b>あなたの回答</b>' : ''}</li>`).join('');
     return `<details class="rec ${r.ok ? 'ok' : 'ng'}"><summary><span class="judge">${r.ok ? '○' : '×'}</span><span class="rec-q">${chip(r.s)}<span class="rec-cat">${esc(r.c)}</span>${r.d ? `<span class="rec-cat ${r.d > PACE ? 'slow' : ''}">${r.d}秒</span>` : ''}<span class="rec-t">${esc(q.q)}</span></span></summary>
-      <div class="rec-body"><p class="q-text">${qText(q.q)}</p>${figHtml(q.fig || q.f)}<ul class="rec-ch">${body}</ul>${r.u < 0 ? '<p class="note">時間切れ・未回答</p>' : ''}<div class="expl"><h4>解説</h4><p>${esc(q.e)}</p></div>${noteLink({ s: r.s, c: r.c, q: q.q, e: q.e, ch: q.ch })}</div></details>`;
+      <div class="rec-body"><p class="q-text">${qText(q.q)}</p>${figHtml(q.fig || q.f)}<ul class="rec-ch">${body}</ul>${r.u === -1 ? '<p class="note">時間切れ・未回答</p>' : r.u === -2 ? '<p class="note">○×スピードで、正しい答えに「×」をつけました</p>' : ''}<div class="expl"><h4>解説</h4><p>${esc(q.e)}</p></div>${noteLink({ s: r.s, c: r.c, q: q.q, e: q.e, ch: q.ch })}</div></details>`;
   }
   function targetBar(ok, n) { return `<div class="bar target" role="img" aria-label="正答率${pct(ok, n)}%、目標${TARGET}%"><i style="width:${pct(ok, n)}%"></i><u style="left:${TARGET}%"></u></div>`; }
   function scoreBar(ok, n) { return `<div class="bar" role="img" aria-label="正答率${pct(ok, n)}%"><i style="width:${pct(ok, n)}%"></i></div>`; }
@@ -312,7 +330,7 @@
 
   /* ---------- 画面 ---------- */
   function vHome() {
-    const now = new Date(), today = Store.days[dayKey(now)] || [], all = Store.all(), tk = today.filter((r) => r.ok).length, due = dueRecs().length, nu = newUnseen().length, ov = overall(), lm = latestMap(), unseenN = LIVE.filter((b) => !lm.has(b.id)).length, lv = xpInfo(), ms = missions();
+    const now = new Date(), today = Store.days[dayKey(now)] || [], all = Store.all(), tk = today.filter((r) => r.ok).length, due = dueRecs().length, nu = newUnseen().length, ov = overall(), lm = latestMap(), unseenN = LIVE.filter((b) => !lm.has(b.id)).length, lv = xpInfo(), ms = missions(), pm = prevMastery(), ft = feature();
     const strip = []; const d = new Date(); d.setDate(d.getDate() - 13);
     for (let i = 0; i < 14; i++) { const k = dayKey(d), n = (Store.days[k] || []).length; strip.push(`<i class="lv${n === 0 ? 0 : n < 10 ? 1 : n < 30 ? 2 : 3}" title="${dayLabel(k)} ${n}問"></i>`); d.setDate(d.getDate() + 1); }
     const C = 2 * Math.PI * 42, prog = Math.min(1, today.length / P.goal), left = Math.max(0, P.goal - today.length);
@@ -324,14 +342,15 @@
         <div class="tiles"><button class="tile rate" data-act="setup" data-s="${s.k}"><b>${m.p}%</b><small>習得 ${m.got}/${m.tot}</small></button>${cats.map(([c, n]) => `<button class="tile" data-act="setup" data-s="${s.k}" data-c="${esc(c)}"><span>${esc(c)}</span><small>${n === '∞' ? '自動生成' : n + '問'}</small></button>`).join('')}</div></section>`;
     };
     return `<div class="topbar"><button class="round" data-act="go" data-v="settings" aria-label="設定を開く">${IC.menu}</button><div class="statpill"><span><b>${streak()}</b>日連続</span><span><b>${all.length}</b>問</span></div></div>
-    <section class="hero"><p class="hero-label">SCOA-A ${EDITION}年度版 きょうの学習</p>
+    <section class="hero"><p class="hero-label">SCOA-A ${EDITION}年度版 ${SEASON} きょうの学習</p>
       <div class="hero-row"><div class="ring" role="img" aria-label="きょう${today.length}問、目標${P.goal}問"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="42" class="ring-bg"/><circle cx="50" cy="50" r="42" class="ring-fg" stroke-dasharray="${(C * prog).toFixed(1)} ${C.toFixed(1)}"/></svg><div class="ring-in"><b>${today.length}</b><span>/ ${P.goal}問</span></div></div>
         <dl class="hero-meta"><div><dt>習得率</dt><dd><b>${ov}%</b><small>目安 ${TARGET}%</small></dd></div><div><dt>きょうの復習</dt><dd><b>${due}</b><small>問</small></dd></div><div><dt>きょうの正答率</dt><dd><b>${today.length ? pct(tk, today.length) + '%' : '—'}</b></dd></div></dl></div>
       <div class="strip" aria-label="直近14日の学習量">${strip.join('')}</div><p class="hero-date">${dayLabel(dayKey(now))} ${pad(now.getHours())}:${pad(now.getMinutes())}</p></section>
-    <section class="memo"><p>${memo}</p><small>${EDITION}年度版・未回答の固定問題 ${unseenN}問/習得率は直近で正解できている割合</small></section>
+    <section class="memo"><p>${memo}</p><small>${SEASON}・未回答の固定問題 ${unseenN}問/習得率は直近で正解できている割合${P.prev ? '' : `/第1弾の到達 ${pm.p}%(復習は続きます)`}</small></section>
+    <div class="actions duo"><button class="action" data-act="quick5"><b>サクッと5問</b><small>約3分。すきま時間に</small></button>${ft ? `<button class="action feat" data-act="feat"><b>きょうの特集</b><small>${esc(ft.c)}(${ft.s})${ft.un ? `・未回答${ft.un}問` : ''}</small></button>` : ''}</div>
     <section class="play"><div class="lv"><div class="lv-badge"><small>Lv</small><b>${lv.L}</b></div><div class="lv-main"><b>${lv.title}</b><small>${lv.xp} XP・次のレベルまで${lv.nxt - lv.xp}</small><div class="bar"><i style="width:${pct(lv.xp - lv.cur, lv.nxt - lv.cur)}%"></i></div></div></div>
       <ul class="missions" aria-label="きょうのミッション">${ms.map((m) => `<li class="${m.v >= m.n ? 'done' : ''}"><i></i><span>${m.l}</span><small>${m.n > 1 ? `${m.v} / ${m.n}` : m.v ? '達成' : ''}</small></li>`).join('')}</ul>
-      <div class="games">${['ta', 'sv'].map((k) => `<button class="game game-${k}" data-act="${k}"><b>${GAME[k].n}</b><small>${bestScore(k) ? `ベスト ${bestScore(k)}${GAME[k].u}` : 'まだ記録なし'}</small></button>`).join('')}</div></section>
+      <div class="games">${['ta', 'sv', 'ox'].map((k) => `<button class="game game-${k}" data-act="${k}"><b>${GAME[k].n}</b><small>${bestScore(k) ? `ベスト ${bestScore(k)}${GAME[k].u}` : 'まだ記録なし'}</small></button>`).join('')}</div></section>
     ${nu || due ? `<div class="actions">${due ? `<button class="action" data-act="redo-due" data-s=""><b>きょうの復習をはじめる</b><small>間隔をあけて出し直す${due}問(最大30問ずつ)</small></button>` : ''}${nu ? `<button class="action" data-act="newq"><b>新着問題を解く <span class="chip new">NEW</span></b><small>${dayLabel(LATEST)}の更新で追加・未回答の${nu}問</small></button>` : ''}</div>` : ''}
     ${SUBJ.map(card).join('')}
     <div class="actions"><button class="action" data-act="go" data-v="notes"><b>苦手克服ノート(歴史・理科)</b><small>流れのまとめ・年表・一問一答・公式計算・遺伝の交配表</small></button><button class="action" data-act="examintro"><b>模擬試験</b><small>120問・60分。5教科を本番の配分で</small></button></div>`;
@@ -357,6 +376,8 @@
       else if (done) cls = orig === 0 ? 'ok' : sel === d ? 'ng' : 'dim';
       return `<button class="choice ${cls}" data-act="pick" data-d="${d}" ${!exam && done ? 'disabled' : ''}><span class="oval">${MARK[d]}</span><span class="c-text">${esc(q.ch[orig])}</span></button>`;
     }).join('');
+    const isOx = arc && z.game === 'ox';
+    const oxUi = isOx ? `<section class="ox-cand"><small>この答えは正しい?</small><b>${esc(q.ch[q.cand])}</b>${done && z.last && !z.last.ok ? `<span>正解:${esc(q.ch[0])}</span>` : ''}</section><div class="ox-btns">${[[1, '○', '正しい'], [0, '×', '違う']].map(([v, m, l]) => { const right = (v === 1) === (q.cand === 0); return `<button class="ox-b ox-${v ? 'o' : 'x'} ${done ? (right ? 'ok' : z.picked === v ? 'ng' : 'dim') : ''}" data-act="pick" data-d="${v}" ${done ? 'disabled' : ''}><b>${m}</b><small>${l}</small></button>`; }).join('')}</div>` : '';
     const ok = done && z.picked >= 0 && q.order[z.picked] === 0;
     const requeued = done && !ok && (q.re || 0) < 2, guessed = z.last && z.last.g;
     const fb = !exam && !arc && done ? `<section id="feedback" class="feedback ${ok ? 'ok' : 'ng'}"><p class="verdict">${ok ? '○ 正解' : z.picked < 0 ? '× 時間切れ' : '× 不正解'}</p><p class="ans">正解:${MARK[q.order.indexOf(0)]} ${esc(q.ch[0])}</p><div class="expl"><h4>解説</h4><p>${esc(q.e)}</p></div>${noteLink(q)}
@@ -373,7 +394,7 @@
       ${exam || z.timed ? `<span id="timer" class="timer">${exam ? mmss(z.left) : z.left + '秒'}</span>` : '<span class="timer off"></span>'}</header>
     ${exam ? `<p class="exam-info"><span>回答済み ${answered} / ${z.qs.length}</span><span><button class="link" data-act="grid">${z.open ? '一覧を閉じる' : '問題一覧'}</button><button class="link" data-act="grade">${S.confirm === 'grade' ? 'もう一度押して採点' : '終了して採点'}</button></span></p>${z.open ? `<div class="grid">${z.qs.map((_, i) => `<button class="${i === z.i ? 'cur' : ''} ${z.answers[i] !== null ? 'done' : ''}" data-act="jump" data-i="${i}" aria-label="${i + 1}問目${z.answers[i] !== null ? '(回答済み)' : '(未回答)'}">${i + 1}</button>`).join('')}</div>` : ''}` : ''}
     <article class="question"><p class="q-meta">${chip(q.s)}<span>${esc(q.c)}</span>${q.nw ? '<span class="chip new">NEW</span>' : ''}${q.re ? '<span class="chip again">もう一度</span>' : ''}</p><p class="q-text">${qText(q.q)}</p>${figHtml(q.f)}</article>
-    ${hide ? '<div class="recall"><p>まず選択肢を見ずに、答えを頭の中で思い浮かべてください。</p><button class="ghost wide" data-act="show">思い浮かべた → 選択肢を表示</button></div>' : `<div class="choices">${choices}</div>`}${fb}${foot}`;
+    ${isOx ? oxUi : hide ? '<div class="recall"><p>まず選択肢を見ずに、答えを頭の中で思い浮かべてください。</p><button class="ghost wide" data-act="show">思い浮かべた → 選択肢を表示</button></div>' : `<div class="choices">${choices}</div>`}${fb}${foot}`;
   }
   function vResult() {
     const r = S.result, ok = r.recs.filter((x) => x.ok).length, n = r.recs.length, ng = n - ok, bs = bySubj(r.recs), tm = r.recs.filter((x) => x.d), avg = tm.length ? Math.round(tm.reduce((a, x) => a + x.d, 0) / tm.length) : 0, slow = tm.filter((x) => x.d > PACE).length, need = Math.ceil((n * TARGET) / 100), skip = r.recs.filter((x) => x.u < 0).length, low = bs.filter((x) => pct(x.ok, x.n) < TARGET);
@@ -433,8 +454,8 @@
     <p class="lead">ホームの輪がこの問題数で1周します。習得率の目安${TARGET}%は「本番で8割」を見据えた学習の目標で、実際の合格ラインは受験先によって異なります。</p>
     <h2>思い出してから選ぶ</h2><div class="seg" role="group">${[[0, 'オフ'], [1, 'オン']].map(([v, l]) => `<button class="${(P.recall ? 1 : 0) === v ? 'on' : ''}" data-act="set" data-k="recall" data-v="${v}">${l}</button>`).join('')}</div>
     <p class="lead">オンにすると、練習と復習では最初に選択肢を隠し、答えを思い浮かべてから表示します。選択肢から選ぶより手間はかかりますが、記憶に残りやすくなります。模擬試験には影響しません。</p>
-    <h2>出題する問題の版</h2><div class="seg" role="group">${[[0, `${EDITION}年度版だけ`], [1, '旧版(2026年版)も出題']].map(([v, l]) => `<button class="${(P.old ? 1 : 0) === v ? 'on' : ''}" data-act="set" data-k="old" data-v="${v}">${l}</button>`).join('')}</div>
-    <p class="lead">${EDITION}年度版は、初版より一段難しい新しい問題セットです。旧版の${BANK.filter((b) => b.old).length}問は、解いた履歴には残ります。「旧版も出題」にすると、出題・復習・習得率の対象に戻ります。</p>
+    <h2>出題する問題</h2><div class="seg" role="group">${[[0, `${SEASON}だけ`], [1, '第1弾も'], [2, '旧版も']].map(([v, l]) => `<button class="${(P.old ? 2 : P.prev ? 1 : 0) === v ? 'on' : ''}" data-act="set" data-k="ed" data-v="${v}">${l}</button>`).join('')}</div>
+    <p class="lead">${SEASON}(${BANK.filter((b) => b.ed === '2027s2').length}問)は、第1弾と答えが重ならない新しい問題セットです。第1弾(${BANK.filter((b) => b.prev).length}問、到達${prevMastery().p}%)は新しく出題しませんが、解いた問題の復習は続きます。「第1弾も」「旧版も」にすると、新規出題と習得率の対象に戻ります。旧版(2026年版、${BANK.filter((b) => b.old).length}問)は「旧版も」のときだけ復習します。</p>
     <h2>履歴の保存先</h2><p class="lead">${where}</p>
     <h2>バックアップ</h2>
     <p class="lead">履歴をテキストにして書き出します。メモアプリなどに貼り付けて保管してください。</p>
@@ -657,7 +678,7 @@
     setup: (d) => { S.setup = { s: d.s, cats: d.c ? [d.c] : [], n: 10, order: 'new', timed: false }; go('setup'); },
     quick: () => startQuiz(dailyMenu(), 'practice', 'きょうのメニュー', false),
     cat: (d) => { const c = S.setup.cats, i = c.indexOf(d.c); if (i < 0) c.push(d.c); else c.splice(i, 1); render(); },
-    set: (d) => { if (d.k === 'goal') { P.goal = +d.v; savePrefs(); return render(); } if (d.k === 'recall') { P.recall = d.v === '1'; savePrefs(); return render(); } if (d.k === 'old') { P.old = d.v === '1'; savePrefs(); relive(); Store.rev++; return render(); } const u = S.setup; if (d.k === 'n') u.n = +d.v; else if (d.k === 'timed') u.timed = d.v === '1'; else u.order = d.v; render(); },
+    set: (d) => { if (d.k === 'goal') { P.goal = +d.v; savePrefs(); return render(); } if (d.k === 'recall') { P.recall = d.v === '1'; savePrefs(); return render(); } if (d.k === 'ed') { P.prev = d.v !== '0'; P.old = d.v === '2'; savePrefs(); relive(); Store.rev++; return render(); } if (d.k === 'old') { P.old = d.v === '1'; savePrefs(); relive(); Store.rev++; return render(); } const u = S.setup; if (d.k === 'n') u.n = +d.v; else if (d.k === 'timed') u.timed = d.v === '1'; else u.order = d.v; render(); },
     start: () => { const u = S.setup; startQuiz(buildSet(u.s, u.cats, u.n, u.order), 'practice', u.s + (u.cats.length ? '(' + u.cats.join('・') + ')' : ''), u.timed); },
     pick: (d) => { const z = S.quiz; if (z.mode === 'exam') { z.answers[z.i] = z.answers[z.i] === +d.d ? null : +d.d; S.confirm = ''; render(); paintTimer(); } else if (z.mode === 'arcade') arcadeAnswer(+d.d); else answer(+d.d); },
     next, prev: () => { lap(); S.quiz.i--; S.confirm = ''; render(); paintTimer(); window.scrollTo(0, 0); },
@@ -672,6 +693,9 @@
     miniexam: () => startQuiz(buildExam(true), 'exam', 'ミニ模試(30問・15分)', true, 15 * 60),
     ta: () => startQuiz(arcadeBatch(), 'arcade', GAME.ta.n, true, 0, { game: 'ta', score: 0, left: 60 }),
     sv: () => startQuiz(arcadeBatch(), 'arcade', GAME.sv.n, true, 0, { game: 'sv', score: 0, lives: 3, left: 20 }),
+    ox: () => startQuiz(oxBatch(), 'arcade', GAME.ox.n, true, 0, { game: 'ox', score: 0, left: 60 }),
+    quick5: () => startQuiz(dailyMenu().slice(0, 5), 'practice', 'サクッと5問', false),
+    feat: () => { const f = feature(); if (f) startQuiz(buildSet(f.s, [f.c], 10, 'new'), 'practice', `きょうの特集(${f.c})`, false); },
     show: () => { S.quiz.shown = true; render(); paintTimer(); },
     guess: () => { const r = S.quiz && S.quiz.last; if (!r || !r.ok) return; if (r.g) delete r.g; else r.g = 1; Store.rev++; Store.saveLocal(); Store.dirty.add(dayKey(r.t / 10)); Store.flushSoon(); render(); paintTimer(); },
     'retry-result': () => startQuiz(S.result.recs.filter((r) => !r.ok).map(recToQ).filter(Boolean), 'review', '解き直し', false),
