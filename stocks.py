@@ -750,6 +750,97 @@ def _r(x, d=2):
     return None if x is None else round(x, d)
 
 
+# ---------- オプションと決算の反応(2026-12-02、options.py) ----------
+# 業種ごとに、決算の波及を見る関連ETF(米国はセクターETF、日本はTOPIX-17業種のETF)
+PEER_ETF = {
+    ("us", "半導体"): "SMH", ("us", "ソフトウェア"): "XLK", ("us", "ハードウェア"): "XLK", ("us", "通信・メディア"): "XLC",
+    ("us", "一般消費財"): "XLY", ("us", "生活必需品"): "XLP", ("us", "ヘルスケア"): "XLV", ("us", "金融"): "XLF",
+    ("us", "資本財"): "XLI", ("us", "エネルギー"): "XLE", ("us", "素材"): "XLB", ("us", "公益"): "XLU", ("us", "不動産"): "XLRE",
+    ("jp", "自動車"): "1622.T", ("jp", "電機・精密"): "1625.T", ("jp", "半導体"): "1625.T", ("jp", "化学"): "1620.T",
+    ("jp", "情報通信"): "1626.T", ("jp", "娯楽"): "1626.T", ("jp", "銀行・金融"): "1631.T", ("jp", "商社"): "1629.T",
+    ("jp", "機械"): "1624.T", ("jp", "小売・サービス"): "1630.T", ("jp", "医薬品"): "1621.T", ("jp", "食品"): "1617.T",
+    ("jp", "運輸"): "1628.T", ("jp", "素材・エネルギー"): "1618.T", ("jp", "非鉄・電線"): "1623.T", ("jp", "不動産"): "1633.T",
+}
+OPT_MARKET = ["SPY", "QQQ", "IWM", "SMH", "SOXX", "XLK", "XLF", "XLE", "TLT", "GLD"]   # 市場全体として見るETF(index.jsonにも載せる)
+
+
+def add_options(stocks, got, qd, bench, chart=fetch_chart, now=None, opt_get=None, sleep=0.25):
+    """各銘柄の文書に opt(オプションの要約)と earnhist(過去の決算の反応と関連ETFの動き)を足す。
+    オプションは米国の銘柄とETFだけ(日本の個別株オプションは無料で取れない)。窓口が使えない日は最初の数件で諦める"""
+    import options as O
+    now = now or datetime.now(JST)
+    today = now.date()
+    peers = {}
+    for sym in sorted(set(PEER_ETF.values())):
+        try:
+            peers[sym] = [(r[0], r[4]) for r in chart(sym, "2y")[1]]
+        except Exception as e:
+            print(f"  [WARN] 関連ETF {sym} を取れない: {type(e).__name__}")
+    names = {"SPY": "S&P 500(SPY)", "1306.T": "TOPIX(ETF)"}
+    nh = 0
+    for sym, g in got.items():
+        ja, sector, mkt, meta, rows = g[:5]
+        pe = PEER_ETF.get((mkt, sector))
+        pr = {}
+        if pe and pe in peers:
+            pr[pe] = peers[pe]
+        b = BENCH.get(mkt)
+        if b and bench.get(mkt):
+            pr[names.get(b, b)] = [(r[0], r[4]) for r in bench[mkt]]
+        eh = O.earn_reactions(rows, qd.get(sym) or [], pr, next_earn=((stocks.get(sym) or {}).get("earn") or [None])[0])
+        if eh and sym in stocks:
+            eh["peer"] = pe
+            stocks[sym]["earnhist"] = eh
+            nh += 1
+    ok = fail = 0
+    for sym, doc in stocks.items():
+        if doc.get("mkt") != "us":
+            continue
+        if fail >= 6 and ok == 0:
+            print("  [WARN] オプションの窓口が使えないため、今日は飛ばす")
+            break
+        try:
+            spot, opts = O.fetch_nasdaq(sym, today, etf=bool(doc.get("etf")), get=opt_get)
+            spot = spot or (doc.get("ind") or {}).get("last")
+            ed = (doc.get("earn") or [None])[0]
+            a = O.analyze(opts, spot, today, ed)
+            if a:
+                a["updated"] = now.strftime("%Y-%m-%dT%H:%M+09:00")
+                eh = doc.get("earnhist")
+                if a.get("earn_move") and eh:
+                    a["earn_vs_hist"] = round(a["earn_move"]["move"] / eh["avg_abs"], 2) if eh["avg_abs"] else None
+                a["text"] = O.words(a)
+                doc["opt"] = a
+                ok += 1
+        except Exception as e:
+            fail += 1
+            if fail <= 3:
+                print(f"  [WARN] {sym} のオプションを取れない: {type(e).__name__}: {str(e)[:80]}")
+        if sleep:
+            time.sleep(sleep)
+    print(f"  オプション: {ok}銘柄(失敗 {fail})・決算の反応: {nh}銘柄")
+
+
+def market_options(stocks, now=None):
+    """index.json に載せる、市場全体のオプションと、7日以内の決算(予想変動幅・過去の反応・波及)"""
+    now = now or datetime.now(JST)
+    mk = {s: {k: stocks[s]["opt"].get(k) for k in ("spot", "near", "put_wall", "call_wall", "max_pain", "pc_oi", "pc_vol", "gex", "gamma_flip", "text")}
+          for s in OPT_MARKET if s in stocks and stocks[s].get("opt")}
+    soon = []
+    for sym, d in stocks.items():
+        e = d.get("earn")
+        if not e or e[-1] is None or not (0 <= e[-1] <= 7):
+            continue
+        o, eh = d.get("opt") or {}, d.get("earnhist") or {}
+        pk = eh.get("peer")
+        soon.append({"sym": sym, "name": d["name"], "sector": d.get("sector"), "date": e[0], "when": e[1], "days": e[-1],
+                     "move": (o.get("earn_move") or {}).get("move"), "hist_avg": eh.get("avg_abs"), "hist_n": eh.get("n"),
+                     "peer": pk, "peer_avg": ((eh.get("peers") or {}).get(pk) or {}).get("avg_abs"),
+                     "peer_same": ((eh.get("peers") or {}).get(pk) or {}).get("same_dir"), "peer_n": ((eh.get("peers") or {}).get(pk) or {}).get("n")})
+    soon.sort(key=lambda x: (x["days"], -(x["move"] or 0)))
+    return {"updated": now.strftime("%Y-%m-%dT%H:%M+09:00"), "market": mk, "earnings": soon[:20]}
+
+
 def build(universe=UNIVERSE, chart=fetch_chart, ts=fetch_ts, sleep=0.3, now=None):
     now = now or datetime.now(JST)
     bench = {}
@@ -770,7 +861,7 @@ def build(universe=UNIVERSE, chart=fetch_chart, ts=fetch_ts, sleep=0.3, now=None
     except Exception as e:
         earn = {}
         print(f"  [WARN] 決算日を取れない: {e}")
-    got = {}
+    got, qd = {}, {}
     for sym, ja, sector, mkt in universe:
         try:
             meta, rows = chart(sym, "2y")
@@ -778,6 +869,7 @@ def build(universe=UNIVERSE, chart=fetch_chart, ts=fetch_ts, sleep=0.3, now=None
                 raise ValueError("日足が少ない")
             t = ts(sym)
             got[sym] = (ja, sector, mkt, meta, rows, indicators(rows, bench.get(mkt)), valuation(t))
+            qd[sym] = [x[0] for x in (t.get("quarterlyDilutedEPS") or t.get("quarterlyTotalRevenue") or [])]
         except Exception as e:
             print(f"  [WARN] {sym} を取れない: {type(e).__name__}: {e}")
         if sleep:
@@ -821,6 +913,10 @@ def build(universe=UNIVERSE, chart=fetch_chart, ts=fetch_ts, sleep=0.3, now=None
         print(f"  ETF: {len(edocs)}/{len(ETFS)}")
     except Exception as e:
         print(f"  [WARN] ETFの判断に失敗(個別株は続ける): {type(e).__name__}: {e}")
+    try:
+        add_options(stocks, got, qd, bench, chart=chart, now=now) if chart is fetch_chart else None
+    except Exception as e:
+        print(f"  [WARN] オプションと決算の反応に失敗(判断は続ける): {type(e).__name__}: {e}")
     build.closes = {sym: [(r[0], r[4]) for r in g[4]] for sym, g in got.items()}
     build.bench = {m: [(r[0], r[4]) for r in rows] for m, rows in bench.items()}
     return stocks, sorted(index, key=lambda x: (x["mkt"], x["sym"]))
@@ -837,7 +933,8 @@ def write(out_dir, stocks, index, now=None, hist=None, track=None):
         with open(os.path.join(out_dir, "s", sym + ".json"), "w", encoding="utf-8") as f:
             json.dump(d, f, ensure_ascii=False, separators=(",", ":"))
     with open(os.path.join(out_dir, "index.json"), "w", encoding="utf-8") as f:
-        json.dump({"updated": now.strftime("%Y-%m-%dT%H:%M+09:00"), "n": len(index), "stocks": index, "track": track}, f, ensure_ascii=False, separators=(",", ":"))
+        json.dump({"updated": now.strftime("%Y-%m-%dT%H:%M+09:00"), "n": len(index), "stocks": index, "track": track,
+                   "options": market_options(stocks, now)}, f, ensure_ascii=False, separators=(",", ":"))
 
 
 def main():

@@ -1321,7 +1321,7 @@
       '<p>' + (op.term > 1 ? '<strong class="down">逆転(VIX÷3か月 = ' + op.term + ')</strong>: 目先の急落への備えが先の不安より強い状態。パニックの最中に出やすく、逆転が解消すると落ち着きのサインになります。' : '<strong class="up">順(VIX÷3か月 = ' + op.term + ')</strong>: 平常の形。目先の恐怖より先の不確かさの方が大きく見積もられています。') + '</p>' +
       (op.move1d ? '<p>オプションが織り込むS&amp;P 500の値動き: <strong>1日 ±' + op.move1d + '%・1週間 ±' + op.move1w + '%</strong>(約68%の確率でこの範囲)</p>' : '') + '</div>' +
       '<div class="span-6"><h3 class="mini-h">プット・コール比率(CBOE' + (pc.ok && pc.date ? ' ' + esc(mdDate(pc.date)) + (pc.lag ? '・前の取引日の値' : '') : '') + ')</h3>' + (pc.ok ? '<div class="table-wrap"><table class="num"><tbody><tr><td class="l">個別株</td><td>' + pc.equity + '</td><td class="sub">10日平均 ' + (pc.equity10 || '—') + '</td></tr><tr><td class="l">全体</td><td>' + pc.total + '</td><td class="sub">10日平均 ' + (pc.total10 || '—') + '</td></tr><tr><td class="l">指数</td><td>' + pc.index + '</td><td></td></tr><tr><td class="l">S&amp;P 500</td><td>' + (pc.spx || '—') + '</td><td></td></tr></tbody></table></div><p class="sub">個別株の比率が0.8を超えると悲観の行き過ぎ(逆張りでは買いの合図に近い)、0.5を下回ると楽観の行き過ぎと読まれます。</p>' : '<p class="sub">今日の値はまだ公表されていません。</p>') +
-      ['^VVIX', '^SKEW', '^VXN'].filter(function (k) { return it[k]; }).map(function (k) { var x = it[k]; return '<p><strong>' + esc(x.name) + '</strong> ' + x.last + ' <span class="sub">1年で' + x.pct1y + '%の位置</span></p>'; }).join('') + '</div></div>' : '';
+      ['^VIX1D', '^VIX6M', '^VVIX', '^SKEW', '^VXN', '^OVX', '^GVZ', '^VXTLT'].filter(function (k) { return it[k]; }).map(function (k) { var x = it[k]; return '<p><strong>' + esc(x.name) + '</strong> ' + x.last + ' <span class="sub">1年で' + x.pct1y + '%の位置</span></p>'; }).join('') + '</div></div>' : '';
     var vbH = Object.keys(vb).length ? '<div class="table-wrap"><table class="num"><thead><tr><th class="l">指数</th><th class="l">状態(オニール流)</th><th>高値から</th><th>売り抜けの日<br>(25日)</th><th>出来高<br>÷50日平均</th></tr></thead><tbody>' +
       Object.keys(vb).map(function (k) { var v = vb[k]; return '<tr><td class="l">' + esc(v.name) + '</td><td class="l">' + esc(v.phase) + (v.ftd ? '<br><span class="sub">フォロースルー ' + esc(mdDate(v.ftd.date)) + ' ' + sgnN(v.ftd.chg, 2, '%') + '</span>' : '') + '</td><td class="down">' + sgnN(v.drawdown, 1, '%') + '</td><td class="' + (v.dist_days >= 6 ? 'down' : '') + '">' + (v.dist_days == null ? '—' : v.dist_days) + '</td><td>' + (v.ratio50 || '—') + '</td></tr>'; }).join('') +
       '</tbody></table></div><p class="sub">売り抜けの日は「0.2%以上下げ、出来高が前日より多い日」。大口の売りの跡とされ、25日間に5〜6日を超えると上昇トレンドが崩れやすくなります。調整局面では、安値から4日目以降に出来高を伴って1.25%以上上げた日(フォロースルー)が、底打ちの最初の確認になります。</p>' : '';
@@ -1335,6 +1335,13 @@
       (mh.length ? '<h3 class="mini-h">信用取引の残高(二市場)</h3><div class="table-wrap"><table class="num"><thead><tr><th class="l">週末</th><th>買い残</th><th>前週比</th><th>売り残</th><th>信用倍率</th></tr></thead><tbody>' +
         mh.slice(-6).reverse().map(function (m) { return '<tr><td class="l">' + esc(m.date.slice(4, 6) + '/' + m.date.slice(6)) + '</td><td>' + oku(m.buy).replace('+', '') + '</td><td class="' + (m.buy_chg > 0 ? 'up' : 'down') + '">' + oku(m.buy_chg) + '</td><td>' + oku(m.sell).replace('+', '') + '</td><td>' + m.ratio + '倍</td></tr>'; }).join('') +
         '</tbody></table></div><p class="sub">信用買い残は将来の売り(返済の売り)の予備軍。買い残が多いまま株価が下がると投げ売りで下げが加速しやすく、大きく減ると「売りの出尽くし」に近づきます。</p>' : '') : '';
+    var no = fl.nikkei_options || {}, uo = fl.us_options || {}, um = uo.market || {}, ue = uo.earnings || [];
+    var oiH = (no.spot ? '<h3 class="mini-h">日経225オプション<span class="sub mini-s">大阪取引所 ' + esc(mdDate(no.date)) + 'の建玉・日経平均 ' + Math.round(no.spot).toLocaleString() + '円</span></h3>' + optCore(no, '円') : '') +
+      (Object.keys(um).length ? '<h3 class="mini-h">米国の主要ETFのオプション<span class="sub mini-s">Nasdaq ' + esc((uo.updated || '').slice(5, 10).replace('-', '/')) + '</span></h3><div class="table-wrap"><table class="num"><thead><tr><th class="l">ETF</th><th>現在</th><th>次の満期の予想変動幅</th><th>プットウォール</th><th>コールウォール</th><th>プット÷コール</th><th>ガンマ</th></tr></thead><tbody>' +
+        Object.keys(um).map(function (k) { var v = um[k]; return '<tr><td class="l"><a href="#stock-' + k + '">' + esc(k) + '</a></td><td>' + (v.spot == null ? '—' : v.spot) + '</td><td>' + (v.near ? '±' + v.near.move + '%(' + esc(mdDate(v.near.exp)) + ')' : '—') + '</td><td>' + (v.put_wall == null ? '—' : v.put_wall) + '</td><td>' + (v.call_wall == null ? '—' : v.call_wall) + '</td><td>' + (v.pc_oi == null ? '—' : v.pc_oi) + '</td><td class="' + (v.gex > 0 ? 'up' : 'down') + '">' + (v.gex == null ? '—' : v.gex > 0 ? 'プラス' : 'マイナス') + '</td></tr>'; }).join('') + '</tbody></table></div>' : '') +
+      (ue.length ? '<h3 class="mini-h">7日以内の決算<span class="sub mini-s">予想変動幅と、過去の決算の日の関連ETFの動き(波及)</span></h3><div class="table-wrap"><table class="num"><thead><tr><th class="l">銘柄</th><th class="l">決算</th><th>予想変動幅</th><th>過去の平均</th><th class="l">関連ETFへの波及</th></tr></thead><tbody>' +
+        ue.map(function (e) { return '<tr><td class="l"><a href="#stock-' + e.sym + '">' + esc(e.name) + '</a></td><td class="l">' + esc(mdDate(e.date)) + (e.when ? ' ' + esc(e.when) : '') + '</td><td>' + (e.move ? '±' + e.move + '%' : '—') + '</td><td>' + (e.hist_avg ? '±' + e.hist_avg + '%' : '—') + '</td><td class="l">' + (e.peer_avg ? esc(e.peer) + ' ±' + e.peer_avg + '%(同じ向き ' + e.peer_same + '/' + e.peer_n + ')' : '—') + '</td></tr>'; }).join('') + '</tbody></table></div>' : '');
+    if (oiH) opH = (opH || '') + oiH + '<p class="sub">ウォール=建玉がいちばん多い行使価格(下値・上値の目安)。ガンマ=ディーラーの持ち高の推計で、プラスは値動きを抑え、マイナスは増幅しやすい。<a href="#lesson-options-read">オプションの読み方 ›</a></p>';
     var rv = ruleViews(fl);
     return '<section><h2>' + ico('person') + '需給(だれが売り買いしたか)</h2>' + tabs('flowd', [['op', 'オプション', opH && opH + viewsBox('options', rv.options)], ['vol', '出来高', vbH && vbH + viewsBox('volume', rv.volume)], ['cot', '大口の持ち高', cotH && cotH + viewsBox('cot', rv.cot)], ['jp', '日本の主体別', ihH && ihH + viewsBox('jp', rv.jp)]]) + '</section>';
   }
@@ -1532,6 +1539,40 @@
     }).join('') : '<p>毎朝の判断と終値を記録しています(' + (t.n_days || 0) + '日分、' + esc(mdDate(t.since || '')) + 'から)。判断した日から20営業日たつと、最初の採点が出ます。</p>';
     return '<section><h2>' + ico('redo') + '判断の答え合わせ</h2>' + body + '<p class="sub">割安と判断した銘柄が同じ期間の指数(米国=S&amp;P 500、日本=TOPIX)を上回れば的中、割高と判断した銘柄が下回れば的中。レバレッジ・インバース型は除く。判断の規則を見直す材料にします。</p></section>';
   }
+  /* オプションと決算の画面の部品(2026-12-02)。o: options.py の要約、eh: 過去の決算の反応 */
+  function optCore(o, unit) {
+    if (!o) return '';
+    var u = unit || '', f = function (x) { return x == null ? '—' : (+x).toLocaleString('ja-JP', { maximumFractionDigits: 2 }) + u; };
+    var mv = (o.moves || []).map(function (m) { return '<tr><td class="l">' + esc(mdDate(m.exp)) + '満期(あと' + m.days + '日)</td><td>±' + m.move + '%</td><td>' + m.iv + '%</td></tr>'; }).join('');
+    return (mv ? '<div class="table-wrap"><table class="num"><thead><tr><th class="l">満期</th><th>予想変動幅</th><th>IV(年率)</th></tr></thead><tbody>' + mv + '</tbody></table></div>' : '') +
+      '<div class="kstrip">' +
+      '<div class="kv"><span class="kv-n">プットウォール(下値の目安)</span><strong class="kv-v">' + f(o.put_wall) + '</strong><span class="kv-c">' + (o.put_wall_oi ? '建玉 ' + o.put_wall_oi.toLocaleString() : '') + '</span></div>' +
+      '<div class="kv"><span class="kv-n">コールウォール(上値の目安)</span><strong class="kv-v">' + f(o.call_wall) + '</strong><span class="kv-c">' + (o.call_wall_oi ? '建玉 ' + o.call_wall_oi.toLocaleString() : '') + '</span></div>' +
+      '<div class="kv"><span class="kv-n">マックスペイン</span><strong class="kv-v">' + f(o.max_pain) + '</strong><span class="kv-c">' + esc(mdDate(o.main_exp || '')) + '満期</span></div>' +
+      '<div class="kv"><span class="kv-n">プット÷コール(建玉)</span><strong class="kv-v">' + (o.pc_oi == null ? '—' : o.pc_oi) + '</strong><span class="kv-c">出来高では ' + (o.pc_vol == null ? '—' : o.pc_vol) + '</span></div>' +
+      (o.gex != null ? '<div class="kv"><span class="kv-n">ディーラーのガンマ(推計)</span><strong class="kv-v ' + (o.gex > 0 ? 'up' : 'down') + '">' + (o.gex > 0 ? 'プラス' : 'マイナス') + '</strong><span class="kv-c">' + (o.gamma_flip ? '切り替わり ' + f(o.gamma_flip) : '') + '</span></div>' : '') +
+      '</div>';
+  }
+  function earnHist(eh) {
+    if (!eh || !eh.items) return '';
+    var pk = Object.keys(eh.peers || {});
+    return '<h3 class="mini-h">過去の決算の翌日の動き<span class="sub mini-s">決算日は推定(四半期末から15〜55日後で最も大きく動いた日)</span></h3>' +
+      '<p>過去' + eh.n + '回の平均 <strong>±' + eh.avg_abs + '%</strong>(最大 ±' + eh.max_abs + '%、上げた回 ' + eh.up + '/' + eh.n + ')' +
+      pk.map(function (k) { var p = eh.peers[k]; return '。同じ日の' + esc(k) + 'は平均 ±' + p.avg_abs + '%(同じ向き ' + p.same_dir + '/' + p.n + '回)'; }).join('') + '</p>' +
+      '<div class="table-wrap"><table class="num"><thead><tr><th class="l">日付</th><th>この銘柄</th>' + pk.map(function (k) { return '<th>' + esc(k) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+      eh.items.slice().reverse().map(function (x) { return '<tr><td class="l">' + esc(mdDate(x.date)) + '</td><td class="' + (x.chg > 0 ? 'up' : 'down') + '">' + sgnN(x.chg, 2, '%') + '</td>' + pk.map(function (k) { return '<td class="' + (x[k] > 0 ? 'up' : 'down') + '">' + (x[k] == null ? '—' : sgnN(x[k], 2, '%')) + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div>';
+  }
+  function optSection(d) {
+    var o = d.opt, eh = d.earnhist;
+    if (!o && !eh) return '';
+    var em = o && o.earn_move, cmp = '';
+    if (em && eh && eh.avg_abs) cmp = '<p class="notice">決算(' + esc(mdDate(em.earn_date)) + ')をまたぐ満期までにオプションが織り込む動きは <strong>±' + em.move + '%</strong>。過去の決算の平均 ±' + eh.avg_abs + '% の' + o.earn_vs_hist + '倍' +
+      (o.earn_vs_hist > 1.2 ? 'で、いつもより大きな動きを見込んでいます。' : o.earn_vs_hist < 0.8 ? 'で、いつもより小さな動きしか見込んでいません(予想外の結果に弱い)。' : 'で、いつもと同じくらいの動きを見込んでいます。') +
+      (eh.peer && eh.peers && eh.peers[eh.peer] ? ' 過去の決算の日、' + esc(eh.peer) + 'は平均 ±' + eh.peers[eh.peer].avg_abs + '% 動き、' + eh.peers[eh.peer].n + '回中' + eh.peers[eh.peer].same_dir + '回が同じ向きでした。' : '') + '</p>';
+    return '<section><h2>' + ico('target') + 'オプションと決算</h2>' + cmp +
+      (o ? '<p class="sub">' + esc((o.updated || '').slice(5, 16).replace('-', '/').replace('T', ' ')) + '時点の建玉と価格(Nasdaq、15分以上遅れ)。ウォールは建玉の多い行使価格で、そこで止まりやすいとされる目安です。必ず止まるわけではありません。</p>' + optCore(o, d.cur === 'JPY' ? '円' : 'ドル') : '<p class="sub">この銘柄のオプションのデータはありません(日本の個別株は無料のデータが無いため)。</p>') +
+      earnHist(eh) + '<p class="sub"><a href="#lesson-options-read">オプションの読み方 ›</a></p></section>';
+  }
   function viewStock(arg) {
     var h = '<div class="page-head"><h1>銘柄検索</h1><p class="page-q">この銘柄は今、割安か割高か</p>' +
       '<form id="stock-form" class="stock-form" autocomplete="off" role="search"><input id="stock-q" type="search" inputmode="search" placeholder="ティッカー・社名(例: NVDA、7203、キオクシア)" value="' + esc(arg ? arg : '') + '" aria-label="銘柄を検索"><button type="submit" class="btn">調べる</button></form><div id="stock-sug"></div></div>';
@@ -1587,6 +1628,8 @@
       '<div class="fviews"><ul class="fv-l"><li class="fv-trader"><span class="fv-h"><b>プロのトレーダーなら</b><span class="sub">数日〜数週</span></span><p>' + esc(j.trader || '') + '</p></li>' +
       '<li class="fv-investor"><span class="fv-h"><b>プロの投資家なら</b><span class="sub">数か月〜数年</span></span><p>' + esc(j.investor || '') + '</p></li>' +
       '<li class="fv-analyst"><span class="fv-h"><b>判断が変わる条件</b><span class="sub">ここを見張る</span></span><p>' + (j.changes || []).map(esc).join('。<br>') + (j.changes && j.changes.length ? '。' : '') + '</p></li></ul></div></section>';
+    // 4a. オプションと決算(2026-12-02): 予想変動幅・ウォール・ガンマ、過去の決算の反応と関連ETFへの波及
+    h += optSection(d);
     // 4b. この銘柄の過去の判断(判断した日から20・60営業日後、指数と比べてどうだったか)
     if (d.past && d.past.length) h += '<section><h2>' + ico('redo') + 'この銘柄の過去の判断</h2><div class="table-wrap"><table class="num st-t"><thead><tr><th class="l">判断した日</th><th class="l">判断</th><th>期間</th><th>指数との差</th></tr></thead><tbody>' +
       d.past.slice().reverse().map(function (p) { var ok = /割安/.test(p[2]) ? p[3] > 0 : /割高/.test(p[2]) ? p[3] < 0 : Math.abs(p[3]) < 3; return '<tr><td class="l">' + esc(mdDate(p[0])) + '</td><td class="l"><span class="pill ' + labelCls(p[2]) + '">' + esc(p[2]) + '</span></td><td>' + p[1] + '営業日</td><td class="' + (ok ? 'up' : 'down') + '">' + sgnN(p[3], 1, '%') + (ok ? ' 的中' : ' 外れ') + '</td></tr>'; }).join('') + '</tbody></table></div></section>';
