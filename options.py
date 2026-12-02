@@ -243,6 +243,55 @@ def words(o, unit="ドル"):
     return "、".join(L)
 
 
+def reading(o, eh=None, unit="ドル"):
+    """オプションと決算の反応から読めることを、根拠の数字つきの文で(規則で組み立てる。AIは使わない)。
+    向きは断定しない: 予想変動幅は動きの大きさ、ウォールは目安、ガンマは推計"""
+    L = []
+    o = o or {}
+    s = o.get("spot")
+    pct = lambda x: (x / s - 1) * 100 if s and x else None   # noqa: E731
+    n = o.get("near")
+    if n:
+        L.append(f"オプションは{n['exp'][5:].replace('-', '/')}満期({n['days']}日後)までに±{n['move']}%の値動きを見込んでいます"
+                 f"(今の値{s:g}{unit}なら{s * (1 - n['move'] / 100):,.2f}〜{s * (1 + n['move'] / 100):,.2f}{unit}が目安の範囲)。")
+    pw, cw = o.get("put_wall"), o.get("call_wall")
+    if pw and cw:
+        L.append(f"建玉がいちばん多いのは、下がプット{pw:g}{unit}(今の値から{pct(pw):+.1f}%)、上がコール{cw:g}{unit}({pct(cw):+.1f}%)。"
+                 + ("今の値はこの間にあり、満期まではこの範囲で動きやすいと見る目安になります。" if pw <= s <= cw else
+                    "今の値はこの範囲の外にあり、建玉の支えは弱くなっています。"))
+    g = o.get("gex")
+    if g is not None:
+        fl = o.get("gamma_flip")
+        if g > 0:
+            L.append("ディーラーのガンマ(推計)はプラスで、ヘッジの売り買いが値動きを抑える側に働きやすい状態です"
+                     + (f"。{fl:g}{unit}を下回るとマイナスに変わり、値動きが荒くなりやすくなります" if fl and fl < s else "") + "。")
+        else:
+            L.append("ディーラーのガンマ(推計)はマイナスで、ヘッジの売り買いが値動きを増幅しやすい状態です"
+                     + (f"。{fl:g}{unit}を上回るとプラスに戻り、落ち着きやすくなります" if fl and fl > s else "")
+                     + (f"。プットウォール{pw:g}{unit}を割り込むと、下げが加速しやすい点に注意します" if pw else "") + "。")
+    pc = o.get("pc_oi")
+    if pc is not None:
+        L.append(f"プット÷コールの建玉は{pc}" + ("で、下げへの備え(保険を含む)が多い状態。悲観が行き過ぎると、反発の材料になることもあります。" if pc >= 1.5 else
+                                               "で、上昇に賭ける建玉が多い状態。期待が高い分、失望には弱くなります。" if pc <= 0.6 else
+                                               "で、どちらかに大きく偏ってはいません。"))
+    em = o.get("earn_move")
+    if em and eh and eh.get("avg_abs"):
+        r = em["move"] / eh["avg_abs"]
+        L.append(f"決算({em['earn_date'][5:].replace('-', '/')})をまたぐ満期までに±{em['move']}%を見込み、過去{eh['n']}回の決算の平均±{eh['avg_abs']}%の{r:.1f}倍です。"
+                 + ("市場はいつもより大きな動きを身構えています。結果が見込みどおりなら、決算の後にオプションの値段が下がりやすい(IVクラッシュ)。" if r > 1.2 else
+                    "市場はいつもより小さな動きしか見込んでおらず、結果が予想と違えば見込みを超えて動きやすい状態です。" if r < 0.8 else
+                    "いつもと同じくらいの動きを見込んでいます。"))
+    if eh and eh.get("avg_abs") and not em:
+        L.append(f"過去{eh['n']}回の決算の翌日は平均±{eh['avg_abs']}%(最大±{eh['max_abs']}%、上げた回{eh.get('up', '—')}/{eh['n']})動いています。")
+    if eh and eh.get("peer") and (eh.get("peers") or {}).get(eh["peer"]):
+        p = eh["peers"][eh["peer"]]
+        strong = p["n"] and p["same_dir"] / p["n"] >= 0.75
+        L.append(f"過去の決算の日、{eh['peer']}は平均±{p['avg_abs']}%動き、{p['n']}回中{p['same_dir']}回が同じ向きでした。"
+                 + ("この銘柄の決算は業種全体の材料として扱われやすく、関連ETFや同業の銘柄にも響きやすいと読めます。" if strong else
+                    "業種全体への波及はそれほど強くありません。"))
+    return L
+
+
 # ---------- 決算の反応(過去) ----------
 def earn_reactions(rows, qdates, peers, n=8, next_earn=None):
     """rows: [[日付, 始, 高, 安, 終, 出来高]]。qdates: 四半期末の日付。peers: {名前: [[日付, 終値]]}(関連ETF・指数)。

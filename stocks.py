@@ -815,6 +815,7 @@ def add_options(stocks, got, qd, bench, chart=fetch_chart, now=None, opt_get=Non
                 if a.get("earn_move") and eh:
                     a["earn_vs_hist"] = round(a["earn_move"]["move"] / eh["avg_abs"], 2) if eh["avg_abs"] else None
                 a["text"] = O.words(a)
+                a["read"] = O.reading(a, eh)
                 doc["opt"] = a
                 ok += 1
         except Exception as e:
@@ -823,6 +824,9 @@ def add_options(stocks, got, qd, bench, chart=fetch_chart, now=None, opt_get=Non
                 print(f"  [WARN] {sym} のオプションを取れない: {type(e).__name__}: {str(e)[:80]}")
         if sleep:
             time.sleep(sleep)
+    for sym, doc in stocks.items():
+        if doc.get("earnhist") and not doc.get("opt"):
+            doc["earnhist"]["read"] = O.reading({}, doc["earnhist"])
     print(f"  オプション: {ok}銘柄(失敗 {fail})・決算の反応: {nh}銘柄")
 
 

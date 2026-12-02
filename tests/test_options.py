@@ -67,6 +67,23 @@ class NasdaqTest(unittest.TestCase):
             O.parse_nasdaq({"data": {"table": {"rows": []}}})
 
 
+class ReadingTest(unittest.TestCase):
+    def test_reading_has_reasons(self):
+        spot, opts = O.parse_nasdaq(nasdaq_js())
+        a = O.analyze(opts, spot, TODAY, earn_date="2026-12-10")
+        eh = {"n": 5, "avg_abs": 17.59, "max_abs": 32.5, "up": 3, "peer": "SMH", "peers": {"SMH": {"avg_abs": 3.61, "same_dir": 4, "n": 5}}}
+        txt = " ".join(O.reading(a, eh))
+        self.assertIn("97.00〜103.00ドル", txt)                   # 予想変動幅から目安の範囲
+        self.assertIn("プット90ドル(今の値から-10.0%)", txt)
+        self.assertIn("ガンマ(推計)はマイナス", txt)
+        self.assertIn("0.3倍", txt)                               # 過去の決算との比
+        self.assertIn("業種全体の材料", txt)                       # 波及が強い(5回中4回同じ向き)
+        jp = " ".join(O.reading({}, {"n": 5, "avg_abs": 8.43, "max_abs": 10.96, "up": 1, "peer": "1625.T",
+                                     "peers": {"1625.T": {"avg_abs": 3.51, "same_dir": 5, "n": 5}}}))
+        self.assertIn("平均±8.43%", jp)
+        self.assertIn("1625.T", jp)
+
+
 class JpxTest(unittest.TestCase):
     def test_parse_jpx_lines(self):
         opts = O.parse_jpx_text(JPX_TXT)
