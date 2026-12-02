@@ -761,6 +761,14 @@ PEER_ETF = {
     ("jp", "機械"): "1624.T", ("jp", "小売・サービス"): "1630.T", ("jp", "医薬品"): "1621.T", ("jp", "食品"): "1617.T",
     ("jp", "運輸"): "1628.T", ("jp", "素材・エネルギー"): "1618.T", ("jp", "非鉄・電線"): "1623.T", ("jp", "不動産"): "1633.T",
 }
+# 関連ETFの日本語の名前(画面と文に記号のまま出さない)
+PEER_NAME = {"SMH": "半導体ETF(SMH)", "XLK": "テクノロジー株ETF(XLK)", "XLC": "通信サービス株ETF(XLC)", "XLY": "一般消費財株ETF(XLY)",
+             "XLP": "生活必需品株ETF(XLP)", "XLV": "ヘルスケア株ETF(XLV)", "XLF": "金融株ETF(XLF)", "XLI": "資本財株ETF(XLI)",
+             "XLE": "エネルギー株ETF(XLE)", "XLB": "素材株ETF(XLB)", "XLU": "公益株ETF(XLU)", "XLRE": "不動産株ETF(XLRE)",
+             "1617.T": "TOPIX食品ETF", "1618.T": "TOPIXエネルギー資源ETF", "1620.T": "TOPIX素材・化学ETF", "1621.T": "TOPIX医薬品ETF",
+             "1622.T": "TOPIX自動車・輸送機ETF", "1623.T": "TOPIX鉄鋼・非鉄ETF", "1624.T": "TOPIX機械ETF", "1625.T": "TOPIX電機・精密ETF",
+             "1626.T": "TOPIX情報通信・サービスETF", "1628.T": "TOPIX運輸・物流ETF", "1629.T": "TOPIX商社・卸売ETF", "1630.T": "TOPIX小売ETF",
+             "1631.T": "TOPIX銀行ETF", "1633.T": "TOPIX不動産ETF"}
 OPT_BUDGET = 900   # オプションの取得に使う時間の上限(秒)。ワークフローの上限(40分)の中に収める
 OPT_MARKET = ["SPY", "QQQ", "IWM", "SMH", "SOXX", "XLK", "XLF", "XLE", "TLT", "GLD"]   # 市場全体として見るETF(index.jsonにも載せる)
 
@@ -784,13 +792,13 @@ def add_options(stocks, got, qd, bench, chart=fetch_chart, now=None, opt_get=Non
         pe = PEER_ETF.get((mkt, sector))
         pr = {}
         if pe and pe in peers:
-            pr[pe] = peers[pe]
+            pr[PEER_NAME.get(pe, pe)] = peers[pe]
         b = BENCH.get(mkt)
         if b and bench.get(mkt):
             pr[names.get(b, b)] = [(r[0], r[4]) for r in bench[mkt]]
         eh = O.earn_reactions(rows, qd.get(sym) or [], pr, next_earn=((stocks.get(sym) or {}).get("earn") or [None])[0])
         if eh and sym in stocks:
-            eh["peer"] = pe
+            eh["peer"] = PEER_NAME.get(pe, pe)
             stocks[sym]["earnhist"] = eh
             nh += 1
     ok = fail = 0
