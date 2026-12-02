@@ -761,6 +761,7 @@ PEER_ETF = {
     ("jp", "機械"): "1624.T", ("jp", "小売・サービス"): "1630.T", ("jp", "医薬品"): "1621.T", ("jp", "食品"): "1617.T",
     ("jp", "運輸"): "1628.T", ("jp", "素材・エネルギー"): "1618.T", ("jp", "非鉄・電線"): "1623.T", ("jp", "不動産"): "1633.T",
 }
+OPT_BUDGET = 900   # オプションの取得に使う時間の上限(秒)。ワークフローの上限(40分)の中に収める
 OPT_MARKET = ["SPY", "QQQ", "IWM", "SMH", "SOXX", "XLK", "XLF", "XLE", "TLT", "GLD"]   # 市場全体として見るETF(index.jsonにも載せる)
 
 
@@ -793,11 +794,15 @@ def add_options(stocks, got, qd, bench, chart=fetch_chart, now=None, opt_get=Non
             stocks[sym]["earnhist"] = eh
             nh += 1
     ok = fail = 0
-    for sym, doc in stocks.items():
-        if doc.get("mkt") != "us":
-            continue
+    t0 = time.time()
+    order = [s for s in OPT_MARKET if s in stocks] + [s for s, d in stocks.items() if d.get("mkt") == "us" and s not in OPT_MARKET]
+    for sym in order:   # 市場全体のETFを先に(時間切れでも主要な分は残す)
+        doc = stocks[sym]
         if fail >= 6 and ok == 0:
             print("  [WARN] オプションの窓口が使えないため、今日は飛ばす")
+            break
+        if time.time() - t0 > OPT_BUDGET:
+            print(f"  [WARN] オプションの取得が{OPT_BUDGET}秒を超えたため、残りは飛ばす")
             break
         try:
             spot, opts = O.fetch_nasdaq(sym, today, etf=bool(doc.get("etf")), get=opt_get)
