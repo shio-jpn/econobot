@@ -151,6 +151,8 @@ class UniverseTest(unittest.TestCase):
             if m == "jp":
                 jp[sec] = jp.get(sec, 0) + 1
         self.assertTrue(all(n >= 3 for n in jp.values()), jp)     # 業種の中央値と比べられる(3社以上)
+        self.assertTrue(all(e in S.PEER_NAME for e in S.PEER_ETF.values()))   # 関連ETFは日本語の名前で出す
+        self.assertEqual(S.PEER_NAME["1625.T"], "TOPIX電機・精密ETF")
 
 
 if __name__ == "__main__":
