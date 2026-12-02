@@ -99,6 +99,13 @@ jobs:
         with:
           python-version: '3.11'
 
+      # 日経225オプションの建玉(大阪取引所の日報のPDF)を文字にするため。入っていれば何もしない。失敗しても本体は動かす
+      - name: PDFを読む道具(pdftotext)
+        run: |
+          command -v pdftotext >/dev/null || sudo apt-get install -y -qq --no-install-recommends poppler-utils >/dev/null 2>&1 \
+            || (sudo apt-get update -qq >/dev/null 2>&1 && sudo apt-get install -y -qq --no-install-recommends poppler-utils >/dev/null 2>&1) || true
+          command -v pdftotext || echo "pdftotext が無い(日経225オプションは飛ばす)"
+
       - name: EconoBotを実行
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}

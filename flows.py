@@ -249,8 +249,9 @@ def _pct_rank(x, xs):
     return round(100 * sum(1 for v in xs if v <= x) / len(xs)) if xs else None
 
 
-VOL_SYMS = [("^VIX9D", "VIX(9日)"), ("^VIX", "VIX(30日)"), ("^VIX3M", "VIX(3か月)"), ("^VVIX", "VVIX(VIXの変動)"),
-            ("^SKEW", "SKEW(急落への備え)"), ("^VXN", "ナスダックのVIX")]
+VOL_SYMS = [("^VIX1D", "VIX(翌日)"), ("^VIX9D", "VIX(9日)"), ("^VIX", "VIX(30日)"), ("^VIX3M", "VIX(3か月)"), ("^VIX6M", "VIX(6か月)"),
+            ("^VVIX", "VVIX(VIXの変動)"), ("^SKEW", "SKEW(急落への備え)"), ("^VXN", "ナスダックのVIX"),
+            ("^OVX", "原油のVIX"), ("^GVZ", "金のVIX"), ("^VXTLT", "米長期国債のVIX")]   # 2026-12-02 翌日・6か月・原油・金・国債を追加
 
 
 def vol_block(expected_us, fetch=None):
@@ -272,6 +273,8 @@ def vol_block(expected_us, fetch=None):
         out["term"] = _r(g("^VIX") / g("^VIX3M"), 3)      # 1超 = 逆転(目先の恐怖が強い)
     if g("^VIX9D") and g("^VIX"):
         out["term_short"] = _r(g("^VIX9D") / g("^VIX"), 3)
+    if g("^VIX1D"):
+        out["move_next"] = _r(g("^VIX1D") / math.sqrt(252), 2)   # 翌日だけのオプションが織り込む値動き(イベント前に上がる)
     if g("^VIX"):
         out["move1d"] = _r(g("^VIX") / math.sqrt(252), 2)  # オプションが織り込む1日の値動き(1標準偏差、%)
         out["move1w"] = _r(g("^VIX") / math.sqrt(52), 2)
@@ -637,12 +640,41 @@ def build(expected_us, today_jst, prev=None, expected_jp=None):
     flow["cot"] = cot_block()
     flow.update(jpx_block(pf))
     flow["calendar"] = calendar_block(today_jst)
+    flow["nikkei_options"] = nikkei_options(today_jst)
+    flow["us_options"] = us_options()
     strat = strategy_block({"us": expected_us, "jp": expected_jp})
     print(f"  需給と戦略: 出来高{len(flow['volume'])}指数、オプション{len(flow['options'].get('items', {}))}、"
           f"プット・コール{'OK' if pc.get('ok') else '無し'}、建玉{len(flow['cot'])}、"
           f"投資部門別{len(flow.get('investor_hist') or [])}週、信用残{len(flow.get('margin_hist') or [])}週、"
           f"戦略{len(strat)}市場({time.time() - t:.0f}秒)")
     return flow, strat
+
+
+# ======================================================================
+# 2b. オプションの建玉(2026-12-02、options.py): 日経225オプションのウォール、米国の主要ETFと決算前の銘柄
+# ======================================================================
+STOCK_INDEX = "https://raw.githubusercontent.com/shio-jpn/econobot/stock-data/index.json"
+
+
+def nikkei_options(today_jst, get_spot=None):
+    import options as O
+    try:
+        rows = (get_spot or (lambda: ohlcv("^N225", "1mo")))()
+        spot = rows[-1][4]
+    except Exception as e:
+        print(f"    [需給 日経225オプション] 日経平均を取れない {type(e).__name__}")
+        return {}
+    return O.nikkei_block(today_jst, spot)
+
+
+def us_options(get=None):
+    """銘柄の判断(毎朝7:40)が作った、主要ETFのオプションと7日以内の決算。取れなければ {}"""
+    try:
+        d = json.loads((get or _get)(STOCK_INDEX))
+        return d.get("options") or {}
+    except Exception as e:
+        print(f"    [需給 米国のオプション] 取得失敗 {type(e).__name__}")
+        return {}
 
 
 # ======================================================================
@@ -698,7 +730,28 @@ def describe(flow, strat):
         if op.get("term"):
             L.append(f"VIX÷VIX3か月 = {op['term']}(1を超えると逆転、目先の恐怖が強い)、VIX9日÷VIX = {op.get('term_short')}")
         if op.get("move1d"):
-            L.append(f"オプションが織り込むS&P 500の値動き: 1日 ±{op['move1d']}%、1週間 ±{op['move1w']}%(約68%の確率でこの範囲)")
+            L.append(f"オプションが織り込むS&P 500の値動き: 1日 ±{op['move1d']}%、1週間 ±{op['move1w']}%(約68%の確率でこの範囲)"
+                     + (f"。翌日だけのオプション(VIX1D)では ±{op['move_next']}%(30日の平均より大きければ、翌日の発表・イベントへの備え)" if op.get("move_next") else ""))
+    import options as O
+    no = (flow or {}).get("nikkei_options") or {}
+    if no:
+        L.append(f"■日経225オプション(大阪取引所 {no['date']}の建玉、日経平均 {no['spot']:,.0f}円): " + O.words(no, "円")
+                 + (f"、マックスペイン {no['max_pain']:,.0f}円" if no.get("max_pain") else ""))
+    uo = (flow or {}).get("us_options") or {}
+    mk = uo.get("market") or {}
+    if mk:
+        L.append(f"■米国の主要ETFのオプション(Nasdaq、{(uo.get('updated') or '')[:10]}の建玉と価格。ウォール=建玉の多い行使価格、ガンマ=ディーラーの持ち高の推計)")
+        for sym, v in mk.items():
+            if v.get("text"):
+                L.append(f"{sym}(現在 {v.get('spot')}): {v['text']}")
+    es = uo.get("earnings") or []
+    if es:
+        L.append("■7日以内の決算(予想変動幅=オプションが織り込む決算をまたぐ動き、過去=過去の決算の翌日の平均の動き、波及=同じ日の関連ETFの平均の動き)")
+        for e in es[:10]:
+            L.append(f"{e['name']}({e['sym']}) {e['date']}{e.get('when') or ''}: "
+                     + (f"予想変動幅 ±{e['move']}%" if e.get("move") else "予想変動幅 不明")
+                     + (f"、過去{e['hist_n']}回の平均 ±{e['hist_avg']}%" if e.get("hist_avg") else "")
+                     + (f"、{e['peer']}は平均 ±{e['peer_avg']}%(同じ向き {e['peer_same']}/{e['peer_n']}回)" if e.get("peer_avg") else ""))
     pc = (flow or {}).get("putcall") or {}
     if pc.get("ok"):
         L.append(f"■プット・コール比率(CBOE {pc['date']}): 全体 {pc['total']}(10日平均 {pc.get('total10')})、個別株 {pc['equity']}"
