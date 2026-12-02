@@ -96,10 +96,10 @@ def parse_nasdaq(js):
 
 
 def fetch_nasdaq(sym, today, etf=False, get=None):
-    get = get or (lambda u: json.loads(_get(u, NASDAQ_HDR).decode("utf-8")))
+    get = get or (lambda u: json.loads(_get(u, NASDAQ_HDR, timeout=15).decode("utf-8")))
     url = NASDAQ_URL.format(sym=sym.replace("-", ".").lower(), ac="etf" if etf else "stocks", d0=today.isoformat(),
                             d1=(today + timedelta(days=HORIZON_DAYS)).isoformat())
-    return parse_nasdaq(get(url))
+    return parse_nasdaq(get(url))   # 1回だけ(取り直さない。遅い日に全体の時間を延ばさない)
 
 
 # ---------- 計算 ----------
