@@ -2015,3 +2015,42 @@ class LearnMarketJsonTest(unittest.TestCase):
             self.assertEqual(path, "learn/data/market.json")
             self.assertEqual(json.loads(body.decode("utf-8")), data)
             self.assertNotIn(b" ", body.replace(b"S&P 500", b""))
+
+
+class GitHubTransientTest(unittest.TestCase):
+    """2026-12-03 朝: news.json の書き込みが GitHub の 504 で落ちた。5xx は反映を確かめて1回だけ取り直す"""
+
+    def test_put_retries_after_504(self):
+        from unittest import mock
+        calls = {"put": 0}
+
+        class Res(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        def urlopen(req, timeout=None):
+            if req.get_method() == "PUT":
+                calls["put"] += 1
+                if calls["put"] == 1:
+                    raise urllib.error.HTTPError(req.full_url, 504, "Gateway Timeout", {}, None)
+                return Res(b"{}")
+            return Res(json.dumps({"sha": "abc", "content": base64.b64encode(b"old").decode()}).encode())
+
+        with mock.patch.object(eb.urllib.request, "urlopen", urlopen), mock.patch.object(eb.time, "sleep"):
+            eb._gh_put_file("learn/data/news.json", b"new", "msg")
+        self.assertEqual(calls["put"], 2)
+
+    def test_put_does_not_retry_on_422(self):
+        from unittest import mock
+
+        def urlopen(req, timeout=None):
+            if req.get_method() == "PUT":
+                raise urllib.error.HTTPError(req.full_url, 422, "Unprocessable", {}, None)
+            raise urllib.error.HTTPError(req.full_url, 404, "nf", {}, None)
+
+        with mock.patch.object(eb.urllib.request, "urlopen", urlopen):
+            with self.assertRaises(urllib.error.HTTPError):
+                eb._gh_put_file("x.json", b"new", "msg")
