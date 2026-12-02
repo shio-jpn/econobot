@@ -2846,6 +2846,11 @@ def _gh_headers():
     }
 
 
+def _gh_transient(e):
+    """GitHub側の一時的な失敗(502・503・504など)。2026-12-03 朝、news.json の書き込みが 504 で落ちたため、取り直しの対象にする"""
+    return isinstance(e, urllib.error.HTTPError) and 500 <= e.code < 600
+
+
 def _gh_get_file(path):
     """リポジトリ(main)のファイルの(sha, 中身のbytes)。無ければ(None, None)。読むだけなので時間切れは1回取り直してよい"""
     url = f"https://api.github.com/repos/{GITHUB_REPO}/contents/{path}?ref=main"
@@ -2856,9 +2861,11 @@ def _gh_get_file(path):
             content = d.get("content")
             return d.get("sha"), (base64.b64decode(content) if content else None)
         except urllib.error.HTTPError as e:
-            if e.code != 404:
+            if e.code == 404:
+                return None, None
+            if not _gh_transient(e) or i == 1:
                 raise
-            return None, None
+            print(f"  GitHubの{path}の確認がGitHub側の一時的な失敗(HTTP {e.code})→ 1回だけ取り直し")
         except _NET_ERRORS as e:
             if i == 1:
                 raise
@@ -2879,9 +2886,10 @@ def _gh_put_file(path, new_bytes, message):
                 json.loads(res.read().decode())
             return
         except _NET_ERRORS as e:
-            if isinstance(e, urllib.error.HTTPError) or i == 1:
+            if (isinstance(e, urllib.error.HTTPError) and not _gh_transient(e)) or i == 1:
                 raise
-            print(f"  GitHubへの{path}の書き込みが時間切れ・接続の失敗({type(e).__name__})→ 反映されたか確かめる")
+            print(f"  GitHubへの{path}の書き込みが時間切れ・接続の失敗・GitHub側の一時的な失敗({type(e).__name__})→ 反映されたか確かめる")
+            time.sleep(3)
             sha2, now_bytes = _gh_get_file(path)
             if now_bytes == new_bytes:
                 print("  すでに反映済みのため、取り直さない")
