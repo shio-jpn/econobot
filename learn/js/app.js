@@ -1569,7 +1569,9 @@
     if (em && eh && eh.avg_abs) cmp = '<p class="notice">決算(' + esc(mdDate(em.earn_date)) + ')をまたぐ満期までにオプションが織り込む動きは <strong>±' + em.move + '%</strong>。過去の決算の平均 ±' + eh.avg_abs + '% の' + o.earn_vs_hist + '倍' +
       (o.earn_vs_hist > 1.2 ? 'で、いつもより大きな動きを見込んでいます。' : o.earn_vs_hist < 0.8 ? 'で、いつもより小さな動きしか見込んでいません(予想外の結果に弱い)。' : 'で、いつもと同じくらいの動きを見込んでいます。') +
       (eh.peer && eh.peers && eh.peers[eh.peer] ? ' 過去の決算の日、' + esc(eh.peer) + 'は平均 ±' + eh.peers[eh.peer].avg_abs + '% 動き、' + eh.peers[eh.peer].n + '回中' + eh.peers[eh.peer].same_dir + '回が同じ向きでした。' : '') + '</p>';
-    return '<section><h2>' + ico('target') + 'オプションと決算</h2>' + cmp +
+    var rd = (o && o.read) || (eh && eh.read) || [];
+    var rdH = rd.length ? '<div class="fviews"><h3 class="mini-h">オプションと決算から読めること<span class="sub mini-s">数字から規則で判定(向きは断定しません)</span></h3><ul class="ev-list">' + rd.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div>' : '';
+    return '<section><h2>' + ico('target') + 'オプションと決算</h2>' + (rdH || cmp) +
       (o ? '<p class="sub">' + esc((o.updated || '').slice(5, 16).replace('-', '/').replace('T', ' ')) + '時点の建玉と価格(Nasdaq、15分以上遅れ)。ウォールは建玉の多い行使価格で、そこで止まりやすいとされる目安です。必ず止まるわけではありません。</p>' + optCore(o, d.cur === 'JPY' ? '円' : 'ドル') : '<p class="sub">この銘柄のオプションのデータはありません(日本の個別株は無料のデータが無いため)。</p>') +
       earnHist(eh) + '<p class="sub"><a href="#lesson-options-read">オプションの読み方 ›</a></p></section>';
   }
