@@ -149,24 +149,10 @@ input[type=text],textarea,select,input[type=number],input[type=date]{background:
 .note,.warnbox{border-radius:18px}
 .kpi div{background:var(--card2);border-radius:18px}
 .tag{background:var(--accent-soft);color:var(--accent)}
-/* 今日の大きいカード(ライブの写真の代わりに、舞台の光のようなグラデーション) */
-.card.hero{position:relative;overflow:hidden;min-height:210px;padding:20px;color:#fff;display:flex;flex-direction:column;justify-content:flex-end;
-  background:
-   radial-gradient(60% 55% at 18% 18%,rgba(83,110,255,.95),transparent 70%),
-   radial-gradient(45% 50% at 52% 6%,rgba(255,61,120,.9),transparent 70%),
-   radial-gradient(45% 45% at 86% 22%,rgba(255,170,60,.85),transparent 70%),
-   radial-gradient(70% 60% at 70% 70%,rgba(170,60,255,.55),transparent 75%),
-   linear-gradient(180deg,#1a0f2e 0%,#07060b 100%)}
-.card.hero::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,transparent 35%,rgba(0,0,0,.6));pointer-events:none}
-.card.hero>*{position:relative;z-index:1}
-.card.hero .tag{background:rgba(255,255,255,.18);color:#fff;backdrop-filter:blur(6px)}
-.card.hero .phase i{background:rgba(255,255,255,.22)}
-.card.hero .phase i.past{background:rgba(255,255,255,.55)}
-.card.hero .phase i.now{background:#fff}
-.card.hero .kpi div{background:rgba(0,0,0,.32);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
-.card.hero .kpi span{color:rgba(255,255,255,.75)}
-.card.hero .herotitle{font-size:28px;font-weight:800;line-height:1.2;margin:6px 0 2px;text-shadow:0 2px 12px rgba(0,0,0,.5)}
-.card.hero .herosub{font-size:13px;color:rgba(255,255,255,.8);margin-bottom:10px}
+/* 今日の大きいカード(色は付けず、文字の大きさで目立たせる) */
+.card.hero{padding:20px}
+.card.hero .herotitle{font-size:30px;font-weight:800;line-height:1.2;margin:8px 0 2px}
+.card.hero .herosub{font-size:14px;color:var(--sub);margin-bottom:10px}
 /* メニューは小さなタイル */
 .task{background:var(--card2);border:0;border-radius:18px;padding:12px 14px;margin-top:8px}
 .task:first-of-type{border-top:0}
