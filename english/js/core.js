@@ -138,13 +138,13 @@
     var newDays = p.days - p.finalDays;
     var remainDays = Math.max(1, newDays - day);
     var remainWords = Math.max(0, p.target - p.known - introduced);   // 中学英語と当たり前の語(約1,500語)は最初から知っている数に入れる
-    if (day >= newDays) return { n: 0, base: 0, reason: '仕上げ期間: 新出なし。復習とアウトプットに集中' };
+    if (day >= newDays) return { n: 0, base: 0, reason: '仕上げの期間のため、新しい語は出しません。復習とアウトプットに集中しましょう' };
     var base = Math.ceil(remainWords / remainDays);
     var n = Math.max(p.minNew, Math.min(p.maxNew, base));
     var reason = '残り' + remainWords + '語 ÷ 残り' + remainDays + '日';
-    if (dueCount > p.reviewCap) { n = Math.max(0, Math.round(n * 0.3)); reason += '(復習が' + dueCount + '枚たまっているので新出を減らす)'; }
-    else if (dueCount > p.reviewCap * 0.6) { n = Math.round(n * 0.6); reason += '(復習が多めなので新出を控えめに)'; }
-    if (remainWords === 0) { n = 0; reason = '目標語数に到達。復習で「完全習得」を増やす'; }
+    if (dueCount > p.reviewCap) { n = Math.max(0, Math.round(n * 0.3)); reason += '(復習が' + dueCount + '枚たまっているため、新しい語を減らしています)'; }
+    else if (dueCount > p.reviewCap * 0.6) { n = Math.round(n * 0.6); reason += '（復習が多めのため、新しい語を控えめにしています）'; }
+    if (remainWords === 0) { n = 0; reason = '目標の語数に到達しました。復習で「完全習得」を増やしましょう'; }
     return { n: n, base: base, reason: reason };
   }
   function estimateReviews(nNew) {     // 定常状態の目安: 1日の復習 ≒ 新出 × 8(2方向で) 。1枚 6〜8秒
@@ -152,12 +152,12 @@
   }
   // 6か月の段階。週で切る
   var PHASES = [
-    { from: 0,   to: 28,  name: '1か月目: 土台(中学文法の型を反射に)', grammar: [1, 8],  out: '書き写し + 3文日記', speak: 'シャドーイングはゆっくり(0.8倍)で', talk: 0 },
-    { from: 28,  to: 56,  name: '2か月目: 型を増やす(不定詞〜仮定法)', grammar: [1, 16], out: '3文日記 → 5文日記', speak: '音読 → シャドーイング(等速)', talk: 0 },
-    { from: 56,  to: 91,  name: '3か月目: 混ぜて言う(瞬間英作文の総合)', grammar: [1, 16], out: '5文日記 + 30秒の独り言', speak: 'シャドーイング + 会話を始める(週2)', talk: 2 },
-    { from: 91,  to: 119, name: '4か月目: かたまりで話す(チャンク)', grammar: [1, 16], out: '1分の独り言(録音して聞き直す)', speak: 'オンライン英会話 週3', talk: 3 },
-    { from: 119, to: 154, name: '5か月目: 言い直す(素材を自分の言葉で)', grammar: [1, 16], out: 'リテル: 素材を見ずに1分で説明', speak: 'オンライン英会話 週5', talk: 5 },
-    { from: 154, to: 182, name: '6か月目: 仕上げ(新出を止めて定着)', grammar: [1, 16], out: '2分スピーチ + 会話の振り返り', speak: 'オンライン英会話 毎日', talk: 7 }
+    { from: 0,   to: 28,  name: '1か月目: 土台づくり（中学文法の型を反射で言えるように）', grammar: [1, 8],  out: '書き写し + 3文日記', speak: 'シャドーイングはゆっくり（0.8倍）', talk: 0 },
+    { from: 28,  to: 56,  name: '2か月目: 型を増やす（不定詞から仮定法まで）', grammar: [1, 16], out: '3文日記 → 5文日記', speak: '音読 → シャドーイング（等速）', talk: 0 },
+    { from: 56,  to: 91,  name: '3か月目: 混ぜて言う（瞬間英作文の総合）', grammar: [1, 16], out: '5文日記 + 30秒の独り言', speak: 'シャドーイングと、英会話を始める（週2回）', talk: 2 },
+    { from: 91,  to: 119, name: '4か月目: かたまりで話す（チャンク）', grammar: [1, 16], out: '1分の独り言（録音して聞き直す）', speak: 'オンライン英会話（週3回）', talk: 3 },
+    { from: 119, to: 154, name: '5か月目: 言い直す（素材を自分の言葉で）', grammar: [1, 16], out: 'リテル（素材を見ずに1分で説明する）', speak: 'オンライン英会話（週5回）', talk: 5 },
+    { from: 154, to: 182, name: '6か月目: 仕上げ（新出を止めて定着）', grammar: [1, 16], out: '2分スピーチ + 会話の振り返り', speak: 'オンライン英会話（毎日）', talk: 7 }
   ];
   function phaseOf(day) {
     for (var i = 0; i < PHASES.length; i++) if (day < PHASES[i].to) return Object.assign({ index: i }, PHASES[i]);

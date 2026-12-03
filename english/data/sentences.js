@@ -2,21 +2,21 @@
    中学の文法を「1つの型ずつ」→「型を混ぜて」の順に、反射で言えるまで繰り返す。
    1行 = 「型の番号|日本語|英語」。同じ型に複数の正解がある時は英語を / で区切る(採点は最初の文を基準に似ているかを見る)。 */
 window.GRAMMAR = [
-  { id: 1,  name: 'be動詞(〜です)' },
+  { id: 1,  name: 'be動詞（〜です）' },
   { id: 2,  name: '一般動詞の現在' },
   { id: 3,  name: '否定・疑問' },
   { id: 4,  name: '過去形' },
   { id: 5,  name: '進行形' },
-  { id: 6,  name: '未来(will / be going to)' },
-  { id: 7,  name: '助動詞(can / should / must / may)' },
-  { id: 8,  name: '疑問詞(what / where / how …)' },
-  { id: 9,  name: '不定詞(to 〜)' },
-  { id: 10, name: '動名詞(〜ing)' },
+  { id: 6,  name: '未来（will / be going to）' },
+  { id: 7,  name: '助動詞（can / should / must / may）' },
+  { id: 8,  name: '疑問詞（what / where / how …）' },
+  { id: 9,  name: '不定詞（to 〜）' },
+  { id: 10, name: '動名詞（〜ing）' },
   { id: 11, name: '比較' },
   { id: 12, name: '受け身' },
   { id: 13, name: '現在完了' },
   { id: 14, name: '関係代名詞・後ろから説明' },
-  { id: 15, name: '接続詞(when / if / because)' },
+  { id: 15, name: '接続詞（when / if / because）' },
   { id: 16, name: '仮定法・丁寧なお願い' }
 ];
 

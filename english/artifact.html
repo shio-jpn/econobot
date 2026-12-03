@@ -3,16 +3,20 @@
 <meta name="description" content="半年で英語を話せるようになるための毎日のメニュー">
 <link rel="stylesheet" href="css/app.css">
 <div class="wrap">
-  <header class="top"><h1>半年英語</h1><span class="day" id="dayLabel"></span></header>
+  <header class="top"><div class="logo">Ee</div><h1>半年英語</h1><div class="hpill"><span class="day" id="dayLabel"></span></div></header>
   <main id="view"></main>
 </div>
 <nav class="tabs"><div class="in">
-  <a href="#today" data-v="today"><span class="ic">◎</span>今日</a>
-  <a href="#words" data-v="words"><span class="ic">Aa</span>単語</a>
-  <a href="#flash" data-v="flash"><span class="ic">⚡</span>英作文</a>
-  <a href="#material" data-v="material"><span class="ic">✎</span>素材</a>
-  <a href="#output" data-v="output"><span class="ic">💬</span>話す</a>
-  <a href="#plan" data-v="plan"><span class="ic">▦</span>計画</a>
+  <div class="pill">
+    <a href="#today" data-v="today"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3.2 3 10.4V20a1 1 0 0 0 1 1h5.5v-6h5v6H20a1 1 0 0 0 1-1v-9.6z"/></svg>今日</a>
+    <a href="#words" data-v="words"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M6 3h12v18l-6-4-6 4z"/></svg>単語</a>
+  </div>
+  <div class="pill mid">
+    <a href="#flash" data-v="flash"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>英作文</a>
+    <a href="#material" data-v="material"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 18V8M8 20V4M12 16v-6M16 19V5M20 15V9"/></svg>素材</a>
+    <a href="#output" data-v="output"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/></svg>話す</a>
+  </div>
+  <a class="fab" href="#plan" data-v="plan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>計画</a>
 </div></nav>
 <div class="toast" id="toast"></div>
 <script src="data/words.js"></script>
