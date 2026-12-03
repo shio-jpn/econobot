@@ -617,7 +617,7 @@ ECON_SCHEMA = {
             "required": ["stock", "fed", "jobs", "earnings"]},
         "upcoming": {"type": "ARRAY", "items": {
             "type": "OBJECT",
-            "properties": {"date_iso": _NSTR, "event": {"type": "STRING"},
+            "properties": {"date_iso": _NSTR, "event": {"type": "STRING"}, "forecast": _NSTR,
                            "quote": {"type": "STRING"}, "source": {"type": "INTEGER"}},
             "required": ["event", "quote", "source"]}},
         "markets": ECON_MARKETS_ITEM_ARRAY,
@@ -748,6 +748,7 @@ sections(分野別の詳しい説明):各項目は title(25字以内の見出し
 upcoming(最大6):記事に書かれている、これから先の予定(経済指標の発表、FOMC、日銀の会合、大手企業の決算など)。
   date_iso:元の文に月と日がはっきり書かれている時だけ "YYYY-MM-DD"(英語 "Dec. 4"、日本語「12月4日」)。曜日だけ("on Friday"・「金曜」)や、日付が書かれていない時("next week"・「来週」)は null にして、予定そのものは入れます。日付を推し量って書きません(日付はプログラムが文の曜日と配信日、公式の発表予定から決めます。決められない予定は出しません)。
   event(40字以内):何の予定か。quote:その予定が書かれた元の文(英語または日本語)を一字一句そのまま。source:記事番号。
+  forecast(40字以内):経済指標の市場予想が quote の文に数値で書かれている時だけ(例「雇用者数 5万人増、失業率4.4%」)。書かれていなければ null。推し量って書きません。
 
 ■ 形の見本(中身は架空です。形と書き方だけを参考にし、内容は使わないでください)
 sections.stock の1項目:
@@ -763,7 +764,7 @@ sections.stock の1項目:
   "key_points": [{{"category": "株式|金融政策|雇用・物価|決算|企業|その他", "text": "60字以内", "detail": "150字以内・2〜3文 または null", "why": "60字以内 または null", "sources": [記事番号]}}],
   "sections": {{"stock": [{{"title": "25字以内", "what": "100字以内", "why": "80字以内 または null", "effect": "80字以内 または null", "sources": [記事番号]}}],
                "fed": [], "jobs": [], "earnings": []}},
-  "upcoming": [{{"date_iso": "YYYY-MM-DD または null", "event": "40字以内", "quote": "元の文(英語または日本語)をそのまま", "source": 記事番号}}],
+  "upcoming": [{{"date_iso": "YYYY-MM-DD または null", "event": "40字以内", "forecast": "40字以内 または null", "quote": "元の文(英語または日本語)をそのまま", "source": 記事番号}}],
   "markets": [{{"name": "S&P 500|ナスダック総合|ダウ平均|VIX(恐怖指数)|米10年債利回り|米2年債利回り|ドル円|WTI原油|ビットコイン",
                "value_text": "記事にある値 または null", "change_value": 変動の数値 または null,
                "change_unit": "%|bp", "quote": "その数値が書かれた英語の文をそのまま", "source": 記事番号}}]}}
@@ -1835,8 +1836,12 @@ def indicator_block(name, sid, kind, rows, cpi_rows=None):
     return out
 
 
+_MACRO_ROWS = {}   # 指標の発表の見立て(event_outlook)でも使う
+
+
 def fetch_macro():
-    rows_by = {}
+    rows_by = _MACRO_ROWS
+    rows_by.clear()
     for name, sid, kind in MACRO_SERIES:
         try:
             rows_by[sid] = _fred_rows(sid, days=520)
@@ -1995,9 +2000,34 @@ def _check_upcoming(u, articles, trade_date):
     if d and d <= base:
         print(f"    [drop 予定] 対象日以前: {d}")
         return None
+    fc = _check_forecast(u.get("forecast"), nq, src, articles)
     if not d:
-        return {"date": None, "event": _unbp(event), "source": src, "quote": nq}
-    return {"date": d, "event": _unbp(event), "source": src} if how == "date" else {"date": d, "event": _unbp(event), "source": src, "by": "weekday"}
+        r = {"date": None, "event": _unbp(event), "source": src, "quote": nq}
+    else:
+        r = {"date": d, "event": _unbp(event), "source": src} if how == "date" else {"date": d, "event": _unbp(event), "source": src, "by": "weekday"}
+    if fc:
+        r["forecast"] = fc
+    return r
+
+
+def _check_forecast(fc, nq, src, articles):
+    """予定に付いた市場予想(2026-12-04)。数値が元の文(quote)に無いもの・数値の無いものは出さない"""
+    if not isinstance(fc, str) or _is_empty(fc):
+        return None
+    fc = _strip_filler(_clean(fc))
+    nums = re.findall(r"\d+(?:\.\d+)?", unicodedata.normalize("NFKC", fc))
+    if not fc or not nums or len(fc) > 60 or _nums_problem(fc, [src], articles):
+        return None
+    q = nq.replace(",", "")
+    # 「5万人」は英語の文では 50,000 / 50K と書かれるため、万の数は1万倍・1000で割った形も探す
+    def found(n):
+        v = float(n)
+        cands = {n, f"{v * 10:g}", f"{v * 10000:g}", f"{v * 10:g}k", f"{v * 10:g}K"}
+        return any(c in q for c in cands)
+    if not all(found(n) for n in nums):
+        print(f"    [drop 予想] 数値が元の文に無い: {fc[:30]}")
+        return None
+    return _unbp(fc)
 
 
 def _pending(headline="米国経済ニュース(要約準備中)"):
@@ -3516,7 +3546,7 @@ def build_news_json(out, official, prev=None, now=None):
         doc["econ"] = {"headline": econ.get("headline"), "summary_at": doc["updated"],
                        "key_points": [_with_sources(k, ea) for k in econ.get("key_points") or []],
                        "sections": {k: [_with_sources(x, ea) for x in v] for k, v in (econ.get("sections") or {}).items()},
-                       "upcoming": [{"date": str(u.get("date")), "what": u.get("event") or "", "by": u.get("by") or "date",
+                       "upcoming": [{"date": str(u.get("date")), "what": u.get("event") or "", "by": u.get("by") or "date", "forecast": u.get("forecast"),
                                      "sources": [_art(ea[u["source"] - 1])] if isinstance(u.get("source"), int) and 0 < u["source"] <= len(ea) else []}
                                     for u in (econ.get("upcoming") or []) + _dated_by_calendar(econ.get("upcoming_nodate"), official)]}
     elif prev and prev.get("econ"):
@@ -3525,7 +3555,38 @@ def build_news_json(out, official, prev=None, now=None):
         doc["major"] = [_with_sources(dict(it, text=it.get("lead") or it.get("text") or ""), ma) for it in major.get("items") or []]
     elif prev and prev.get("major"):
         doc["major"] = prev["major"]
+    _add_outlook(doc, out, official, prev, now)
     return doc
+
+
+def _add_outlook(doc, out, official, prev, now):
+    """今後の予定の指標ごとの見立てと、発表の後の答え合わせ(event_outlook)。失敗しても news.json は書く"""
+    try:
+        import event_outlook
+        series = ((out.get("market") or {}).get("series")) or {}
+        if not series or not _MACRO_ROWS:
+            # 市場の数値が無い(要約の失敗など)時は、前回の見立てのうち先の予定だけ残す
+            today = now.date().isoformat()
+            doc["outlook"] = [o for o in (prev or {}).get("outlook") or [] if o.get("date", "") >= today]
+            doc["event_log"] = (prev or {}).get("event_log") or []
+            return
+        # 報道の記事に書かれた市場予想(公式の名前にそろえた予定だけ)
+        nf = {}
+        econ = out.get("econ") or {}
+        for u in (econ.get("upcoming") or []) + _dated_by_calendar(econ.get("upcoming_nodate"), official):
+            if u.get("forecast"):
+                for name, pat in _CAL_MATCH:
+                    if u.get("event") == name or re.search(pat, _norm(f"{u.get('event') or ''}")):
+                        nf.setdefault(name, u["forecast"])
+                        break
+        outs, log, summ = event_outlook.build((official or {}).get("calendar") or [], _MACRO_ROWS, series,
+                                              event_outlook.fetch_consensus(), (prev or {}).get("event_log"),
+                                              now.date().isoformat(), nf)
+        doc["outlook"], doc["event_log"], doc["event_summary"] = outs, log, summ
+        print(f"  指標の見立て: {len(outs)}件(" + "・".join(f"{o['what']} {o['pred']}" for o in outs[:3]) + f")・答え合わせ {summ['judged']}件中{summ['hit']}件的中")
+    except Exception as e:
+        print(f"  [WARN] 指標の見立ての作成に失敗: {type(e).__name__}: {e}")
+        doc["event_log"] = (prev or {}).get("event_log") or []
 
 
 def publish_news_json(out, now=None):

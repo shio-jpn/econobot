@@ -820,6 +820,37 @@ class SpecUpgradeTest(unittest.TestCase):
         self.assertIsNotNone(eb._weekday_date("金曜に発表", arts[n]))
         json.dumps(d, ensure_ascii=False, default=str)
 
+    def test_b4c_upcoming_forecast(self):
+        """2026-12-04: 予定に付く市場予想。数値が元の文に無いものは落とし、合うものは news.json の予定と見立てに渡す"""
+        q = "Economists expect payrolls rose by 50,000 in November and the unemployment rate held at 4.4% when the report is released on Dec. 4."
+        arts = UP_ARTS + [P("Reuters", "Payrolls preview", q, "https://example.com/f1", "2026-11-12T15:00:00Z")]
+        n = len(UP_ARTS) + 1
+        up = [{"date_iso": "2026-12-04", "event": "米雇用統計", "forecast": "雇用者数 5万人増、失業率4.4%", "quote": q, "source": n},
+              {"date_iso": "2026-12-04", "event": "米雇用統計の発表", "forecast": "雇用者数 8万人増", "quote": q, "source": n}]
+        econ = eb.parse_summary(up_json(upcoming=up), arts, TD)
+        self.assertEqual(econ["upcoming"][0]["forecast"], "雇用者数 5万人増、失業率4.4%")
+        self.assertNotIn("forecast", econ["upcoming"][1])
+        self.assertIsNone(eb._check_forecast("予想は強め", eb._norm(q), n, arts))     # 数値の無い予想は出さない
+        market = {"series": {"S&P 500": {"rows": [("2026-11-12", 6700.0), ("2026-11-13", 6720.0)]},
+                             "米10年債利回り": {"rows": [("2026-11-13", 4.1)]}}, "trade_date": "2026-11-13"}
+        official = {"feeds": {}, "calendar": [{"date": "2026-12-04", "what": "米雇用統計"}]}
+        eb._MACRO_ROWS.clear()
+        eb._MACRO_ROWS["UNRATE"] = [("2026-09-01", 4.4), ("2026-10-01", 4.4)]
+        try:
+            with mock.patch("event_outlook.fetch_consensus", return_value=[]):
+                d = eb.build_news_json({"econ": econ, "major": {"ok": False}, "econ_articles": arts, "major_articles": [], "market": market}, official, now=NOW)
+        finally:
+            eb._MACRO_ROWS.clear()
+        self.assertEqual(d["econ"]["upcoming"][0]["forecast"], "雇用者数 5万人増、失業率4.4%")
+        self.assertEqual(d["outlook"][0]["what"], "米雇用統計")
+        self.assertEqual(d["outlook"][0]["news_forecast"], "雇用者数 5万人増、失業率4.4%")
+        self.assertEqual(d["event_log"][0]["what"], "米雇用統計")
+        # 市場の数値が無い実行では、前回の見立て(先の予定だけ)と記録を残す
+        d2 = eb.build_news_json({"econ": {"ok": False}, "major": {"ok": False}, "econ_articles": [], "major_articles": []}, official, prev=d, now=NOW)
+        self.assertEqual(d2["outlook"], d["outlook"])
+        self.assertEqual(d2["event_log"], d["event_log"])
+        json.dumps(d, ensure_ascii=False, default=str)
+
     def test_b5_money(self):
         """B5:「5億ドル」と$500 million → 通る。$50 million → 落ちる。「1兆2000億ドル」→ 落ちる"""
         self.assertIsNone(eb._nums_problem("新規売上は5億ドルの見込み", [3], UP_ARTS))

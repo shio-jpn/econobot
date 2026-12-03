@@ -349,7 +349,7 @@
   function loadNews(force) {
     if (typeof fetch !== 'function') return Promise.resolve(null);
     return fetch('data/news.json' + (force ? '?t=' + Date.now() : '?t=' + Math.floor(Date.now() / 600000))).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; })
-      .then(function (d) { var ch = d && (!NEWS || d.updated !== NEWS.updated); if (d) NEWS = d; newsReady = true; if (ch && (curName === 'news' || curName === 'home')) { var y = window.scrollY; route(); window.scrollTo(0, y); } return d; });
+      .then(function (d) { var ch = d && (!NEWS || d.updated !== NEWS.updated); if (d) NEWS = d; newsReady = true; if (ch && (curName === 'news' || curName === 'home' || curName === 'outlook')) { var y = window.scrollY; route(); window.scrollTo(0, y); } return d; });
   }
   loadNews();
   function refreshData() {
@@ -912,6 +912,7 @@
         '<div class="span-6">' + (c.change && c.change.length ? '<h3 class="mini-h">見解が変わる条件</h3><ul>' + c.change.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' : '') +
         (c.watch && c.watch.length ? '<h3 class="mini-h">これから注目するもの</h3><ul class="watch-l">' + c.watch.map(function (x) { return '<li><strong>' + esc(x.what) + '</strong><span class="sub">' + esc(x.why) + '</span></li>'; }).join('') + '</ul>' : '') + '</div></div></section>';
     }
+    h += eventOutlookSec();
     var cal = calendarHTML();
     if (cal) h += '<section><h2>' + ico('redo') + '近い日程</h2>' + cal + '</section>';
     return h;
@@ -1404,6 +1405,43 @@
     var cal = ((AN && AN.flow && AN.flow.calendar) || []).slice(0, n || 99);
     return cal.length ? '<ul class="cal-l">' + cal.map(function (e) { return '<li><span class="cal-d"><b>' + esc(mdDate(e.date)) + '</b><span class="sub">あと' + e.days + '日</span></span><span><strong>' + esc(e.what) + '</strong>' + (e.why ? '<span class="sub">' + esc(e.why) + '</span>' : '') + '</span></li>'; }).join('') + '</ul>' : '';
   }
+  /* 経済指標の発表ごとの株価の見立て(news.json の outlook。event_outlook.py。2026-12-04) */
+  var PDIR = { '上昇寄り': 'up', '下落寄り': 'down' };
+  function olPill(d) { return '<span class="pill ' + (PDIR[d] || 'flat') + '">' + esc(d) + '</span>'; }
+  function eventOlBody(o) {
+    var li = function (xs) { return xs && xs.length ? '<ul>' + xs.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' : ''; };
+    var cons = (o.consensus || []).map(function (c) { return c.label + ' ' + c.text + (c.prev ? '(前回 ' + c.prev + ')' : ''); });
+    if (o.news_forecast) cons.push('報道の記事より: ' + o.news_forecast);
+    var n = 0, hd = function (t) { n++; return '<h3 class="mini-h">' + n + '. ' + t + '</h3>'; };
+    var b = hd('今の局面') + '<p><strong>' + esc(o.regime_name || '') + '</strong></p>' + li(o.regime_why) +
+      hd('前回と流れ(公式の統計)') + (li(o.trend) || '<p class="sub">比べる統計がありません。</p>') +
+      hd('市場予想') + (li(cons) || '<p class="sub">市場予想はまだ取れていません(発表の週に入ると載ることがあります)。</p>') +
+      hd('予想より上か下か') + '<p><strong>' + esc(o.lean || '') + '</strong></p>' + li(o.lean_why);
+    if (o.scen) b += hd('結果ごとの株価の動き') + '<ul class="ol-sc">' + ['hi', 'lo'].map(function (k) { var x = o.scen[k]; return '<li><strong>' + esc(x.if) + '</strong> → ' + olPill(x.dir) + '<span class="sub">' + esc(x.why) + '</span></li>'; }).join('') + '</ul>';
+    b += hd('見立て') + '<p>' + olPill(o.pred) + ' <span class="sub">確度 ' + esc(o.conf || '低') + '</span></p><p>' + esc(o.pred_why || '') + '</p>';
+    if (o.past) b += '<p class="sub">' + esc(o.past) + '</p>';
+    if (o.watch) b += '<h3 class="mini-h">発表で見るところ</h3><p>' + esc(o.watch) + '</p>';
+    return b + '<p class="sub">公式の統計と市場予想から、決めた規則で作った目安です(AIは使っていません)。外れることも多く、投資判断の根拠にしないでください。</p>';
+  }
+  function eventOlInline(o) {
+    return '<details class="ol-d"><summary>株価の見立て ' + olPill(o.pred) + ' <span class="sub">確度 ' + esc(o.conf || '低') + ' ・ 開いて理由を見る</span></summary><div class="ol-b">' + eventOlBody(o) + '</div></details>';
+  }
+  function eventLogHTML(N) {
+    var lg = ((N && N.event_log) || []).filter(function (e) { return e.result; }).slice(-6).reverse(), sm = (N && N.event_summary) || {};
+    if (!lg.length) return '<p class="sub">発表が終わると、発表日の S&P 500 の動きを記録して、見立てと比べます。記録が増えるほど、指標ごとの動きやすさも分かるようになります。</p>';
+    return (sm.judged ? '<p>方向を出した見立て ' + sm.judged + '件のうち <strong>' + sm.hit + '件</strong> が的中。</p>' : '') + '<ul class="cal-l">' + lg.map(function (e) {
+      var r = e.result, hit = r.hit === true ? '<span class="pill up">的中</span>' : r.hit === false ? '<span class="pill down">外れ</span>' : '<span class="pill flat">方向なし</span>';
+      return '<li><span class="cal-d"><b>' + esc(mdDate(e.date)) + '</b></span><span><strong>' + esc(e.what) + '</strong><span class="sub">見立て ' + esc(e.pred) + ' → S&P 500 ' + pctS(r.spx) + (r.ndx != null ? ' ・ ナスダック ' + pctS(r.ndx) : '') + (r.tnx_bp != null ? ' ・ 米10年債 ' + (r.tnx_bp > 0 ? '+' : '') + r.tnx_bp + 'bp' : '') + '</span>' + hit + '</span></li>';
+    }).join('') + '</ul>';
+  }
+  function eventOutlookSec() {
+    var N = NEWS, ol = (N && N.outlook) || [];
+    if (!ol.length && !(N && N.event_log && N.event_log.length)) return '';
+    var h = '<section><h2>' + ico('target') + '指標の発表と株価の見立て</h2><p class="sub">雇用統計・物価などの発表ごとに、今の局面・前回と流れ・市場予想を重ねて、株価がどちらに動きやすいかを出しています。</p>';
+    h += '<div class="folds">' + ol.map(function (o) { return fold('redo', mdDate(o.date) + ' ' + o.what + ' → 株価 ' + o.pred, '結果の見込み: ' + (o.lean || '') + ' ・ 確度 ' + (o.conf || '低'), eventOlBody(o)); }).join('') +
+      fold('shield', '発表の後の答え合わせ', '発表日の S&P 500 の動きと見立て', eventLogHTML(N)) + '</div></section>';
+    return h;
+  }
   /* ================= 画面: データ(事実) ================= */
   function viewData() {
     var h = '<div class="page-head"><h1>データ</h1><p class="page-q">今日、実際に何がどれだけ動いたか</p><p class="lead">AIの解釈を入れない、数字だけの画面です。価格の動き(業種・指数を動かした銘柄・お金の流れ・金利や為替)と、需給(オプション・出来高・大口の持ち高・日本の主体別)を毎朝集計します。</p></div>';
@@ -1727,7 +1765,7 @@
     }).join('') + '</ul></section>';
     // 4. 今後の予定(EconoBot の予定を先に、公式の予定・需給の日程で補う)
     var off = N.official || {}, fd = off.feeds || {};
-    var cal = ((e && e.upcoming) || []).map(function (u) { return { date: u.date, what: u.what, sub: '報道から' + (u.sources && u.sources[0] ? '(' + u.sources[0].source + ')' : '') + (u.by === 'weekday' ? ' ・ 日付は記事の曜日と配信日から' : u.by === 'official' ? ' ・ 日付は公式の発表予定から' : '') }; })
+    var cal = ((e && e.upcoming) || []).map(function (u) { return { date: u.date, what: u.what, fc: u.forecast, sub: '報道から' + (u.sources && u.sources[0] ? '(' + u.sources[0].source + ')' : '') + (u.by === 'weekday' ? ' ・ 日付は記事の曜日と配信日から' : u.by === 'official' ? ' ・ 日付は公式の発表予定から' : '') }; })
       .concat((off.calendar || []).map(function (c) { return { date: c.date, what: c.what, sub: c.src + ' ・ ' + c.time }; }))
       .concat(((AN && AN.flow && AN.flow.calendar) || []).map(function (c) { return { date: c.date, what: c.what, sub: '需給の日程' }; }))
       .filter(function (c) { return c.date && c.what; });
@@ -1735,7 +1773,11 @@
     var same = function (p, q) { var x = norm(p), y = norm(q); return x && y && (x.indexOf(y) >= 0 || y.indexOf(x) >= 0); };
     cal = cal.filter(function (c, i) { return !cal.some(function (d, j) { return j < i && d.date === c.date && same(d.what, c.what); }); })
       .sort(function (a, b) { return a.date < b.date ? -1 : 1; });
-    if (cal.length) h += '<section><h2>' + ico('redo') + '今後の予定</h2><ul class="cal-l">' + cal.slice(0, 14).map(function (c) { return '<li><span class="cal-d"><b>' + esc(mdDate(c.date)) + '</b></span><span><strong>' + esc(c.what) + '</strong><span class="sub">' + esc(c.sub) + '</span></span></li>'; }).join('') + '</ul></section>';
+    var OL = N.outlook || [], olOf = function (c) { return OL.filter(function (o) { return o.date === c.date && same(o.what, c.what); })[0]; }, olUsed = {};
+    if (cal.length) h += '<section><h2>' + ico('redo') + '今後の予定</h2><ul class="cal-l">' + cal.slice(0, 14).map(function (c) {
+      var o = olOf(c), k = o && o.date + o.what, ol = o && !olUsed[k] ? (olUsed[k] = 1, eventOlInline(o)) : '';
+      return '<li><span class="cal-d"><b>' + esc(mdDate(c.date)) + '</b></span><span><strong>' + esc(c.what) + '</strong>' + (c.fc ? '<span class="sub">市場予想(報道): ' + esc(c.fc) + '</span>' : '') + '<span class="sub">' + esc(c.sub) + '</span>' + ol + '</span></li>';
+    }).join('') + '</ul>' + (OL.length ? '<p class="sub">「株価の見立て」は、今の局面・前回と流れ・市場予想を重ねて規則で出した目安です。発表の後の答え合わせは「この先」の画面にあります。</p>' : '') + '</section>';
     // 5. 用語
     if ((N.glossary || []).length) h += '<section><h2>' + ico('book') + 'このページに出てきた用語</h2><dl class="nw-gl">' + N.glossary.map(function (g) { return '<dt>' + esc(g[0]) + '</dt><dd>' + esc(g[1]) + '</dd>'; }).join('') + '</dl></section>';
     // 6. 補足と出典
