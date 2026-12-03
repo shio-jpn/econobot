@@ -84,10 +84,9 @@ class OutlookTest(unittest.TestCase):
         self.assertEqual((jobs["what"], jobs["lean"], jobs["pred"]), ("米雇用統計", "強めに出やすい", "下落寄り"))
         self.assertEqual(jobs["scen"]["lo"]["dir"], "上昇寄り")
         self.assertIn("新規失業保険申請", " ".join(jobs["trend"]))
-        self.assertTrue(jobs["pred_why"].startswith("雇用が予想より強い方向に傾く材料が多い"))
+        self.assertTrue(jobs["pred_why"].startswith("「雇用が予想より強い」に傾く材料が多い"))
         # 過去の予定・対象外(日銀)・同じ予定の重複は出さない
-        self.assertEqual([o["what"] for o in outs], ["米雇用統計", "米労働生産性", "米消費者物価指数(CPI)"])
-        self.assertEqual(outs[1]["pred"], "どちらとも言えない")
+        self.assertEqual([o["what"] for o in outs], ["米雇用統計", "米消費者物価指数(CPI)"])   # 影響の小さい労働生産性は出さない
         json.dumps({"o": outs, "l": log, "s": summ}, ensure_ascii=False)
 
     def test_growth_regime_flips_direction(self):
@@ -123,6 +122,57 @@ class OutlookTest(unittest.TestCase):
         self.assertIsNone(O._num("n/a"))
 
 
+BOJ_HTML = """<h2>2026年</h2><table><caption>表 2026年 金融政策決定会合</caption>
+<tr><td>10月29日（木）・30日（金）</td><td>10月30日（金）</td><td>12月23日（水）</td></tr>
+<tr><td>12月17日（木）・18日（金）</td><td>-</td><td>12月28日（月）</td></tr></table>
+<p>2027年 1月27日（水）</p><h2>2027年</h2><table><caption>表 2027年</caption><tr><td>1月21日（木）・22日（金）</td></tr></table>"""
+FOMC_HTML = """<h4><a>2026 FOMC Meetings</a></h4>
+<div class="fomc-meeting__month col-xs-5"><strong>December</strong></div>
+<div class="fomc-meeting__date col-xs-4">8-9</div>
+<h4><a>2027 FOMC Meetings</a></h4>
+<div class="fomc-meeting__month col-xs-5"><strong>Jan/Feb</strong></div>
+<div class="fomc-meeting__date col-xs-4">31-1</div>
+<div class="fomc-meeting__month col-xs-5"><strong>March</strong></div>
+<div class="fomc-meeting__date col-xs-4">16-17*</div>
+<div class="fomc-meeting__month col-xs-5"><strong>April</strong></div>
+<div class="fomc-meeting__date col-xs-4">5 (notation vote)</div>"""
+
+
+class ScheduleTest(unittest.TestCase):
+    def test_parse_boj(self):
+        self.assertEqual(O.parse_boj(BOJ_HTML), ["2026-10-30", "2026-12-18", "2027-01-22"])
+
+    def test_parse_fomc(self):
+        self.assertEqual(O.parse_fomc(FOMC_HTML), ["2026-12-09", "2027-02-01", "2027-03-17"])
+
+    def test_jp_cpi_rule_and_ff(self):
+        from datetime import date
+        cal = O.jp_cpi_dates(date(2026, 12, 4), months=1)
+        self.assertEqual([(c["date"], c["what"]) for c in cal], [("2026-12-18", "日本の消費者物価(全国)"), ("2026-12-25", "日本の消費者物価(東京都区部)")])
+        ff = [{"title": "Tokyo Core CPI y/y", "country": "JPY", "date": "2026-12-24T18:30:00-05:00", "forecast": "2.1%", "previous": "2.3%"}]
+        sch = O.schedules(date(2026, 12, 4), BOJ_HTML, FOMC_HTML, ff)
+        tk = [c for c in sch if c["what"] == "日本の消費者物価(東京都区部)"][0]
+        self.assertEqual(tk["date"], "2026-12-25")         # 米東部 12/24 18:30 = 日本 12/25 8:30
+        self.assertIn("予定の一覧で確認", tk["src"])
+        self.assertNotIn("2026-10-30", [c["date"] for c in sch])
+
+    def test_boj_and_fomc_outlook(self):
+        series = series_base()
+        series["ドル円"] = {"rows": daily([150.0] * 70 + [160.5] * 5)}
+        series["日経平均"] = {"rows": [("2026-12-17", 61000.0), ("2026-12-18", 60500.0)]}
+        cal = [{"date": "2026-12-09", "what": "FOMC(米国の金融政策)"}, {"date": "2026-12-18", "what": "日銀の金融政策決定会合"}]
+        ff = [{"title": "BOJ Policy Rate", "country": "JPY", "date": "2026-12-17T22:00:00-05:00", "forecast": "1.00%", "previous": "0.75%"}]
+        outs, log, _ = O.build(cal, fred_base(), series, ff, [], "2026-12-12")
+        boj = outs[0]
+        self.assertEqual((boj["what"], boj["mkt"], boj["lean"], boj["pred"]), ("日銀の金融政策決定会合", "jp", "タカ派寄り", "下落寄り"))
+        self.assertEqual(boj["consensus"][0]["text"], "1%")
+        self.assertTrue(any("利上げを予想" in w for w in boj["lean_why"]))
+        _, log2, _ = O.build([], fred_base(), series, ff, log, "2026-12-19")
+        self.assertEqual((log2[0]["result"]["index"], log2[0]["result"]["hit"]), ("日経平均", True))
+        fed, _, _ = O.build(cal[:1], fred_base(), series, [], [], "2026-12-04")
+        self.assertEqual((fed[0]["lean"], fed[0]["pred"]), ("タカ派寄り", "下落寄り"))
+
+
 class LogTest(unittest.TestCase):
     def test_record_then_grade(self):
         outs, log, _ = O.build(CAL[:1], fred_base(), series_base(), [], [], "2026-12-03")
@@ -131,14 +181,16 @@ class LogTest(unittest.TestCase):
         # 翌日: 発表日(12/04)の終値が出た → 採点。S&P 500 −0.4% で「下落寄り」は的中
         outs2, log2, summ = O.build([], fred_base(), series_base(), [], log, "2026-12-05")
         r = log2[0]["result"]
-        self.assertEqual(r["spx"], -0.4)
+        self.assertEqual((r["index"], r["chg"]), ("S&P 500", -0.4))
         self.assertTrue(r["hit"])
         self.assertEqual((summ["judged"], summ["hit"]), (1, 1))
         # 採点した記録は、後の実行で書き換えない
         _, log3, _ = O.build(CAL[:1], fred_base(), series_base(), [], log2, "2026-12-04")
         self.assertEqual(log3[0]["result"], r)
-        outs4, _, _ = O.build([{"date": "2027-01-08", "what": "米雇用統計"}], fred_base(), series_base(), [], log2, "2026-12-05")
-        self.assertIn("平均0.40%動いた", outs4[0]["past"])
+        outs4, _, _ = O.build([{"date": "2027-01-08", "what": "米雇用統計"}], fred_base(), series_base(), [], log2, "2026-12-05", window=40)
+        self.assertIn("S&P 500は平均0.40%動いた", outs4[0]["past"])
+        # 発表まで7日より先の予定は出さない(2026-12-04 Shio「1週間前くらいからでよい」)
+        self.assertEqual(O.build([{"date": "2026-12-14", "what": "米雇用統計"}], fred_base(), series_base(), [], [], "2026-12-05")[0], [])
 
     def test_fetch_consensus_failure_is_empty(self):
         with mock.patch("urllib.request.urlopen", side_effect=OSError("blocked")):
