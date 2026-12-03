@@ -1450,7 +1450,8 @@
     if (!SIDX || !SIDX.stocks) return [];
     q = String(q || '').trim(); if (!q) return [];
     var U = q.normalize('NFKC').toUpperCase(), nq = norm(q);
-    return SIDX.stocks.filter(function (x) { return x.sym.indexOf(U) === 0 || x.sym.replace('.T', '') === U || norm(x.name).indexOf(nq) >= 0 || x.en.toUpperCase().indexOf(U) >= 0; }).slice(0, 8);
+    var srt = function (s) { return s.split('').sort().join(''); }, SU = U.length >= 3 ? srt(U) : null;   // 文字の入れ違い(LEAS → LAES)も候補に出す
+    return SIDX.stocks.filter(function (x) { return x.sym.indexOf(U) === 0 || x.sym.replace('.T', '') === U || norm(x.name).indexOf(nq) >= 0 || x.en.toUpperCase().indexOf(U) >= 0 || (SU && srt(x.sym) === SU); }).slice(0, 8);
   }
   var LABEL_POS = { '割安': 0, 'やや割安': 1, '妥当': 2, 'やや割高': 3, '割高': 4 };
   function labelCls(l) { return /割安/.test(l || '') ? 'up' : /割高/.test(l || '') ? 'down' : ''; }

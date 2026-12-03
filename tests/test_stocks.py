@@ -157,7 +157,7 @@ class UniverseTest(unittest.TestCase):
     def test_sector_leaders_added(self):
         """2026-12-03 各業種の主流の銘柄を追加(米国はS&P 100と人気の成長株、日本は建設など)"""
         syms = {x[0] for x in S.UNIVERSE}
-        for s in ("HOOD", "PYPL", "SNPS", "VRTX", "ETN", "CEG", "EQIX", "SPOT", "GM", "SHW", "EOG", "1801.T", "6869.T", "2413.T"):
+        for s in ("LAES", "HOOD", "PYPL", "SNPS", "VRTX", "ETN", "CEG", "EQIX", "SPOT", "GM", "SHW", "EOG", "1801.T", "6869.T", "2413.T"):
             self.assertIn(s, syms)
         us = {}
         for _, _, sec, m in S.UNIVERSE:
