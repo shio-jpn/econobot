@@ -97,47 +97,72 @@
   function train() { return !!S.settings.train; }
   function say(x) { return train() ? '口パクで言う' : x; }
 
-  /* ---------- 音声(読み上げ・聞き取り) ---------- */
-  var synth = window.speechSynthesis, voice = null;
+  /* ---------- 音声(読み上げ・聞き取り) ----------
+     英語の発音は、claude.ai で開いた時は Claude の声(ネイティブの自然な発音の音声合成)を第一にする。
+     端末の声は機種でばらつきが大きい(古い・圧縮版の声は機械的)ので、使う時も高品質の声だけを選ぶ。
+     Claude の声は1時間あたりの量に上限があるため、上限に当たった時だけ一時的に端末の声に切り替える。 */
+  var synth = window.speechSynthesis, voice = null, ttsCool = 0, ttsDenied = false;
+  var GOOD = /(Natural|Neural|Enhanced|Premium|Siri|Google US English|Google UK English|Ava|Zoe|Evan|Nathan|Samantha|Allison|Aria|Jenny|Guy|Serena|Daniel)/i;
+  var BAD = /(compact|eSpeak|Fred|Albert|Bad News|Bahh|Bells|Boing|Bubbles|Cellos|Good News|Jester|Organ|Superstar|Trinoids|Whisper|Wobble|Zarvox|Junior|Ralph|Kathy|Princess)/i;
   function pickVoice() {
     if (!synth) return;
-    var vs = synth.getVoices().filter(function (v) { return /^en[-_]/i.test(v.lang); });
-    voice = vs.find(function (v) { return /Samantha|Google US English|Jenny|Aria|Ava|Allison/i.test(v.name); }) || vs.find(function (v) { return /en[-_]US/i.test(v.lang); }) || vs[0] || null;
+    var accent = S.settings.accent === 'gb' ? /en[-_]GB/i : /en[-_]US/i;
+    var vs = synth.getVoices().filter(function (v) { return /^en[-_]/i.test(v.lang) && !BAD.test(v.name); });
+    var score = function (v) { return (accent.test(v.lang) ? 4 : 0) + (GOOD.test(v.name) ? 3 : 0) + (/(Natural|Neural|Enhanced|Premium)/i.test(v.name) ? 3 : 0) + (v.localService ? 0 : 1); };
+    vs.sort(function (x, y) { return score(y) - score(x); });
+    var chosen = vs.find(function (v) { return v.name === S.settings.devVoice; });
+    voice = chosen || vs[0] || null;
   }
   if (synth) { pickVoice(); synth.onvoiceschanged = pickVoice; }
-  function speak(text, rate, onend, auto) {
-    if (train() && S.settings.mute) { if (!auto) toast('音を出さない設定です(電車モード)。イヤホンをつけたら設定で切り替え'); if (onend) setTimeout(onend, 0); return; }
-    text = text.replace(/~/g, 'something').replace(/…/g, '');
-    var hasVoice = synth && synth.getVoices().some(function (v) { return /^en/i.test(v.lang); });
-    if (!hasVoice && CAP.tts) {        // 端末の声が無い時は Claude の声で
-      CAP.tts.speak(text, { language: 'en', rate: Math.max(0.7, Math.min(1.5, rate || +S.settings.rate || 0.9)) }).then(function () { if (onend) onend(); }).catch(function () {});
-      return;
-    }
-    if (!synth) { toast('この端末では読み上げが使えません'); return; }
-    synth.cancel();
-    var u = new SpeechSynthesisUtterance(text.replace(/~/g, 'something'));
-    u.lang = 'en-US'; if (voice) u.voice = voice; u.rate = rate || +S.settings.rate || 0.9;
-    if (onend) u.onend = onend;
-    synth.speak(u);
-  }
-  function jaVoice() { return synth ? synth.getVoices().find(function (v) { return /^ja/i.test(v.lang); }) : null; }
-  function say2(text, lang, rate) {   // 耳で復習用: 英語・日本語を読み、言い終わったら resolve
+  function claudeVoice() { return !!CAP.tts && !ttsDenied && S.settings.voiceSrc !== 'device' && Date.now() > ttsCool; }
+  function stopAudio() { if (synth) synth.cancel(); if (CAP.tts) CAP.tts.stop().catch(function () {}); }
+  function clampRate(r) { return Math.max(0.7, Math.min(1.5, r || +S.settings.rate || 0.9)); }
+  function deviceSay(text, lang, rate) {
     return new Promise(function (res) {
-      var en = lang === 'en';
-      text = en ? text.replace(/~/g, 'something').replace(/…/g, '') : text.replace(/[〜~]/g, '…');
-      var v = en ? voice : jaVoice();
-      if (synth && v) {
-        var u = new SpeechSynthesisUtterance(text); u.lang = en ? 'en-US' : 'ja-JP'; u.voice = v; u.rate = en ? (rate || +S.settings.rate || 0.9) : 1.1;
-        var done = false, fin = function () { if (!done) { done = true; res(); } };
-        u.onend = fin; u.onerror = fin; setTimeout(fin, 4000 + text.length * 250);   // 端末によって onend が来ない時の保険
-        synth.speak(u); return;
-      }
-      if (CAP.tts) { CAP.tts.speak(text, { language: en ? 'en' : 'ja', rate: en ? Math.max(0.7, rate || +S.settings.rate || 0.9) : 1.1 }).then(res, res); return; }
-      res();
+      var en = lang === 'en', v = en ? voice : (synth ? synth.getVoices().find(function (x) { return /^ja/i.test(x.lang); }) : null);
+      if (!synth || (en && !v)) { if (en && !deviceSay.warned) { deviceSay.warned = true; toast('この端末には英語の声がありません。計画 › 設定 › 読み上げ をご覧ください'); } return res(); }
+      synth.cancel();
+      var u = new SpeechSynthesisUtterance(text); u.lang = en ? (S.settings.accent === 'gb' ? 'en-GB' : 'en-US') : 'ja-JP'; if (v) u.voice = v;
+      u.rate = en ? (rate || +S.settings.rate || 0.9) : 1.1;
+      var done = false, fin = function () { if (!done) { done = true; res(); } };
+      u.onend = fin; u.onerror = fin; setTimeout(fin, 4000 + text.length * 250);   // onend が来ない端末の保険
+      synth.speak(u);
     });
   }
+  // 1つの文・語を読む。言い終わったら resolve(止められた時も resolve。reject しない)
+  function sayText(text, lang, rate) {
+    var en = lang === 'en';
+    text = en ? String(text).replace(/~/g, 'something').replace(/…/g, '') : String(text).replace(/[〜~]/g, '…');
+    if (train() && S.settings.mute) return Promise.resolve();
+    if (claudeVoice()) {
+      return CAP.tts.speak(text, { language: en ? 'en' : 'ja', voice: S.settings.cvoice || 'buttery', rate: en ? clampRate(rate) : 1.05 }).then(function () {}, function (e) {
+        var c = e && e.code;
+        if (c === 'stopped') return;
+        if (c === 'not_granted') { ttsDenied = true; toast('Claude の声がオフになっています(このページの権限)。端末の声で読みます'); return S.settings.voiceSrc === 'device' ? deviceSay(text, lang, rate) : undefined; }
+        if (c === 'rate_limited') { ttsCool = Date.now() + Math.max(60000, e.retryAfterMs || 0); toast('Claude の声の1時間の上限に達したので、しばらく端末の声で読みます'); }
+        return deviceSay(text, lang, rate);
+      });
+    }
+    return deviceSay(text, lang, rate);
+  }
+  function speak(text, rate, onend, auto) {
+    if (train() && S.settings.mute) { if (!auto) toast('音を出さない設定です(電車モード)。イヤホンをつけたら設定で切り替え'); if (onend) setTimeout(onend, 0); return; }
+    sayText(text, 'en', rate).then(function () { if (onend) onend(); });
+  }
+  // 段落を続けて読む(Claude の声では1回の呼び出しにまとめ、文ごとに onLine で印を動かす)
+  function speakLines(lines, rate, onLine, onDone) {
+    if (train() && S.settings.mute) { toast('音を出さない設定です(電車モード)'); return; }
+    if (claudeVoice()) {
+      var off = CAP.tts.onLine(function (e) { onLine(+e.id); });
+      CAP.tts.speak(lines.map(function (t, i) { return { text: t.trim(), id: String(i), language: 'en' }; }), { voice: S.settings.cvoice || 'buttery', rate: clampRate(rate) })
+        .then(function () { off(); onDone(); }, function (e) { off(); if (e && e.code === 'stopped') return onDone(); seq(0); });
+      return;
+    }
+    function seq(i) { if (i >= lines.length) return onDone(); onLine(i); deviceSay(lines[i], 'en', rate).then(function () { if (lines._stop) return; seq(i + 1); }); }
+    seq(0);
+  }
   var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  function canListen() { return !train() && !!(CAP.dictation || SR); }
+  function canListen() { return !train() && !!(CAP.dictation || (!window.claude && SR)); }   // claude.ai の中ではブラウザのマイクは使えないので、claude の音声入力だけ
   function listen(opts) {          // 聞き取り。opts.onText(最終文)。戻り値の stop() で止める(claude.ai の音声入力は止めるまで聞き続ける)
     if (CAP.dictation) {
       var D = CAP.dictation, fin = '', began = false, offs = [];
@@ -152,7 +177,7 @@
       D.start({ language: 'en' }).catch(function (err) { if (!began) end(err && err.code); });
       return { stop: function () { D.stop().catch(function () {}); } };
     }
-    if (!SR) { toast('この端末では音声の聞き取りが使えません(Chrome / Safari で使えます)。下の欄に入力してください'); return null; }
+    if (!SR || window.claude) { toast('この端末では音声の聞き取りが使えません(Chrome / Safari で使えます)。下の欄に入力してください'); return null; }
     var r = new SR(); r.lang = 'en-US'; r.interimResults = true; r.continuous = !!opts.continuous; r.maxAlternatives = 1;
     var finalText = '';
     r.onresult = function (e) {
@@ -209,7 +234,7 @@
     if (!views[v]) v = 'today';
     cur = v;
     document.querySelectorAll('nav.tabs a').forEach(function (a) { a.classList.toggle('on', a.dataset.v === v); });
-    if (synth) synth.cancel();
+    stopAudio();
     if (v !== 'listen' && LP.on) { LP.on = false; LP.token++; releaseWake(); }
     var d = today();
     var tb = $('#trainBtn');
@@ -458,16 +483,16 @@
       '<button id="dplay">▶ この文</button><label class="small row" style="gap:4px"><input type="checkbox" id="dlook"> 見ながら(書き写し)</label></div>' +
       '<p class="passage hide" id="dsrc"></p><textarea id="dtext" placeholder="聞こえた英文を入力" style="min-height:80px;margin-top:8px"></textarea>' +
       '<div class="row" style="margin-top:8px"><button class="primary" id="dchk">答え合わせ</button><button id="dmic">🎤 言って確かめる</button></div><div id="dres" style="margin-top:10px"></div></div>';
-    var playing = -1;
+    var cur = null;
     function playFrom(i, rate) {
-      if (i >= sents.length) { playing = -1; mark(-1); return; }
-      playing = i; mark(i);
-      speak(sents[i], rate, function () { if (playing === i) playFrom(i + 1, rate); });
+      if (cur) cur._stop = true; stopAudio();
+      var lines = sents.slice(i); cur = lines;
+      speakLines(lines, rate, function (k) { if (cur === lines) mark(i + k); }, function () { if (cur === lines) mark(-1); });
     }
     function mark(i) { el.querySelectorAll('#ptext .s').forEach(function (s) { s.classList.toggle('on', +s.dataset.i === i); }); }
     $('#play').onclick = function () { playFrom(0); };
     $('#slow').onclick = function () { playFrom(0, 0.7); };
-    el.querySelectorAll('#ptext .s').forEach(function (s) { s.onclick = function () { playing = -1; mark(+s.dataset.i); speak(sents[+s.dataset.i]); }; });
+    el.querySelectorAll('#ptext .s').forEach(function (s) { s.onclick = function () { if (cur) cur._stop = true; cur = null; mark(+s.dataset.i); speak(sents[+s.dataset.i]); }; });
     $('#hideT').onchange = function () { $('#ptext').classList.toggle('blur', this.checked); };
     $('#showJa').onchange = function () { $('#ja').classList.toggle('hide', !this.checked); };
     $('#prev').onclick = function () { S._pi = (idx + PASSAGES.length - 1) % PASSAGES.length; route(); };
@@ -639,7 +664,7 @@
     $('#lsrc').value = src; $('#lgap').value = String(gap);
     $('#lsrc').onchange = function () { S.settings.lsrc = this.value; save(); stopL(); LP.list = []; };
     $('#lgap').onchange = function () { S.settings.lgap = +this.value; save(); };
-    function stopL() { LP.on = false; LP.token++; if (synth) synth.cancel(); if (CAP.tts) try { CAP.tts.stop(); } catch (e) {} $('#lplay').textContent = '▶ 続ける'; $('#lstat').textContent = '止まっています'; releaseWake(); }
+    function stopL() { LP.on = false; LP.token++; stopAudio(); $('#lplay').textContent = '▶ 続ける'; $('#lstat').textContent = '止まっています'; releaseWake(); }
     function wait(ms, tk) { return new Promise(function (r) { var t0 = Date.now(), bar = $('#lbar'); var h = setInterval(function () { if (tk !== LP.token || !bar.isConnected) { clearInterval(h); return r(false); } var p = (Date.now() - t0) / ms; bar.style.width = Math.min(100, p * 100) + '%'; if (p >= 1) { clearInterval(h); r(true); } }, 50); }); }
     async function run() {
       var tk = ++LP.token;
@@ -650,12 +675,12 @@
         var it = LP.list[LP.i], g = (+S.settings.lgap || 3) * 1000;
         $('#lstat').textContent = it.kind + ' ' + (LP.i + 1) + '/' + LP.list.length;
         $('#lja').textContent = it.ja; $('#len').textContent = ''; $('#lbar').style.width = '0';
-        await say2(it.ja, 'ja'); if (tk !== LP.token) return;
+        await sayText(it.ja, 'ja'); if (tk !== LP.token) return;
         if (!await wait(it.kind === '単語' ? g : g + 2000, tk)) return;
         $('#len').textContent = it.en;
-        await say2(it.en, 'en'); if (tk !== LP.token) return;
+        await sayText(it.en, 'en'); if (tk !== LP.token) return;
         if (!await wait(700, tk)) return;
-        await say2(it.en, 'en', 0.75); if (tk !== LP.token) return;
+        await sayText(it.en, 'en', 0.75); if (tk !== LP.token) return;
         L().listen = (L().listen || 0) + 1; save();
         if (!await wait(900, tk)) return;
         LP.i++;
@@ -666,8 +691,8 @@
       if (muted) { toast('音を出さない設定です'); return; }
       LP.on = true; this.textContent = '⏸ 止める'; keepAwake(); run();
     };
-    $('#lnext').onclick = function () { LP.i++; if (LP.on) { if (synth) synth.cancel(); run(); } };
-    $('#lprev').onclick = function () { LP.i = Math.max(0, LP.i - 1); if (LP.on) { if (synth) synth.cancel(); run(); } };
+    $('#lnext').onclick = function () { LP.i++; if (LP.on) { stopAudio(); run(); } };
+    $('#lprev').onclick = function () { LP.i = Math.max(0, LP.i - 1); if (LP.on) { stopAudio(); run(); } };
     if (LP.on) { $('#lplay').textContent = '⏸ 止める'; run(); }
   };
   var wakeLock = null;
@@ -704,10 +729,18 @@
       '<div class="card"><h2>設定</h2>' +
       '<div class="row"><label class="grow">開始日<input type="date" id="start" value="' + dkey(S.start) + '"></label><label class="grow">目標語数<input type="number" id="target" value="' + tg + '" min="1000" max="10000" step="100"></label></div>' +
       '<div class="row" style="margin-top:8px"><label class="grow">新出の上限/日<input type="number" id="maxNew" value="' + S.settings.maxNew + '" min="5" max="80"></label><label class="grow">瞬間英作文 新しい文/日<input type="number" id="sentNew" value="' + S.settings.sentNew + '" min="1" max="30"></label></div>' +
+      '<h3>読み上げ(発音)</h3><div class="row"><label class="grow">英語の声<select id="voiceSrc"><option value="claude">Claude の声(高品質・推奨)</option><option value="device">端末の声</option></select></label>' +
+      '<label class="grow">Claude の声の種類<select id="cvoice"><option value="buttery">buttery(標準)</option><option value="airy">airy</option><option value="glassy">glassy</option><option value="rounded">rounded</option></select></label></div>' +
+      '<div class="row" style="margin-top:8px"><label class="grow">端末の声の発音<select id="accent"><option value="us">アメリカ英語</option><option value="gb">イギリス英語</option></select></label><label class="grow">端末の声<select id="devVoice"><option value="">自動(高品質を優先)</option>' +
+      (synth ? synth.getVoices().filter(function (v) { return /^en[-_]/i.test(v.lang) && !BAD.test(v.name); }).map(function (v) { return '<option value="' + esc(v.name) + '"' + (v.name === S.settings.devVoice ? ' selected' : '') + '>' + esc(v.name + ' (' + v.lang + ')') + '</option>'; }).join('') : '') + '</select></label></div>' +
+      '<div class="row" style="margin-top:8px"><button id="vtest">🔊 発音を試す</button><span class="muted small grow" id="vnow"></span></div>' +
+      '<p class="muted small">' + (CAP.tts ? 'Claude の声は自然なネイティブの発音です。1時間あたりの量に上限があり、超えた時だけ自動で端末の声になります。' : 'Claude の声は claude.ai でこのページを開いた時に使えます。今は端末の声で読みます。') +
+      'iPhone で端末の声を使う時は、設定 › アクセシビリティ › 読み上げコンテンツ › 声 › 英語 で「Ava(拡張)」などの高品質の声をダウンロードすると、発音が大きく良くなります。Android は Google の音声データ(英語・米国)を入れてください。</p>' +
       '<div class="row" style="margin-top:8px"><label class="grow">読み上げの速さ<input type="number" id="rate" value="' + S.settings.rate + '" min="0.5" max="1.3" step="0.05"></label><label class="grow">表示<select id="theme"><option value="">端末に合わせる</option><option value="light"' + (S.settings.theme === 'light' ? ' selected' : '') + '>明るい</option><option value="dark"' + (S.settings.theme === 'dark' ? ' selected' : '') + '>暗い</option></select></label></div>' +
       '<div class="row" style="margin-top:8px"><label class="row grow" style="gap:6px"><input type="checkbox" id="train"' + (train() ? ' checked' : '') + '> 電車モード(口パク・マイクを使わない)</label><label class="row grow" style="gap:6px"><input type="checkbox" id="mute"' + (S.settings.mute ? ' checked' : '') + '> 電車モードでは音も出さない(イヤホンなし)</label></div>' +
       '<div class="row" style="margin-top:8px"><label class="grow">既に知っている語の数(中学英語+当たり前の語)<input type="number" id="known" value="' + plan().known + '" min="0" max="3000" step="50"></label></div>' +
       '<div class="row" style="margin-top:12px"><button id="exp">記録を書き出す</button><label class="btn">記録を読み込む<input type="file" id="imp" accept=".json" class="hide"></label><button id="reset" class="ghost" style="color:var(--warn)">最初からやり直す</button></div>' +
+      '<h3>スマホで使う</h3><p class="muted small">スマホのブラウザ(Safari / Chrome)で claude.ai にログインしてこのページを開けば、パソコンと同じ記録の続きから使えます。毎日開くなら、共有ボタン › 「ホーム画面に追加」でアプリのように開けます。マイク(音声入力)はスマホでは使えない場合があり、その時は入力か電車モード(口パク)で答えてください。</p>' +
       '<p class="muted small">保存先: <b id="sync">' + (CAP.home ? 'クラウド(claude.ai のあなたのアカウント。本人だけが読める)と、この端末' : 'この端末のブラウザ') + '</b>。念のための保存や機種変更には「書き出す」を使ってください。</p></div>';
     function set(id, fn) { $('#' + id).onchange = function () { fn(this.value); save(); toast('保存しました'); }; }
     set('start', function (v) { var t = new Date(v + 'T00:00:00').getTime(); if (t) S.start = t; route(); });
@@ -717,6 +750,14 @@
     $('#train').onchange = function () { S.settings.train = this.checked; save(); route(); };
     $('#mute').onchange = function () { S.settings.mute = this.checked; save(); toast('保存しました'); };
     set('known', function (v) { S.settings.known = Math.max(0, +v || 0); });
+    $('#voiceSrc').value = S.settings.voiceSrc || 'claude'; $('#cvoice').value = S.settings.cvoice || 'buttery'; $('#accent').value = S.settings.accent || 'us';
+    function vnow() { $('#vnow').textContent = '今の声: ' + (claudeVoice() ? 'Claude(' + (S.settings.cvoice || 'buttery') + ')' : voice ? voice.name + '(' + voice.lang + ')' : '英語の声が見つかりません'); }
+    vnow();
+    set('voiceSrc', function (v) { S.settings.voiceSrc = v; vnow(); });
+    set('cvoice', function (v) { S.settings.cvoice = v; vnow(); });
+    set('accent', function (v) { S.settings.accent = v; S.settings.devVoice = ''; pickVoice(); vnow(); });
+    set('devVoice', function (v) { S.settings.devVoice = v; pickVoice(); vnow(); });
+    $('#vtest').onclick = function () { speak("I usually commute by train, but today it was packed, so I couldn't even get on."); };
     set('rate', function (v) { S.settings.rate = +v || 0.9; });
     set('theme', function (v) { S.settings.theme = v; applyTheme(); });
     function addCsv(text) {

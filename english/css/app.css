@@ -94,5 +94,5 @@ nav.tabs a.on{color:var(--accent);background:var(--accent-soft)}
 details summary{cursor:pointer;font-weight:600}
 ul.tight{margin:6px 0;padding-left:20px}
 ul.tight li{margin:3px 0}
-.toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:99px;font-size:14px;z-index:20;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast{position:fixed;left:50%;bottom:calc(90px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:14px;max-width:min(90vw,520px);text-align:center;font-size:14px;z-index:20;opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.on{opacity:1}
