@@ -111,7 +111,7 @@
   /* ---------- 3. 半年からの逆算 ----------
      目標語数(既定 3,000語 = 話し言葉の約95%をカバー)を、最後の2週間(仕上げ・新出なし)を除いた日数で割る。
      遅れた日は残りの日に自動で上乗せ、ただし1日の上限(既定35語)と復習の渋滞(期限切れが多い日は新出を減らす)で抑える。 */
-  var PLAN = { days: 182, finalDays: 14, target: 3000, known: 400, maxNew: 35, minNew: 5, reviewCap: 250 };
+  var PLAN = { days: 182, finalDays: 14, target: 4000, known: 1500, maxNew: 35, minNew: 5, reviewCap: 250 };
   function dayIndex(startMs, now) { return Math.floor((startOfDay(now) - startOfDay(startMs)) / DAY); }
   function startOfDay(ms) { var d = new Date(ms); d.setHours(0, 0, 0, 0); return d.getTime(); }
   function newPerDay(opts) {
@@ -119,7 +119,7 @@
     var day = opts.day, introduced = opts.introduced, dueCount = opts.dueCount || 0;
     var newDays = p.days - p.finalDays;
     var remainDays = Math.max(1, newDays - day);
-    var remainWords = Math.max(0, p.target - p.known - introduced);   // 当たり前の語(省いた約400語)は最初から知っている数に入れる
+    var remainWords = Math.max(0, p.target - p.known - introduced);   // 中学英語と当たり前の語(約1,500語)は最初から知っている数に入れる
     if (day >= newDays) return { n: 0, base: 0, reason: '仕上げ期間: 新出なし。復習とアウトプットに集中' };
     var base = Math.ceil(remainWords / remainDays);
     var n = Math.max(p.minNew, Math.min(p.maxNew, base));

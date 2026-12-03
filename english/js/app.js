@@ -10,16 +10,20 @@
   var S = load();
   function blank() {
     return { v: 1, start: C.startOfDay(Date.now()), cards: {}, sent: {}, log: {}, extra: [], mine: [],
-      settings: { target: 3000, known: 400, rate: 0.9, maxNew: 35, sentNew: 5, theme: '', train: false, mute: false } };
+      settings: { target: 4000, known: 1500, dataVer: 2, rate: 0.9, maxNew: 35, sentNew: 5, theme: '', train: false, mute: false } };
   }
   function load() {
-    try { var s = JSON.parse(localStorage.getItem(KEY)); if (s && s.v) { var b = blank(); s.settings = Object.assign(b.settings, s.settings || {}); return Object.assign(b, s); } } catch (e) {}
+    try { var s = JSON.parse(localStorage.getItem(KEY)); if (s && s.v) { var b = blank(); s.settings = migrate(Object.assign(b.settings, s.settings || {})); return Object.assign(b, s); } } catch (e) {}
     return blank();
   }
   /* 保存は2か所: この端末(すぐ・オフラインでも)と、claude.ai で開いた時はアカウントのクラウド(本人だけが読める場所)。
      クラウドは 256KB/文書 の上限があるので、カードを8つの束に分け、変わった束だけを1.5秒まとめて書く。 */
   var CAP = {}, cloudDirty = {}, cloudTimer = null, cloudBusy = false, SHARDS = 8;
   function shardOf(id) { var h = 0; for (var i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) | 0; return Math.abs(h) % SHARDS; }
+  function migrate(st) {   // 単語のレベルを上げた版(2): 目標 4,000語・既知 1,500語に
+    if ((st.dataVer || 1) < 2) { st.target = 4000; st.known = 1500; st.dataVer = 2; }
+    return st;
+  }
   function save(changedIds) {
     S.updated = Date.now();
     try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
@@ -55,7 +59,7 @@
         var core = await home.doc('core').get();
         if (core.exists && (core.data().updated || 0) > (S.updated || 0)) {     // クラウドの方が新しい(別の端末で進めた)
           var s = Object.assign(blank(), JSON.parse(JSON.stringify(core.data())));
-          s.settings = Object.assign(blank().settings, s.settings || {}); s.cards = {};
+          s.settings = migrate(Object.assign(blank().settings, s.settings || {})); s.cards = {};
           var parts = await Promise.all(Array.from({ length: SHARDS }, function (_, i) { return home.doc('cards' + i).get(); }));
           parts.forEach(function (p) { if (p.exists) Object.assign(s.cards, p.data().cards || {}); });
           S = s; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
@@ -74,7 +78,9 @@
     WORDS = C.parseWords(window.WORD_RAW, window.WORD_STAGES).concat(S.extra || []).concat((S.mine || []).map(function (m) { return Object.assign({ stage: 'M' }, m); }));
     WMAP = {}; var uniq = [];
     WORDS.forEach(function (w) { if (!WMAP[w.id]) { WMAP[w.id] = w; uniq.push(w); } });
-    WORDS = uniq;
+    var D = uniq.filter(function (w) { return w.stage === 'D'; }), P = uniq.filter(function (w) { return w.stage === 'P'; }), mix = [];
+    while (D.length || P.length) { mix.push.apply(mix, D.splice(0, 4)); if (P.length) mix.push(P.shift()); }
+    WORDS = mix.concat(uniq.filter(function (w) { return w.stage !== 'D' && w.stage !== 'P'; }));
     SENTS = C.parseSentences(window.SENTENCE_RAW); SMAP = {};
     SENTS.forEach(function (s) { SMAP[s.id] = s; });
   }
@@ -85,7 +91,7 @@
   function dkey(ms) { var d = new Date(ms || now()); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
   function L() { var k = dkey(); if (!S.log[k]) S.log[k] = { newW: 0, rev: 0, newS: 0, sRev: 0, mat: {}, diary: '', speak: 0, talk: false, ms: 0 }; return S.log[k]; }
   function endOfToday() { return C.startOfDay(now()) + C.DAY - 1; }
-  function plan() { return { target: +S.settings.target || 3000, known: S.settings.known == null ? 400 : +S.settings.known, maxNew: +S.settings.maxNew || 35 }; }
+  function plan() { return { target: +S.settings.target || 4000, known: S.settings.known == null ? 1500 : +S.settings.known, maxNew: +S.settings.maxNew || 35 }; }
   /* 電車モード: 声を出さず「口パク」で言う前提に切り替える。マイクは使わない。
      音を出さない(イヤホンなし)の時は、自動の発音も止める */
   function train() { return !!S.settings.train; }
@@ -244,7 +250,7 @@
       tasks.map(function (x) { if (x.aloud) return '<div class="task' + (x.done ? ' done' : '') + '" id="aloudTask" style="cursor:pointer"><span class="chk">' + (x.done ? '✓' : '') + '</span><span class="grow"><span class="t">' + esc(x.t) + '</span><br><span class="d">' + esc(x.d) + '</span></span></div>'; return '<a class="task' + (x.done ? ' done' : '') + '" href="' + x.href + '" style="color:inherit;text-decoration:none"><span class="chk">' + (x.done ? '✓' : '') + '</span><span class="grow"><span class="t">' + esc(x.t) + '</span><br><span class="d">' + esc(x.d) + '</span></span><span class="muted">›</span></a>'; }).join('') +
       '<p class="muted small" style="margin:8px 0 0">新出の数: ' + esc(q.reason) + '。忙しい日は①と②だけでも、毎日続けることを優先。</p></div>' +
       '<div class="card"><h2>語彙(' + WORDS.length + '語中)</h2>' + levelBar(lv) +
-      '<p class="muted small" style="margin:8px 0 0">完全習得 = 英→日 と 日→英(つづりまで)の両方を、3週間あけても思い出せた語。目標 ' + plan().target + '語(話し言葉の約95%)のうち、I・go・apple のような当たり前の語 約' + plan().known + '語は既に知っているものとして省いています。' +
+      '<p class="muted small" style="margin:8px 0 0">完全習得 = 英→日 と 日→英(つづりまで)の両方を、3週間あけても思い出せた語。目標 ' + plan().target + '語(日常会話・ドラマの約95%以上)のうち、中学英語と当たり前の語 約' + plan().known + '語は既に知っているものとして省き、日常生活で使う語から出しています。' +
       (WORDS.length < plan().target - plan().known ? '<br>収録は' + WORDS.length + '語。残りは<a href="#plan">計画 › 単語を追加</a>から足せます。' : '') + '</p></div>' +
       (train() ? '<div class="note"><b>電車モード</b>: ①②④は口パクで、③の聞く練習はイヤホンで。声でしか鍛えられない発音と声の出し方は、「家で声を出す(5分)」で補います。</div>' : '') +
       (due > C.PLAN.reviewCap ? '<div class="warnbox">復習が' + due + '枚たまっています。今日は新出を減らして、復習を先に片づけましょう(自動で調整しています)。</div>' : '');
@@ -587,8 +593,8 @@
     el.innerHTML =
       '<div class="card"><h2>半年の逆算</h2>' +
       '<table><tr><th>目標</th><td>半年(182日)で「日常の話題を、止まりながらでも自分の言葉で話し続けられる」= CEFR A2〜B1</td></tr>' +
-      '<tr><th>語彙</th><td>' + tg + '語(話し言葉の約95%をカバーする 2,000〜3,000語族が目安)</td></tr>' +
-      '<tr><th>1日の新出</th><td><b>' + perDay + '語</b>((' + tg + '語 − 当たり前の' + plan().known + '語) ÷ 168日。最後の14日は新出なしで仕上げ)<br><span class="muted small">今日の値: ' + q.n + '語 — ' + esc(q.reason) + '</span></td></tr>' +
+      '<tr><th>語彙</th><td>' + tg + '語(話し言葉の約95%に必要な 3,000語族を超え、日常会話・ドラマを無理なく追える水準)</td></tr>' +
+      '<tr><th>1日の新出</th><td><b>' + perDay + '語</b>((' + tg + '語 − 既に知っている' + plan().known + '語) ÷ 168日。最後の14日は新出なしで仕上げ)<br><span class="muted small">今日の値: ' + q.n + '語 — ' + esc(q.reason) + '</span></td></tr>' +
       '<tr><th>1日の復習</th><td>約' + est.reviews + '枚(英→日・日→英の2方向) ・ 約' + est.minutes + '分</td></tr>' +
       '<tr><th>1日の時間</th><td>約60分(単語25・瞬間英作文10・素材15・アウトプット10)+ 3か月目から英会話25分</td></tr>' +
       '<tr><th>半年の合計</th><td>約200〜250時間。学校英語の下地に上乗せする前提</td></tr></table>' +
@@ -608,16 +614,16 @@
       '<div class="card"><h2>語彙の状況</h2>' + levelBar(lv) + '<h3>単語を追加(CSV)</h3><p class="muted small">1行に「英語,意味」(タブ区切りも可)。NGSL(New General Service List)や手持ちの単語帳の範囲など。追加した語は収録語の後に順に出ます。</p>' +
       '<textarea id="csv" placeholder="suggest,提案する\nconvenient,便利な" style="min-height:80px"></textarea><div class="row" style="margin-top:6px"><input type="file" id="csvf" accept=".csv,.tsv,.txt" class="grow"><button id="csvadd">追加</button></div></div>' +
       '<div class="card"><h2>設定</h2>' +
-      '<div class="row"><label class="grow">開始日<input type="date" id="start" value="' + dkey(S.start) + '"></label><label class="grow">目標語数<input type="number" id="target" value="' + tg + '" min="500" max="10000" step="100"></label></div>' +
+      '<div class="row"><label class="grow">開始日<input type="date" id="start" value="' + dkey(S.start) + '"></label><label class="grow">目標語数<input type="number" id="target" value="' + tg + '" min="1000" max="10000" step="100"></label></div>' +
       '<div class="row" style="margin-top:8px"><label class="grow">新出の上限/日<input type="number" id="maxNew" value="' + S.settings.maxNew + '" min="5" max="80"></label><label class="grow">瞬間英作文 新しい文/日<input type="number" id="sentNew" value="' + S.settings.sentNew + '" min="1" max="30"></label></div>' +
       '<div class="row" style="margin-top:8px"><label class="grow">読み上げの速さ<input type="number" id="rate" value="' + S.settings.rate + '" min="0.5" max="1.3" step="0.05"></label><label class="grow">表示<select id="theme"><option value="">端末に合わせる</option><option value="light"' + (S.settings.theme === 'light' ? ' selected' : '') + '>明るい</option><option value="dark"' + (S.settings.theme === 'dark' ? ' selected' : '') + '>暗い</option></select></label></div>' +
       '<div class="row" style="margin-top:8px"><label class="row grow" style="gap:6px"><input type="checkbox" id="train"' + (train() ? ' checked' : '') + '> 電車モード(口パク・マイクを使わない)</label><label class="row grow" style="gap:6px"><input type="checkbox" id="mute"' + (S.settings.mute ? ' checked' : '') + '> 電車モードでは音も出さない(イヤホンなし)</label></div>' +
-      '<div class="row" style="margin-top:8px"><label class="grow">既に知っている当たり前の語の数<input type="number" id="known" value="' + plan().known + '" min="0" max="3000" step="50"></label></div>' +
+      '<div class="row" style="margin-top:8px"><label class="grow">既に知っている語の数(中学英語+当たり前の語)<input type="number" id="known" value="' + plan().known + '" min="0" max="3000" step="50"></label></div>' +
       '<div class="row" style="margin-top:12px"><button id="exp">記録を書き出す</button><label class="btn">記録を読み込む<input type="file" id="imp" accept=".json" class="hide"></label><button id="reset" class="ghost" style="color:var(--warn)">最初からやり直す</button></div>' +
       '<p class="muted small">保存先: <b id="sync">' + (CAP.home ? 'クラウド(claude.ai のあなたのアカウント。本人だけが読める)と、この端末' : 'この端末のブラウザ') + '</b>。念のための保存や機種変更には「書き出す」を使ってください。</p></div>';
     function set(id, fn) { $('#' + id).onchange = function () { fn(this.value); save(); toast('保存しました'); }; }
     set('start', function (v) { var t = new Date(v + 'T00:00:00').getTime(); if (t) S.start = t; route(); });
-    set('target', function (v) { S.settings.target = Math.max(500, +v || 3000); });
+    set('target', function (v) { S.settings.target = Math.max(1000, +v || 4000); });
     set('maxNew', function (v) { S.settings.maxNew = Math.max(5, +v || 35); });
     set('sentNew', function (v) { S.settings.sentNew = Math.max(1, +v || 5); });
     $('#train').onchange = function () { S.settings.train = this.checked; save(); route(); };

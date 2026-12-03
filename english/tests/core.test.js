@@ -9,10 +9,11 @@ function test(name, fn) { fn(); n++; console.log('ok', name); }
 test('単語データ: 重複はまとめ、空や壊れた行は無い', function () {
   var ws = C.parseWords(W.WORD_RAW, W.WORD_STAGES);
   assert(ws.length > 500, ws.length);
-  ['I', 'go', 'apple', 'dog', 'happy'].forEach(function (x) { assert(!ws.some(function (w) { return w.en === x; }), x + ' は当たり前の語なので入れない'); });
+  ['I', 'go', 'apple', 'dog', 'happy', 'busy', 'cheap', 'teacher', 'introduce'].forEach(function (x) { assert(!ws.some(function (w) { return w.en === x; }), x + ' は当たり前の語なので入れない'); });
   var ids = new Set(ws.map(function (w) { return w.id; })); assert.strictEqual(ids.size, ws.length);
   ws.forEach(function (w) { assert(w.en && w.ja, JSON.stringify(w)); });
-  var work = ws.find(function (w) { return w.en === 'work'; }); assert(/働く/.test(work.ja) && /仕事/.test(work.ja));
+  assert.strictEqual(ws[0].stage, 'D'); ['commute', 'get over', 'put up with'].forEach(function (x) { assert(ws.some(function (w) { return w.en === x; }), x); });
+  var tr = ws.find(function (w) { return w.en === 'transfer'; }); assert(/乗り換える/.test(tr.ja) && /異動/.test(tr.ja));
 });
 test('例文・素材', function () {
   var ss = C.parseSentences(W.SENTENCE_RAW); assert(ss.length >= 90);
@@ -41,14 +42,14 @@ test('完全習得は両方向で21日以上', function () {
   assert.strictEqual(C.wordLevel(r, p), 2); p.ivl = 21; assert.strictEqual(C.wordLevel(r, p), 3);
   assert.strictEqual(C.wordLevel(null, null), 0); assert.strictEqual(C.wordLevel({ state: 'learning' }), 1);
 });
-test('逆算: (3000語 − 当たり前の400語) / 168日 ≒ 16語、遅れは上乗せ、復習の渋滞で減らす', function () {
-  assert.strictEqual(C.newPerDay({ day: 0, introduced: 0 }).n, 16);
-  assert.strictEqual(C.newPerDay({ day: 0, introduced: 0, plan: { known: 0 } }).n, 18);
-  assert.strictEqual(C.newPerDay({ day: 100, introduced: 1000 }).n, 24);
+test('逆算: (4000語 − 既知1500語) / 168日 ≒ 15語、遅れは上乗せ、復習の渋滞で減らす', function () {
+  assert.strictEqual(C.newPerDay({ day: 0, introduced: 0 }).n, 15);
+  assert.strictEqual(C.newPerDay({ day: 0, introduced: 0, plan: { target: 3000, known: 0 } }).n, 18);
+  assert.strictEqual(C.newPerDay({ day: 100, introduced: 1000 }).n, 23);
   assert.strictEqual(C.newPerDay({ day: 100, introduced: 0 }).n, 35);
   assert(C.newPerDay({ day: 0, introduced: 0, dueCount: 300 }).n < 10);
   assert.strictEqual(C.newPerDay({ day: 170, introduced: 100 }).n, 0);
-  assert.strictEqual(C.newPerDay({ day: 10, introduced: 3000 }).n, 0);
+  assert.strictEqual(C.newPerDay({ day: 10, introduced: 2500 }).n, 0);
 });
 test('段階', function () { assert.strictEqual(C.phaseOf(0).index, 0); assert.strictEqual(C.phaseOf(60).index, 2); assert.strictEqual(C.phaseOf(181).index, 5); assert(C.phaseOf(200).done); });
 test('文の採点: 短縮形・句読点・大文字を無視', function () {
