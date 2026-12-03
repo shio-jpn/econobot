@@ -1600,7 +1600,7 @@
     if (d === 'loading') return h + '<section><p class="sub">' + esc(sym) + ' を読み込み中…</p></section>';
     if (d === 'none') {
       var sg = stockMatches(arg);
-      return h + '<section><h2>' + ico('search') + '「' + esc(arg) + '」は対象の銘柄にありません</h2><p>今は米国と日本の主要な約250銘柄(日本は約150)と人気のETF約30本を毎朝判断しています。' + (sg.length ? '近い候補:' : '') + '</p>' + (sg.length ? '<div class="chips">' + sg.map(function (x) { return '<a class="chip" href="#stock-' + x.sym + '">' + esc(x.sym) + ' ' + esc(x.name) + '</a>'; }).join('') + '</div>' : '') + '</section>';
+      return h + '<section><h2>' + ico('search') + '「' + esc(arg) + '」は対象の銘柄にありません</h2><p>今は米国(約230)と日本(約190)の各業種の主要な約420銘柄と、人気のETF約30本を毎朝判断しています。' + (sg.length ? '近い候補:' : '') + '</p>' + (sg.length ? '<div class="chips">' + sg.map(function (x) { return '<a class="chip" href="#stock-' + x.sym + '">' + esc(x.sym) + ' ' + esc(x.name) + '</a>'; }).join('') + '</div>' : '') + '</section>';
     }
     var i = d.ind || {}, v = d.val || {}, j = d.judge || {}, sc = d.sec || {}, cur = d.cur === 'JPY' ? '円' : d.cur === 'USD' ? 'ドル' : (d.cur || '');
     // 1. ティッカー
