@@ -1,0 +1,207 @@
+/* 半年英語 — 画面に依存しない中身(ブラウザと node のテストの両方で動く)
+   1. データの読み込み(単語・例文)
+   2. 間隔反復(SM-2 を元にした4段階の採点)と「完全習得」の判定
+   3. 半年からの逆算(1日の新出語数・復習量・今いる段階)
+   4. 文の採点(言った・書いた英語と手本の近さ) */
+(function (root) {
+  'use strict';
+  var DAY = 86400000;
+
+  /* ---------- 1. データ ---------- */
+  function parseWords(raw, stages) {
+    var out = [], seen = {};
+    stages.forEach(function (s) {
+      (raw[s.id] || '').split('\n').forEach(function (line) {
+        line = line.trim(); if (!line) return;
+        var i = line.lastIndexOf(':');            // 英語側に : が無い前提。意味の側は最後の : の後
+        if (i <= 0) return;
+        var en = line.slice(0, i).trim(), ja = line.slice(i + 1).trim();
+        var key = en.toLowerCase();
+        if (seen[key]) {                          // 同じ語(fall=落ちる/秋 など)は意味をまとめて1枚に
+          if (seen[key].ja.indexOf(ja) < 0) seen[key].ja += ' / ' + ja;
+          return;
+        }
+        seen[key] = { id: 'w:' + key, en: en, ja: ja, stage: s.id };
+        out.push(seen[key]);
+      });
+    });
+    return out;
+  }
+  function parseCsv(text, stage) {               // 「英語,意味」または「英語<TAB>意味」を1行ずつ
+    var out = [];
+    String(text || '').split(/\r?\n/).forEach(function (line) {
+      var m = line.split(/\t|,(?=(?:[^"]*"[^"]*")*[^"]*$)/);
+      if (m.length < 2) return;
+      var en = m[0].replace(/^"|"$/g, '').trim(), ja = m.slice(1).join(' ').replace(/"/g, '').trim();
+      if (!en || !ja || /^(word|english|英語)$/i.test(en)) return;
+      out.push({ id: 'w:' + en.toLowerCase(), en: en, ja: ja, stage: stage || 'X' });
+    });
+    return out;
+  }
+  function parseSentences(raw) {
+    var out = [];
+    raw.split('\n').forEach(function (line, n) {
+      var p = line.trim().split('|'); if (p.length < 3) return;
+      out.push({ id: 's:' + n, g: +p[0], ja: p[1], en: p[2].split(' / ')[0], alt: p[2].split(' / ') });
+    });
+    return out;
+  }
+
+  // 例文: 「単語|例文|訳」。例文の [ ] がその語(活用形を含む)
+  function parseExamples(raw) {
+    var out = {};
+    String(raw || '').split('\n').forEach(function (line) {
+      var p = line.trim().split('|'); if (p.length !== 3) return;
+      out[p[0].trim().toLowerCase()] = { en: p[1].trim(), ja: p[2].trim() };
+    });
+    return out;
+  }
+  function exParts(en) {          // [ ] を目印に、地の文と語の部分に分ける
+    var parts = [], re = /\[([^\]]+)\]/g, last = 0, m;
+    while ((m = re.exec(en))) { if (m.index > last) parts.push({ t: en.slice(last, m.index) }); parts.push({ t: m[1], hit: true }); last = re.lastIndex; }
+    if (last < en.length) parts.push({ t: en.slice(last) });
+    return parts;
+  }
+  function exPlain(en) { return exParts(en).map(function (p) { return p.t; }).join(''); }
+  function exAnswer(en) { return exParts(en).filter(function (p) { return p.hit; }).map(function (p) { return p.t; }).join(' '); }
+
+  /* ---------- 2. 間隔反復 ----------
+     grade: 1=もう一度(忘れた) 2=難しい 3=できた 4=簡単
+     学習中(learning)は 1分→10分 の短い間隔で、翌日へ卒業。復習(review)は 間隔×ease で伸ばす。
+     忘れたら学習中に戻し、ease を下げる(苦手な語ほど頻繁に出る)。 */
+  var STEPS = [1, 10];                 // 分
+  var MASTER_DAYS = 21;                // 両方向で 21日以上の間隔に到達 = 完全習得(3週間あけても思い出せる)
+  function newCard(id, dir, now) {
+    return { id: id, dir: dir, state: 'new', step: 0, ivl: 0, ease: 2.5, due: now || 0, reps: 0, lapses: 0, last: 0 };
+  }
+  function review(card, grade, now) {
+    var c = Object.assign({}, card);
+    c.reps++; c.last = now;
+    if (c.state === 'new' || c.state === 'learning' || c.state === 'relearning') {
+      if (grade === 1) { c.step = 0; c.due = now + STEPS[0] * 60000; if (c.state === 'new') c.state = 'learning'; return c; }
+      if (grade === 4) { c.ivl = c.state === 'relearning' ? Math.max(2, Math.round(c.ivl * 1.5)) : 4; c.state = 'review'; c.due = now + c.ivl * DAY; return c; }
+      if (grade === 2) { c.due = now + STEPS[Math.min(c.step, STEPS.length - 1)] * 60000 * 1.5; if (c.state === 'new') c.state = 'learning'; return c; }
+      c.step++;
+      if (c.step >= STEPS.length) {
+        var wasRe = c.state === 'relearning';
+        c.state = 'review'; c.ivl = wasRe ? Math.max(1, Math.round(c.ivl)) : 1; c.due = now + c.ivl * DAY;
+      } else { c.state = c.state === 'new' ? 'learning' : c.state; c.due = now + STEPS[c.step] * 60000; }
+      return c;
+    }
+    // review
+    var overdue = Math.max(0, (now - card.due) / DAY);
+    if (grade === 1) {
+      c.lapses++; c.ease = Math.max(1.3, c.ease - 0.2); c.ivl = Math.max(1, c.ivl * 0.3);
+      c.state = 'relearning'; c.step = 0; c.due = now + STEPS[0] * 60000; return c;
+    }
+    if (grade === 2) { c.ease = Math.max(1.3, c.ease - 0.15); c.ivl = Math.max(c.ivl + 1, c.ivl * 1.2); }
+    if (grade === 3) { c.ivl = Math.max(c.ivl + 1, (c.ivl + overdue / 2) * c.ease); }
+    if (grade === 4) { c.ease += 0.15; c.ivl = Math.max(c.ivl + 2, (c.ivl + overdue) * c.ease * 1.3); }
+    c.ivl = Math.min(c.ivl, 365);
+    c.due = now + Math.round(c.ivl) * DAY;
+    return c;
+  }
+  function markKnown(card, now) {      // 「もう知っている」: いきなり4日後の確認へ。そこで言えなければ通常の学習に戻る
+    var c = Object.assign({}, card);
+    c.state = 'review'; c.ivl = 4; c.due = now + 4 * DAY; c.reps++; c.last = now; c.known = true;
+    return c;
+  }
+  function preview(card, now) {        // 各ボタンを押した時の次回(ボタンに「10分」「3日」と出す)
+    return [1, 2, 3, 4].map(function (g) { return review(card, g, now).due - now; });
+  }
+  function fmtIvl(ms) {
+    var m = ms / 60000;
+    if (m < 60) return Math.max(1, Math.round(m)) + '分';
+    if (m < 1440) return Math.round(m / 60) + '時間';
+    var d = m / 1440;
+    if (d < 31) return Math.round(d) + '日';
+    if (d < 365) return Math.round(d / 30) + 'か月';
+    return (d / 365).toFixed(1) + '年';
+  }
+  // 単語の習得度: 0 未学習 / 1 学習中 / 2 定着中(認識できる) / 3 完全習得(日→英も 21日以上)
+  function wordLevel(rec, prod) {
+    if (!rec || rec.state === 'new') return 0;
+    if (rec.state !== 'review') return 1;
+    if (rec.ivl >= MASTER_DAYS && prod && prod.state === 'review' && prod.ivl >= MASTER_DAYS) return 3;
+    return 2;
+  }
+
+  /* ---------- 3. 半年からの逆算 ----------
+     目標語数(既定 3,000語 = 話し言葉の約95%をカバー)を、最後の2週間(仕上げ・新出なし)を除いた日数で割る。
+     遅れた日は残りの日に自動で上乗せ、ただし1日の上限(既定35語)と復習の渋滞(期限切れが多い日は新出を減らす)で抑える。 */
+  var PLAN = { days: 182, finalDays: 14, target: 4000, known: 1500, maxNew: 35, minNew: 5, reviewCap: 250 };
+  function dayIndex(startMs, now) { return Math.floor((startOfDay(now) - startOfDay(startMs)) / DAY); }
+  function startOfDay(ms) { var d = new Date(ms); d.setHours(0, 0, 0, 0); return d.getTime(); }
+  function newPerDay(opts) {
+    var p = Object.assign({}, PLAN, opts.plan || {});
+    var day = opts.day, introduced = opts.introduced, dueCount = opts.dueCount || 0;
+    var newDays = p.days - p.finalDays;
+    var remainDays = Math.max(1, newDays - day);
+    var remainWords = Math.max(0, p.target - p.known - introduced);   // 中学英語と当たり前の語(約1,500語)は最初から知っている数に入れる
+    if (day >= newDays) return { n: 0, base: 0, reason: '仕上げ期間: 新出なし。復習とアウトプットに集中' };
+    var base = Math.ceil(remainWords / remainDays);
+    var n = Math.max(p.minNew, Math.min(p.maxNew, base));
+    var reason = '残り' + remainWords + '語 ÷ 残り' + remainDays + '日';
+    if (dueCount > p.reviewCap) { n = Math.max(0, Math.round(n * 0.3)); reason += '(復習が' + dueCount + '枚たまっているので新出を減らす)'; }
+    else if (dueCount > p.reviewCap * 0.6) { n = Math.round(n * 0.6); reason += '(復習が多めなので新出を控えめに)'; }
+    if (remainWords === 0) { n = 0; reason = '目標語数に到達。復習で「完全習得」を増やす'; }
+    return { n: n, base: base, reason: reason };
+  }
+  function estimateReviews(nNew) {     // 定常状態の目安: 1日の復習 ≒ 新出 × 8(2方向で) 。1枚 6〜8秒
+    var reviews = nNew * 8; return { reviews: reviews, minutes: Math.round((reviews * 7 + nNew * 20) / 60) };
+  }
+  // 6か月の段階。週で切る
+  var PHASES = [
+    { from: 0,   to: 28,  name: '1か月目: 土台(中学文法の型を反射に)', grammar: [1, 8],  out: '書き写し + 3文日記', speak: 'シャドーイングはゆっくり(0.8倍)で', talk: 0 },
+    { from: 28,  to: 56,  name: '2か月目: 型を増やす(不定詞〜仮定法)', grammar: [1, 16], out: '3文日記 → 5文日記', speak: '音読 → シャドーイング(等速)', talk: 0 },
+    { from: 56,  to: 91,  name: '3か月目: 混ぜて言う(瞬間英作文の総合)', grammar: [1, 16], out: '5文日記 + 30秒の独り言', speak: 'シャドーイング + 会話を始める(週2)', talk: 2 },
+    { from: 91,  to: 119, name: '4か月目: かたまりで話す(チャンク)', grammar: [1, 16], out: '1分の独り言(録音して聞き直す)', speak: 'オンライン英会話 週3', talk: 3 },
+    { from: 119, to: 154, name: '5か月目: 言い直す(素材を自分の言葉で)', grammar: [1, 16], out: 'リテル: 素材を見ずに1分で説明', speak: 'オンライン英会話 週5', talk: 5 },
+    { from: 154, to: 182, name: '6か月目: 仕上げ(新出を止めて定着)', grammar: [1, 16], out: '2分スピーチ + 会話の振り返り', speak: 'オンライン英会話 毎日', talk: 7 }
+  ];
+  function phaseOf(day) {
+    for (var i = 0; i < PHASES.length; i++) if (day < PHASES[i].to) return Object.assign({ index: i }, PHASES[i]);
+    return Object.assign({ index: PHASES.length - 1, done: true }, PHASES[PHASES.length - 1]);
+  }
+
+  /* ---------- 4. 文の採点 ---------- */
+  var CONTRACT = { "i'm": 'i am', "you're": 'you are', "he's": 'he is', "she's": 'she is', "it's": 'it is', "we're": 'we are',
+    "they're": 'they are', "don't": 'do not', "doesn't": 'does not', "didn't": 'did not', "isn't": 'is not', "aren't": 'are not',
+    "wasn't": 'was not', "can't": 'can not', "cannot": 'can not', "won't": 'will not', "i'll": 'i will', "you'll": 'you will', "i've": 'i have',
+    "haven't": 'have not', "wouldn't": 'would not', "what's": 'what is', "that's": 'that is', "there's": 'there is', "let's": 'let us', "i'd": 'i would' };
+  function tokens(s) {
+    s = String(s || '').toLowerCase().replace(/[’‘]/g, "'").replace(/[^a-z0-9' ]+/g, ' ');
+    var out = [];
+    s.split(/\s+/).forEach(function (w) { if (!w) return; (CONTRACT[w] || w).split(' ').forEach(function (x) { out.push(x); }); });
+    return out;
+  }
+  function diffWords(target, said) {             // 単語単位の最長共通部分列で、手本の語ごとに 合っている/抜けた を返す
+    var a = tokens(target), b = tokens(said), n = a.length, m = b.length, dp = [], i, j;
+    for (i = 0; i <= n; i++) { dp.push(new Array(m + 1).fill(0)); }
+    for (i = n - 1; i >= 0; i--) for (j = m - 1; j >= 0; j--) dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+    var res = [], extra = []; i = 0; j = 0;
+    while (i < n && j < m) {
+      if (a[i] === b[j]) { res.push({ w: a[i], ok: true }); i++; j++; }
+      else if (dp[i + 1][j] >= dp[i][j + 1]) { res.push({ w: a[i], ok: false }); i++; }
+      else { extra.push(b[j]); j++; }
+    }
+    for (; i < n; i++) res.push({ w: a[i], ok: false });
+    for (; j < m; j++) extra.push(b[j]);
+    var lcs = dp[0][0];
+    var score = n + m === 0 ? 0 : Math.round(200 * lcs / (n + m));   // 0〜100(手本と言った文の両方に対する一致の割合)
+    return { words: res, extra: extra, score: score };
+  }
+  function bestMatch(alts, said) {
+    var best = null;
+    alts.forEach(function (t) { var d = diffWords(t, said); if (!best || d.score > best.score) { best = d; best.target = t; } });
+    return best;
+  }
+  function gradeFromScore(score) { return score >= 95 ? 3 : score >= 75 ? 2 : 1; }
+
+  var api = { DAY: DAY, STEPS: STEPS, MASTER_DAYS: MASTER_DAYS, PLAN: PLAN, PHASES: PHASES,
+    parseWords: parseWords, parseCsv: parseCsv, parseSentences: parseSentences, parseExamples: parseExamples, exParts: exParts, exPlain: exPlain, exAnswer: exAnswer,
+    newCard: newCard, review: review, markKnown: markKnown, preview: preview, fmtIvl: fmtIvl, wordLevel: wordLevel,
+    dayIndex: dayIndex, startOfDay: startOfDay, newPerDay: newPerDay, estimateReviews: estimateReviews, phaseOf: phaseOf,
+    tokens: tokens, diffWords: diffWords, bestMatch: bestMatch, gradeFromScore: gradeFromScore };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Core = api;
+})(this);

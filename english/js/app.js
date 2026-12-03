@@ -1,0 +1,826 @@
+/* 半年英語 — 画面
+   今日 / 単語(間隔反復) / 瞬間英作文 / 素材(聞く→音読→シャドーイング→書き写し→ディクテーション) / 話す・書く / 計画 */
+(function () {
+  'use strict';
+  var C = window.Core, KEY = 'hantoshi-eigo-v1';
+  var $ = function (s, el) { return (el || document).querySelector(s); };
+  var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+
+  /* ---------- 保存 ---------- */
+  var S = load();
+  function blank() {
+    return { v: 1, start: C.startOfDay(Date.now()), cards: {}, sent: {}, log: {}, extra: [], mine: [],
+      settings: { target: 4000, known: 1500, dataVer: 2, rate: 0.9, maxNew: 35, sentNew: 5, theme: '', train: false, mute: false } };
+  }
+  function load() {
+    try { var s = JSON.parse(localStorage.getItem(KEY)); if (s && s.v) { var b = blank(); s.settings = migrate(Object.assign(b.settings, s.settings || {})); return Object.assign(b, s); } } catch (e) {}
+    return blank();
+  }
+  /* 保存は2か所: この端末(すぐ・オフラインでも)と、claude.ai で開いた時はアカウントのクラウド(本人だけが読める場所)。
+     クラウドは 256KB/文書 の上限があるので、カードを8つの束に分け、変わった束だけを1.5秒まとめて書く。 */
+  var CAP = {}, cloudDirty = {}, cloudTimer = null, cloudBusy = false, SHARDS = 8;
+  function shardOf(id) { var h = 0; for (var i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) | 0; return Math.abs(h) % SHARDS; }
+  function migrate(st) {   // 単語のレベルを上げた版(2): 目標 4,000語・既知 1,500語に
+    if ((st.dataVer || 1) < 2) { st.target = 4000; st.known = 1500; st.dataVer = 2; }
+    return st;
+  }
+  function save(changedIds) {
+    S.updated = Date.now();
+    try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
+    if (!CAP.home) return;
+    cloudDirty.core = 1;
+    if (changedIds === 'all') { for (var i = 0; i < SHARDS; i++) cloudDirty['c' + i] = 1; }
+    else if (changedIds) [].concat(changedIds).forEach(function (id) { cloudDirty['c' + shardOf(id)] = 1; });
+    clearTimeout(cloudTimer); cloudTimer = setTimeout(flushCloud, 1500);
+  }
+  function coreDoc() { var o = {}; Object.keys(S).forEach(function (k) { if (k !== 'cards') o[k] = S[k]; }); return o; }
+  function shardDoc(n) { var o = {}; Object.keys(S.cards).forEach(function (k) { if (shardOf(k) === n) o[k] = S.cards[k]; }); return { cards: o }; }
+  async function flushCloud() {
+    if (cloudBusy) { cloudTimer = setTimeout(flushCloud, 1000); return; }
+    cloudBusy = true; var todo = cloudDirty; cloudDirty = {};
+    try {
+      for (var k in todo) await CAP.home.doc(k === 'core' ? 'core' : 'cards' + k.slice(1)).set(k === 'core' ? coreDoc() : shardDoc(+k.slice(1)));
+      setSync('クラウドに保存済み');
+    } catch (e) {
+      Object.assign(cloudDirty, todo);
+      setSync(e && e.code === 'quota_exceeded' ? 'クラウドの容量がいっぱいです' : 'クラウドに保存できませんでした(端末には保存済み)');
+    }
+    cloudBusy = false;
+  }
+  function setSync(t) { var el = $('#sync'); if (el) el.textContent = t; }
+  async function initCloud() {          // claude.ai で開いた時だけ。ほかの場所(GitHub Pages 等)では何もしない
+    if (!window.claude || !window.claude.use) return;
+    var all = await Promise.all(['db', 'user', 'dictation', 'tts', 'sample', 'downloads'].map(function (n) { return window.claude.use(n).catch(function () { return null; }); }));
+    CAP.dictation = all[2]; CAP.tts = all[3]; CAP.sample = all[4]; CAP.downloads = all[5];
+    var db = all[0], user = all[1], uid = user && await user.id().catch(function () { return null; });
+    if (db && uid) {
+      var home = db.collection('data/users/' + uid);
+      try {
+        var core = await home.doc('core').get();
+        if (core.exists && (core.data().updated || 0) > (S.updated || 0)) {     // クラウドの方が新しい(別の端末で進めた)
+          var s = Object.assign(blank(), JSON.parse(JSON.stringify(core.data())));
+          s.settings = migrate(Object.assign(blank().settings, s.settings || {})); s.cards = {};
+          var parts = await Promise.all(Array.from({ length: SHARDS }, function (_, i) { return home.doc('cards' + i).get(); }));
+          parts.forEach(function (p) { if (p.exists) Object.assign(s.cards, p.data().cards || {}); });
+          S = s; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
+          buildData(); CAP.home = home; applyTheme(); route(); toast('クラウドの記録を読み込みました');
+        } else { CAP.home = home; if (S.updated) save('all'); }
+        setSync('クラウドに保存されます');
+      } catch (e) { setSync('クラウドに接続できません(端末に保存します)'); }
+    }
+    if (cur && cur !== 'words') route();   // マイクなどのボタンを出し直す
+  }
+  function toast(msg) { var t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(t._h); t._h = setTimeout(function () { t.classList.remove('on'); }, 2200); }
+
+  /* ---------- データ ---------- */
+  var WORDS, WMAP, SENTS, SMAP, EX = {};
+  function buildData() {
+    WORDS = C.parseWords(window.WORD_RAW, window.WORD_STAGES).concat(S.extra || []).concat((S.mine || []).map(function (m) { return Object.assign({ stage: 'M' }, m); }));
+    WMAP = {}; var uniq = [];
+    WORDS.forEach(function (w) { if (!WMAP[w.id]) { WMAP[w.id] = w; uniq.push(w); } });
+    var D = uniq.filter(function (w) { return w.stage === 'D'; }), P = uniq.filter(function (w) { return w.stage === 'P'; }), mix = [];
+    while (D.length || P.length) { mix.push.apply(mix, D.splice(0, 4)); if (P.length) mix.push(P.shift()); }
+    WORDS = mix.concat(uniq.filter(function (w) { return w.stage !== 'D' && w.stage !== 'P'; }));
+    EX = C.parseExamples(window.EXAMPLES_RAW);
+    SENTS = C.parseSentences(window.SENTENCE_RAW); SMAP = {};
+    SENTS.forEach(function (s) { SMAP[s.id] = s; });
+  }
+  buildData();
+
+  function now() { return Date.now(); }
+  function today() { return C.dayIndex(S.start, now()); }
+  function dkey(ms) { var d = new Date(ms || now()); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+  function L() { var k = dkey(); if (!S.log[k]) S.log[k] = { newW: 0, rev: 0, newS: 0, sRev: 0, mat: {}, diary: '', speak: 0, talk: false, ms: 0 }; return S.log[k]; }
+  function endOfToday() { return C.startOfDay(now()) + C.DAY - 1; }
+  function plan() { return { target: +S.settings.target || 4000, known: S.settings.known == null ? 1500 : +S.settings.known, maxNew: +S.settings.maxNew || 35 }; }
+  /* 電車モード: 声を出さず「口パク」で言う前提に切り替える。マイクは使わない。
+     音を出さない(イヤホンなし)の時は、自動の発音も止める */
+  function train() { return !!S.settings.train; }
+  function say(x) { return train() ? '口パクで言う' : x; }
+
+  /* ---------- 音声(読み上げ・聞き取り) ----------
+     英語の発音は、claude.ai で開いた時は Claude の声(ネイティブの自然な発音の音声合成)を第一にする。
+     端末の声は機種でばらつきが大きい(古い・圧縮版の声は機械的)ので、使う時も高品質の声だけを選ぶ。
+     Claude の声は1時間あたりの量に上限があるため、上限に当たった時だけ一時的に端末の声に切り替える。 */
+  var synth = window.speechSynthesis, voice = null, ttsCool = 0, ttsDenied = false;
+  var GOOD = /(Natural|Neural|Enhanced|Premium|Siri|Google US English|Google UK English|Ava|Zoe|Evan|Nathan|Samantha|Allison|Aria|Jenny|Guy|Serena|Daniel)/i;
+  var BAD = /(compact|eSpeak|Fred|Albert|Bad News|Bahh|Bells|Boing|Bubbles|Cellos|Good News|Jester|Organ|Superstar|Trinoids|Whisper|Wobble|Zarvox|Junior|Ralph|Kathy|Princess)/i;
+  function pickVoice() {
+    if (!synth) return;
+    var accent = S.settings.accent === 'gb' ? /en[-_]GB/i : /en[-_]US/i;
+    var vs = synth.getVoices().filter(function (v) { return /^en[-_]/i.test(v.lang) && !BAD.test(v.name); });
+    var score = function (v) { return (accent.test(v.lang) ? 4 : 0) + (GOOD.test(v.name) ? 3 : 0) + (/(Natural|Neural|Enhanced|Premium)/i.test(v.name) ? 3 : 0) + (v.localService ? 0 : 1); };
+    vs.sort(function (x, y) { return score(y) - score(x); });
+    var chosen = vs.find(function (v) { return v.name === S.settings.devVoice; });
+    voice = chosen || vs[0] || null;
+  }
+  if (synth) { pickVoice(); synth.onvoiceschanged = pickVoice; }
+  function claudeVoice() { return !!CAP.tts && !ttsDenied && S.settings.voiceSrc !== 'device' && Date.now() > ttsCool; }
+  function stopAudio() { if (synth) synth.cancel(); if (CAP.tts) CAP.tts.stop().catch(function () {}); }
+  function clampRate(r) { return Math.max(0.7, Math.min(1.5, r || +S.settings.rate || 0.9)); }
+  function deviceSay(text, lang, rate) {
+    return new Promise(function (res) {
+      var en = lang === 'en', v = en ? voice : (synth ? synth.getVoices().find(function (x) { return /^ja/i.test(x.lang); }) : null);
+      if (!synth || (en && !v)) { if (en && !deviceSay.warned) { deviceSay.warned = true; toast('この端末には英語の声がありません。計画 › 設定 › 読み上げ をご覧ください'); } return res(); }
+      synth.cancel();
+      var u = new SpeechSynthesisUtterance(text); u.lang = en ? (S.settings.accent === 'gb' ? 'en-GB' : 'en-US') : 'ja-JP'; if (v) u.voice = v;
+      u.rate = en ? (rate || +S.settings.rate || 0.9) : 1.1;
+      var done = false, fin = function () { if (!done) { done = true; res(); } };
+      u.onend = fin; u.onerror = fin; setTimeout(fin, 4000 + text.length * 250);   // onend が来ない端末の保険
+      synth.speak(u);
+    });
+  }
+  // 1つの文・語を読む。言い終わったら resolve(止められた時も resolve。reject しない)
+  function sayText(text, lang, rate) {
+    var en = lang === 'en';
+    text = en ? String(text).replace(/~/g, 'something').replace(/…/g, '') : String(text).replace(/[〜~]/g, '…');
+    if (train() && S.settings.mute) return Promise.resolve();
+    if (claudeVoice()) {
+      return CAP.tts.speak(text, { language: en ? 'en' : 'ja', voice: S.settings.cvoice || 'buttery', rate: en ? clampRate(rate) : 1.05 }).then(function () {}, function (e) {
+        var c = e && e.code;
+        if (c === 'stopped') return;
+        if (c === 'not_granted') { ttsDenied = true; toast('Claude の声がオフになっています(このページの権限)。端末の声で読みます'); return S.settings.voiceSrc === 'device' ? deviceSay(text, lang, rate) : undefined; }
+        if (c === 'rate_limited') { ttsCool = Date.now() + Math.max(60000, e.retryAfterMs || 0); toast('Claude の声の1時間の上限に達したので、しばらく端末の声で読みます'); }
+        return deviceSay(text, lang, rate);
+      });
+    }
+    return deviceSay(text, lang, rate);
+  }
+  function speak(text, rate, onend, auto) {
+    if (train() && S.settings.mute) { if (!auto) toast('音を出さない設定です(電車モード)。イヤホンをつけたら設定で切り替え'); if (onend) setTimeout(onend, 0); return; }
+    sayText(text, 'en', rate).then(function () { if (onend) onend(); });
+  }
+  // 段落を続けて読む(Claude の声では1回の呼び出しにまとめ、文ごとに onLine で印を動かす)
+  function speakLines(lines, rate, onLine, onDone) {
+    if (train() && S.settings.mute) { toast('音を出さない設定です(電車モード)'); return; }
+    if (claudeVoice()) {
+      var off = CAP.tts.onLine(function (e) { onLine(+e.id); });
+      CAP.tts.speak(lines.map(function (t, i) { return { text: t.trim(), id: String(i), language: 'en' }; }), { voice: S.settings.cvoice || 'buttery', rate: clampRate(rate) })
+        .then(function () { off(); onDone(); }, function (e) { off(); if (e && e.code === 'stopped') return onDone(); seq(0); });
+      return;
+    }
+    function seq(i) { if (i >= lines.length) return onDone(); onLine(i); deviceSay(lines[i], 'en', rate).then(function () { if (lines._stop) return; seq(i + 1); }); }
+    seq(0);
+  }
+  var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  function canListen() { return !train() && !!(CAP.dictation || (!window.claude && SR)); }   // claude.ai の中ではブラウザのマイクは使えないので、claude の音声入力だけ
+  function listen(opts) {          // 聞き取り。opts.onText(最終文)。戻り値の stop() で止める(claude.ai の音声入力は止めるまで聞き続ける)
+    if (CAP.dictation) {
+      var D = CAP.dictation, fin = '', began = false, offs = [];
+      var end = function (reason) {
+        offs.forEach(function (f) { f(); }); offs = [];
+        if (reason && !/stopped|viewer_stopped|hidden/.test(reason)) toast(reason === 'not_granted' ? 'マイクが許可されていません。入力で答えてください' : '聞き取りが使えませんでした(' + reason + ')');
+        if (opts.onText) opts.onText(fin.trim());
+      };
+      offs.push(D.onPartial(function (e) { if (opts.onInterim) opts.onInterim((fin + e.text).trim()); }));
+      offs.push(D.onFinal(function (e) { fin += e.text; if (opts.onInterim) opts.onInterim(fin.trim()); }));
+      offs.push(D.onState(function (e) { if (e.state !== 'idle') began = true; else if (began) end(e.reason); }));
+      D.start({ language: 'en' }).catch(function (err) { if (!began) end(err && err.code); });
+      return { stop: function () { D.stop().catch(function () {}); } };
+    }
+    if (!SR || window.claude) { toast('この端末では音声の聞き取りが使えません(Chrome / Safari で使えます)。下の欄に入力してください'); return null; }
+    var r = new SR(); r.lang = 'en-US'; r.interimResults = true; r.continuous = !!opts.continuous; r.maxAlternatives = 1;
+    var finalText = '';
+    r.onresult = function (e) {
+      var interim = '';
+      for (var i = e.resultIndex; i < e.results.length; i++) {
+        if (e.results[i].isFinal) finalText += e.results[i][0].transcript + ' '; else interim += e.results[i][0].transcript;
+      }
+      if (opts.onInterim) opts.onInterim((finalText + interim).trim());
+    };
+    r.onerror = function (e) { if (e.error !== 'no-speech' && e.error !== 'aborted') toast('聞き取りのエラー: ' + e.error); };
+    r.onend = function () { if (opts.onText) opts.onText(finalText.trim()); };
+    try { r.start(); } catch (e) { return null; }
+    return r;
+  }
+
+  /* ---------- 単語の出題 ---------- */
+  function cardsOfWord(w) { return { r: S.cards[w.id + ':r'], p: S.cards[w.id + ':p'] }; }
+  function introducedCount() { var n = 0; WORDS.forEach(function (w) { if (S.cards[w.id + ':r']) n++; }); return n; }
+  function dueCards(limitMs) {
+    var out = [];
+    Object.keys(S.cards).forEach(function (k) { var c = S.cards[k]; if (c.state !== 'new' && c.due <= limitMs && WMAP[k.slice(0, -2)]) out.push(c); });
+    return out.sort(function (a, b) { return a.due - b.due; });
+  }
+  function quota() {
+    var due = dueCards(endOfToday()).length;
+    return C.newPerDay({ day: today(), introduced: introducedCount() - L().newW, dueCount: due, plan: plan() });
+  }
+  function unlockProduction() {    // 英→日 が3日以上の間隔に育った語に、日→英(言える・書ける)のカードを足す(1日40枚まで)
+    var added = 0, t = now();
+    WORDS.forEach(function (w) {
+      if (added >= 40) return;
+      var r = S.cards[w.id + ':r'];
+      if (r && r.state === 'review' && r.ivl >= 3 && !S.cards[w.id + ':p']) { var c = C.newCard(w.id + ':p', 'p', t); c.state = 'learning'; c.due = t; S.cards[c.id] = c; added++; }
+    });
+    if (added) save('all');
+  }
+  function nextWordCard() {
+    var t = now(), log = L(), q = quota();
+    var due = dueCards(t);
+    if (due.length) return { card: due[0], kind: 'due' };
+    if (log.newW < q.n) {
+      var w = WORDS.find(function (x) { return !S.cards[x.id + ':r']; });
+      if (w) return { card: C.newCard(w.id + ':r', 'r', t), kind: 'new' };
+    }
+    var soon = dueCards(t + 20 * 60000).filter(function (c) { return c.state !== 'review'; });   // 学習中のものは少し早めに出してよい
+    if (soon.length) return { card: soon[0], kind: 'early' };
+    return null;
+  }
+
+  /* ---------- 画面の切り替え ---------- */
+  var views = {}, cur = '';
+  function route() {
+    var v = (location.hash || '#today').slice(1).split('/')[0];
+    if (!views[v]) v = 'today';
+    cur = v;
+    document.querySelectorAll('nav.tabs a').forEach(function (a) { a.classList.toggle('on', a.dataset.v === v); });
+    stopAudio();
+    if (v !== 'listen' && LP.on) { LP.on = false; LP.token++; releaseWake(); }
+    var d = today();
+    var tb = $('#trainBtn');
+    if (!tb) { tb = document.createElement('button'); tb.id = 'trainBtn'; tb.className = 'icon small'; $('header.top').appendChild(tb); tb.onclick = function () { S.settings.train = !S.settings.train; save(); toast(train() ? '電車モード: 口パクで練習します' : '声を出す練習に戻しました'); route(); }; }
+    tb.textContent = train() ? '🚃 電車モード中' : '🚃 電車モード'; tb.classList.toggle('primary', train());
+    $('#dayLabel').textContent = d < 0 ? '開始前' : d >= 182 ? '半年を完走(' + (d + 1) + '日目)' : (d + 1) + '日目 / 182日';
+    views[v]($('#view'));
+    window.scrollTo(0, 0);
+  }
+  window.addEventListener('hashchange', route);
+  var origTheme = document.documentElement.getAttribute('data-theme');   // claude.ai が付ける表示テーマは、設定で選ばない限り触らない
+  function applyTheme() { var t = S.settings.theme || origTheme; if (t) document.documentElement.setAttribute('data-theme', t); else document.documentElement.removeAttribute('data-theme'); }
+  applyTheme();
+
+  /* ---------- 今日 ---------- */
+  function vocabLevels() {
+    var c = [0, 0, 0, 0];
+    WORDS.forEach(function (w) { var x = cardsOfWord(w); c[C.wordLevel(x.r, x.p)]++; });
+    return c;
+  }
+  function levelBar(c, total) {
+    total = total || c.reduce(function (a, b) { return a + b; }, 0) || 1;
+    return '<div class="bar">' + [3, 2, 1].map(function (i) { return '<i style="width:' + (100 * c[i] / total) + '%;background:var(--l' + i + ')"></i>'; }).join('') + '</div>' +
+      '<div class="legend"><span><b style="background:var(--l3)"></b>完全習得 ' + c[3] + '</span><span><b style="background:var(--l2)"></b>定着中 ' + c[2] + '</span><span><b style="background:var(--l1)"></b>学習中 ' + c[1] + '</span><span><b style="background:var(--l0)"></b>未学習 ' + c[0] + '</span></div>';
+  }
+  function streak() {
+    var n = 0, d = new Date(); d.setHours(12);
+    for (;;) { var l = S.log[dkey(d.getTime())]; if (l && (l.rev + l.newW + l.sRev + l.newS > 0)) { n++; d.setDate(d.getDate() - 1); } else break; }
+    return n;
+  }
+  function passageOfDay() { var d = Math.max(0, today()); return { i: d % PASSAGES.length, p: PASSAGES[d % PASSAGES.length] }; }
+
+  views.today = function (el) {
+    var d = Math.max(0, today()), ph = C.phaseOf(d), log = L(), q = quota(), due = dueCards(endOfToday()).length;
+    var est = C.estimateReviews(q.n), lv = vocabLevels(), pd = passageOfDay();
+    var nw = nextWordCard(), ns = nextSentence();
+    var wordsDone = !nw || nw.kind === 'early';
+    var sDone = log.newS + log.sRev > 0 && (!ns || ns.kind === 'early');
+    var matDone = Object.keys(log.mat).length >= 4;
+    var outDone = (log.diary || '').trim().split(/\s+/).length >= 15 || log.speak > 0;
+    var tasks = [
+      { href: '#words', done: wordsDone, t: '① 単語(間隔反復)', d: '新出 ' + log.newW + '/' + q.n + '語・残りの復習 ' + dueCards(endOfToday()).length + '枚 ・約' + est.minutes + '分' },
+      { href: '#flash', done: sDone, t: '② 瞬間英作文', d: '日本語を見て2〜3秒で英語を' + (train() ? '口パクで言う' : '口に出す') + ' ・約10分(今日 ' + (log.newS + log.sRev) + '文)' },
+      { href: '#material', done: matDone, t: '③ 今日の素材「' + pd.p.t + '」', d: '聞く→音読→シャドーイング→書き写し→ディクテーション ・約15分' },
+      { href: '#output', done: outDone, t: '④ 話す・書く(アウトプット)', d: ph.out + ' ・約10分' }
+    ];
+    if (train()) tasks.push({ href: '#output', done: !!log.aloud, t: '+ 家で声を出す(5分)', d: '電車でできない分: 今日の素材を1回音読+独り言を1回、実際に声で(マイクで聞き取れるか確認)', aloud: 1 });
+    if (ph.talk) tasks.push({ href: '#output', done: log.talk, t: '⑤ 人と話す', d: ph.speak + '(25分)。言えなかった表現を単語帳に入れる' });
+    var doneN = tasks.filter(function (x) { return x.done; }).length;
+    el.innerHTML =
+      '<div class="card"><div class="row"><span class="tag">' + esc(ph.name.split(':')[0]) + '</span><b class="grow">' + esc(ph.name.split(': ')[1] || '') + '</b></div>' +
+      '<div class="phase">' + C.PHASES.map(function (p, i) { return '<i class="' + (i < ph.index ? 'past' : i === ph.index ? 'now' : '') + '"></i>'; }).join('') + '</div>' +
+      '<div class="kpi"><div><b>' + (d + 1) + '</b><span>日目 / 182</span></div><div><b>' + streak() + '</b><span>日連続</span></div><div><b>' + lv[3] + '</b><span>完全習得の語</span></div></div></div>' +
+      '<div class="card"><h2>今日のメニュー <span class="muted small">' + doneN + '/' + tasks.length + '</span></h2>' +
+      tasks.map(function (x) { if (x.aloud) return '<div class="task' + (x.done ? ' done' : '') + '" id="aloudTask" style="cursor:pointer"><span class="chk">' + (x.done ? '✓' : '') + '</span><span class="grow"><span class="t">' + esc(x.t) + '</span><br><span class="d">' + esc(x.d) + '</span></span></div>'; return '<a class="task' + (x.done ? ' done' : '') + '" href="' + x.href + '" style="color:inherit;text-decoration:none"><span class="chk">' + (x.done ? '✓' : '') + '</span><span class="grow"><span class="t">' + esc(x.t) + '</span><br><span class="d">' + esc(x.d) + '</span></span><span class="muted">›</span></a>'; }).join('') +
+      '<p class="muted small" style="margin:8px 0 0">新出の数: ' + esc(q.reason) + '。忙しい日は①と②だけでも、毎日続けることを優先。</p></div>' +
+      '<div class="card"><h2>語彙(' + WORDS.length + '語中)</h2>' + levelBar(lv) +
+      '<p class="muted small" style="margin:8px 0 0">完全習得 = 英→日 と 日→英(つづりまで)の両方を、3週間あけても思い出せた語。目標 ' + plan().target + '語(日常会話・ドラマの約95%以上)のうち、中学英語と当たり前の語 約' + plan().known + '語は既に知っているものとして省き、日常生活で使う語から出しています。' +
+      (WORDS.length < plan().target - plan().known ? '<br>収録は' + WORDS.length + '語。残りは<a href="#plan">計画 › 単語を追加</a>から足せます。' : '') + '</p></div>' +
+      (train() ? '<div class="note"><b>電車モード</b>: ①②④は口パクで、③の聞く練習はイヤホンで。声でしか鍛えられない発音と声の出し方は、「家で声を出す(5分)」で補います。</div>' : '') +
+      (due > C.PLAN.reviewCap ? '<div class="warnbox">復習が' + due + '枚たまっています。今日は新出を減らして、復習を先に片づけましょう(自動で調整しています)。</div>' : '');
+    el.insertAdjacentHTML('beforeend', '<a class="card" href="#listen" style="display:block;color:inherit;text-decoration:none"><h2 style="margin:0">🎧 耳で復習(画面を見ない)</h2><p class="muted small" style="margin:4px 0 0">日本語 → 間(口パクで英語を言う)→ 英語、を自動で流す。歩きながら・満員電車で。イヤホン推奨</p></a>');
+    if ($('#aloudTask')) $('#aloudTask').onclick = function () { log.aloud = !log.aloud; save(); route(); };
+  };
+
+  /* ---------- 単語 ---------- */
+  views.words = function (el) {
+    unlockProduction();
+    var item = nextWordCard();
+    var log = L(), q = quota();
+    var head = '<div class="row muted small"><span class="grow">新出 ' + log.newW + '/' + q.n + ' ・ 復習 ' + log.rev + ' 済 ・ 残り ' + dueCards(endOfToday()).length + '</span><a href="#words/list">一覧</a></div>';
+    if ((location.hash || '').indexOf('/list') > 0) return wordList(el);
+    if (!item) {
+      el.innerHTML = head + '<div class="card flash"><div class="mid">今日の単語はおしまい</div><p class="muted">次の復習は ' + nextDueText() + '。<br>続けるなら<a href="#flash">瞬間英作文</a>へ。</p>' +
+        '<button id="more">新出をあと5語だけ増やす</button></div>';
+      $('#more').onclick = function () { log.newW = Math.max(0, log.newW - 5); save(); route(); };
+      return;
+    }
+    var c = item.card, wid = c.id.slice(0, -2), w = WMAP[wid], isP = c.dir === 'p', t = now();
+    var pv = C.preview(c, t), ex = EX[w.en.toLowerCase()];
+    var isNew = item.kind === 'new';
+    // 日→英は、例文がある語は2回に1回「例文の穴埋め」で出す(使い方まで思い出す)
+    var cloze = isP && ex && c.reps % 2 === 1;
+    function exHtml(mode) {   // mode: 'mark' 語を太字 / 'blank' 語を穴に
+      return C.exParts(ex.en).map(function (p) { return p.hit ? (mode === 'blank' ? '<span class="blank">' + '＿'.repeat(Math.min(8, Math.max(3, p.t.length / 2 | 0))) + '</span>' : '<b>' + esc(p.t) + '</b>') : esc(p.t); }).join('');
+    }
+    var answerText = cloze ? C.exAnswer(ex.en) : w.en;
+    var front, back;
+    if (isP && cloze) {
+      front = '<div class="muted small" style="margin-top:14px">意味: ' + esc(w.ja) + '</div><div class="ex" style="font-size:20px">' + exHtml('blank') + '</div><div class="muted small">' + esc(ex.ja) + '</div>';
+      back = '<b style="font-size:24px">' + esc(answerText) + '</b> <button class="icon" id="say2">🔊</button><div class="ex">' + exHtml('mark') + '</div><div id="chk"></div>';
+    } else if (isP) {
+      front = '<div class="big" style="font-size:24px;margin-top:14px">' + esc(w.ja) + '</div>';
+      back = '<b style="font-size:26px">' + esc(w.en) + '</b> <button class="icon" id="say2">🔊</button>' + (ex ? '<div class="ex">' + exHtml('mark') + '</div><div class="muted small">' + esc(ex.ja) + '</div>' : '') + '<div id="chk"></div>';
+    } else {
+      // 初めての語は例文ごと見せて、場面から意味を推測させる。復習では語だけ(意味を思い出す)
+      front = '<div class="big" style="margin-top:14px">' + esc(w.en) + '</div><div style="margin-top:8px"><button class="icon" id="say">🔊 発音</button>' + (ex ? ' <button class="icon" id="sayEx">🔊 例文</button>' : '') + '</div>' +
+        (isNew && ex ? '<div class="ex">' + exHtml('mark') + '</div><div class="muted small">例文から意味を推測してから「答えを見る」</div>' : '');
+      back = '<div style="font-size:21px">' + esc(w.ja) + '</div>' + (ex ? (isNew ? '' : '<div class="ex">' + exHtml('mark') + '</div>') + '<div class="muted small">' + esc(ex.ja) + '</div>' : '');
+    }
+    el.innerHTML = head +
+      '<div class="card flash">' +
+      '<div>' + (isNew ? '<span class="tag">新しい語</span>' : c.state === 'review' ? '<span class="tag">復習</span>' : '<span class="tag warn">' + (c.state === 'relearning' ? '学び直し' : '学習中') + '</span>') +
+      '<span class="tag">' + (cloze ? '穴埋め(使える?)' : isP ? '日→英(言える?)' : '英→日(わかる?)') + '</span><span class="muted small">' + esc(stageName(w.stage)) + '</span></div>' +
+      front +
+      (isP ? '<input type="text" id="ans" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="' + (train() ? '口パクで言ってから、つづりを入力' : '英語を入力(または口で言ってから「答え」)') + '" style="margin-top:14px;text-align:center">' : '') +
+      '<div id="back" class="hide"><div class="ans">' + back + '</div>' +
+      '<div class="grades">' + ['もう一度', '難しい', 'できた', '簡単'].map(function (g, i) { return '<button class="g' + (i + 1) + '" data-g="' + (i + 1) + '">' + g + '<small>' + C.fmtIvl(pv[i]) + '</small></button>'; }).join('') + '</div>' +
+      (isNew ? '<p class="muted small" style="margin:8px 0 0">知らなかった語は「もう一度」でOK。1分後と10分後にもう一度出て、自分で思い出します。</p>' : '') + '</div>' +
+      '<div id="front" style="margin-top:16px" class="row" ><span class="grow"></span>' + (isNew ? '<button id="known">もう知っている</button>' : '') + '<button class="primary" id="show">答えを見る</button><span class="grow"></span></div>' +
+      '</div><p class="muted small">コツ: 答えを見る前に、必ず' + (train() ? '口パクで(唇と舌をしっかり動かして)' : '声に出して') + '答えを出す。思い出そうとする努力そのものが記憶を強くします(検索練習)。</p>';
+    var exSpoken = ex ? C.exPlain(ex.en) : '';
+    if (!isP) {
+      $('#say').onclick = function () { speak(w.en); };
+      if ($('#sayEx')) $('#sayEx').onclick = function () { speak(exSpoken); };
+      if (isNew && ex) speakLines([w.en, exSpoken], null, function () {}, function () {});   // 初めての語は語と例文を続けて
+      else if (c.reps < 2) speak(w.en, null, null, true);
+    }
+    function show() {
+      $('#back').classList.remove('hide'); $('#front').classList.add('hide');
+      if (isP) {
+        if (ex) speakLines([answerText, exSpoken], null, function () {}, function () {}); else speak(w.en, null, null, true);
+        $('#say2').onclick = function () { if (ex) speakLines([answerText, exSpoken], null, function () {}, function () {}); else speak(w.en); };
+        var a2 = ($('#ans').value || '').trim();
+        if (a2) {
+          var target = answerText.replace(/~|…/g, '');
+          var ok = C.tokens(a2).join(' ') === C.tokens(target).join(' ');
+          var sug = ok ? 3 : C.diffWords(target, a2).score >= 70 ? 2 : 1;
+          $('#chk').innerHTML = '<p class="small" style="margin:6px 0 0">' + (ok ? '✓ 正しく書けました' : 'あなた: <span class="diff"><span class="ng">' + esc(a2) + '</span></span>') + '</p>';
+          var b = el.querySelector('.grades [data-g="' + sug + '"]'); if (b) b.classList.add('sug');
+        }
+      } else if (!isNew && ex) speak(exSpoken, null, null, true);
+    }
+    $('#show').onclick = show;
+    if (isP) { $('#ans').focus(); $('#ans').onkeydown = function (e) { if (e.key === 'Enter') show(); }; }
+    if ($('#known')) $('#known').onclick = function () { S.cards[c.id] = C.markKnown(c, now()); log.newW++; save([c.id]); route(); };
+    el.querySelectorAll('.grades button').forEach(function (b) {
+      b.onclick = function () {
+        var g = +b.dataset.g;
+        S.cards[c.id] = C.review(c, g, now());
+        if (item.kind === 'new') log.newW++; else if (c.state === 'review') log.rev++;
+        save([c.id]); route();
+      };
+    });
+  };
+  function stageName(id) { var s = WORD_STAGES.find(function (x) { return x.id === id; }); return s ? s.name : id === 'M' ? '自分の表現' : '追加した語'; }
+  function nextDueText() {
+    var ds = Object.keys(S.cards).map(function (k) { return S.cards[k].due; }).filter(function (x) { return x > now(); }).sort(function (a, b) { return a - b; });
+    return ds.length ? C.fmtIvl(ds[0] - now()) + '後' : '—';
+  }
+  function wordList(el) {
+    var f = (S._f || 'all');
+    var rows = WORDS.map(function (w) { var x = cardsOfWord(w); return { w: w, lv: C.wordLevel(x.r, x.p), r: x.r, p: x.p }; });
+    var filt = rows.filter(function (r) { return f === 'all' || String(r.lv) === f || r.w.stage === f; });
+    el.innerHTML = '<div class="row"><a href="#words">‹ 単語にもどる</a></div><div class="card"><h2>単語の一覧</h2>' + levelBar(vocabLevels()) +
+      '<div class="row" style="margin-top:10px"><select id="f">' +
+      [['all', 'すべて'], ['3', '完全習得'], ['2', '定着中'], ['1', '学習中'], ['0', '未学習']].concat(WORD_STAGES.map(function (s) { return [s.id, s.name]; })).concat([['M', '自分の表現'], ['X', '追加した語']])
+        .map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === f ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div>' +
+      '<p class="muted small">' + filt.length + '語</p><table><tr><th>英語</th><th>意味</th><th>状態</th></tr>' +
+      filt.slice(0, 400).map(function (r) {
+        return '<tr><td><a href="javascript:void 0" data-say="' + esc(r.w.en) + '">' + esc(r.w.en) + '</a></td><td>' + esc(r.w.ja) + '</td><td class="small">' +
+          ['未', '学習中', '定着中', '完全習得'][r.lv] + (r.r && r.r.state === 'review' ? '<br><span class="muted">' + Math.round(r.r.ivl) + '日' + (r.p && r.p.state === 'review' ? '/' + Math.round(r.p.ivl) + '日' : '') + '</span>' : '') + '</td></tr>';
+      }).join('') + '</table>' + (filt.length > 400 ? '<p class="muted small">最初の400語を表示</p>' : '') + '</div>';
+    $('#f').onchange = function () { S._f = this.value; wordList(el); };
+    el.querySelectorAll('[data-say]').forEach(function (a) { a.onclick = function () { speak(a.dataset.say); }; });
+  }
+
+  /* ---------- 瞬間英作文 ---------- */
+  function nextSentence() {
+    var t = now(), log = L(), ph = C.phaseOf(Math.max(0, today()));
+    var due = Object.keys(S.sent).map(function (k) { return S.sent[k]; }).filter(function (c) { return c.due <= t && SMAP[c.id]; }).sort(function (a, b) { return a.due - b.due; });
+    if (due.length) return { card: due[0], kind: 'due' };
+    if (log.newS < (+S.settings.sentNew || 5)) {
+      var s = SENTS.find(function (x) { return !S.sent[x.id] && x.g <= ph.grammar[1]; });
+      if (s) return { card: C.newCard(s.id, 's', t), kind: 'new' };
+    }
+    var soon = Object.keys(S.sent).map(function (k) { return S.sent[k]; }).filter(function (c) { return c.state !== 'review' && c.due <= t + 20 * 60000; });
+    if (soon.length) return { card: soon[0], kind: 'early' };
+    return null;
+  }
+  var timerH = null;
+  views.flash = function (el) {
+    clearInterval(timerH);
+    var item = nextSentence(), log = L();
+    var head = '<div class="row muted small"><span class="grow">今日 ' + (log.newS + log.sRev) + '文 ・ 新しい型 ' + log.newS + '/' + S.settings.sentNew + '</span><a href="#flash/types">型の一覧</a></div>';
+    if ((location.hash || '').indexOf('/types') > 0) return sentTypes(el);
+    if (!item) {
+      el.innerHTML = head + '<div class="card flash"><div class="mid">今日の瞬間英作文はおしまい</div><p class="muted">同じ文を何度も、反射で言えるまで。<br>明日また出ます。</p><button id="more">あと5文やる</button></div>';
+      $('#more').onclick = function () { log.newS = Math.max(0, log.newS - 5); save(); route(); };
+      return;
+    }
+    var c = item.card, s = SMAP[c.id], gname = (GRAMMAR.find(function (g) { return g.id === s.g; }) || {}).name;
+    var pv = C.preview(c, now());
+    el.innerHTML = head + '<div class="card flash"><div><span class="tag">' + esc(gname) + '</span>' + (item.kind === 'new' ? '<span class="tag">初めて</span>' : '') + '</div>' +
+      '<div class="mid" style="margin-top:14px">' + esc(s.ja) + '</div>' +
+      '<div class="timer"><i id="tbar"></i></div>' +
+      '<div class="row" style="justify-content:center"><button id="mic" class="icon">🎤 言う</button><button id="show" class="primary">答え</button></div>' +
+      '<input type="text" id="typed" placeholder="' + (train() ? '口パクで言えたら「答え」。打ちたい時だけ入力' : '(マイクが使えない時は入力)') + '" autocomplete="off" autocapitalize="off" style="margin-top:10px;text-align:center">' +
+      '<div id="heard" class="muted small" style="margin-top:6px"></div>' +
+      '<div id="back" class="hide"><div class="ans"><b>' + esc(s.en) + '</b> <button class="icon" id="say">🔊</button></div>' +
+      (s.alt.length > 1 ? '<div class="muted small">別の言い方: ' + s.alt.slice(1).map(esc).join(' / ') + '</div>' : '') +
+      '<div id="cmp" style="margin-top:8px"></div>' +
+      '<div class="grades">' + ['言えない', 'つかえた', '言えた', '即答'].map(function (g, i) { return '<button class="g' + (i + 1) + '" data-g="' + (i + 1) + '">' + g + '<small>' + C.fmtIvl(pv[i]) + '</small></button>'; }).join('') + '</div>' +
+      '<p class="muted small">「言えた」でも、' + (train() ? '口パクで' : '口に出して') + '3回くり返してから次へ。</p></div></div>' +
+      '<p class="muted small">' + (train() ? '電車モード: 声は出さず、口パクで唇と舌を本番どおりに動かす。頭の中で読むだけ(黙読)にしないこと。' : '') + '日本語を見たら、考え込まずに2〜3秒で英語を口に出す。書くより速く、言うことで「知っている文法」を「使える文法」に変えます。</p>';
+    var t0 = Date.now(), bar = $('#tbar');
+    timerH = setInterval(function () { var p = Math.min(1, (Date.now() - t0) / 3000); bar.style.width = (p * 100) + '%'; if (p >= 1) clearInterval(timerH); }, 50);
+    var said = '';
+    function show() {
+      clearInterval(timerH);
+      $('#back').classList.remove('hide');
+      speak(s.en, null, null, true); $('#say').onclick = function () { speak(s.en); };
+      var a = said || $('#typed').value.trim();
+      if (a) {
+        var m = C.bestMatch(s.alt, a), sug = C.gradeFromScore(m.score);
+        if (m.score >= 95 && Date.now() - t0 < 4000) sug = 4;
+        $('#cmp').innerHTML = '<div class="diff">' + m.words.map(function (x) { return '<span class="' + (x.ok ? 'ok' : 'ng') + '">' + esc(x.w) + '</span>'; }).join('') + '</div>' +
+          '<div class="muted small">一致 ' + m.score + '%' + (m.extra.length ? ' ・ 余分: ' + esc(m.extra.join(' ')) : '') + '</div>';
+        var b = el.querySelector('.grades [data-g="' + sug + '"]'); if (b) b.classList.add('sug');
+      }
+    }
+    $('#show').onclick = show;
+    $('#typed').onkeydown = function (e) { if (e.key === 'Enter') show(); };
+    var micCtl = null;
+    if (!canListen()) $('#mic').hidden = true;
+    $('#mic').onclick = function () {
+      if (micCtl) { micCtl.stop(); return; }
+      $('#mic').textContent = '■ 言い終わった';
+      micCtl = listen({ onInterim: function (x) { $('#heard').textContent = x; }, onText: function (x) { micCtl = null; said = x; $('#mic').textContent = '🎤 言う'; $('#heard').textContent = x ? '聞き取り: ' + x : '聞き取れませんでした'; if (x) show(); } });
+      if (!micCtl) $('#mic').textContent = '🎤 言う';
+    };
+    el.querySelectorAll('.grades button').forEach(function (b) {
+      b.onclick = function () {
+        S.sent[c.id] = C.review(c, +b.dataset.g, now());
+        if (item.kind === 'new') log.newS++; else log.sRev++;
+        save(); route();
+      };
+    });
+  };
+  function sentTypes(el) {
+    var ph = C.phaseOf(Math.max(0, today()));
+    el.innerHTML = '<div class="row"><a href="#flash">‹ 瞬間英作文にもどる</a></div><div class="card"><h2>中学文法の型(' + SENTS.length + '文)</h2><p class="muted small">今の段階で出る型: 1〜' + ph.grammar[1] + '。1つの型を反射で言えるまで → 次の型 → 全部を混ぜて、の順。</p><table>' +
+      GRAMMAR.map(function (g) {
+        var ss = SENTS.filter(function (s) { return s.g === g.id; });
+        var m = ss.filter(function (s) { var c = S.sent[s.id]; return c && c.state === 'review' && c.ivl >= 7; }).length;
+        return '<tr><td>' + g.id + '. ' + esc(g.name) + '</td><td class="small">' + m + '/' + ss.length + ' 定着</td></tr>';
+      }).join('') + '</table></div>';
+  }
+
+  /* ---------- 素材 ---------- */
+  function splitSentences(t) { return t.match(/[^.!?]+[.!?]+["”]?\s*/g) || [t]; }
+  views.material = function (el) {
+    var pd = passageOfDay(), p = pd.p, log = L(), sents = splitSentences(p.en);
+    var idx = +(S._pi != null ? S._pi : pd.i); p = PASSAGES[idx] || p; sents = splitSentences(p.en);
+    var steps = [
+      ['listen', '1. 聞く', '文字を見ずに2回聞く。わからない所があってよい'],
+      ['read', '2. 意味をとる', '英文と訳を見て、わからない語を確認'],
+      train() ? ['aloud', '3. 口パク音読 ×3', '意味を思い浮かべながら、唇と舌を動かして読む(声は出さない)'] : ['aloud', '3. 音読 ×3', '意味を思い浮かべながら声に出す'],
+      train() ? ['shadow', '4. 口パクシャドーイング', 'イヤホンで聞きながら、0.5秒後を口パクで追いかける。音の切れ目とリズムを合わせる'] : ['shadow', '4. シャドーイング', '文字を隠して、音声の0.5秒後を追いかけて言う'],
+      ['copy', '5. 書き写し', (train() ? '頭の中で発音しながら' : '声に出しながら') + '1文ずつ書き写す(入力でもノートでもよい)'],
+      ['dict', '6. ディクテーション', '音声だけで1文ずつ書き取る。抜けた所が自分の弱点']
+    ];
+    el.innerHTML = '<div class="card"><div class="row"><span class="tag">' + esc(p.theme) + '</span><span class="muted small grow">素材 ' + (idx + 1) + '/' + PASSAGES.length + '</span>' +
+      '<button class="icon" id="prev">‹</button><button class="icon" id="next">›</button></div>' +
+      '<h2 style="margin-top:8px">' + esc(p.t) + '</h2>' +
+      '<div class="row"><button id="play" class="primary">▶ 聞く</button><button id="slow">▶ ゆっくり</button><label class="small row" style="gap:4px"><input type="checkbox" id="hideT"> 文字を隠す</label><label class="small row" style="gap:4px"><input type="checkbox" id="showJa"> 訳</label></div>' +
+      '<p class="passage" id="ptext">' + sents.map(function (s, i) { return '<span class="s" data-i="' + i + '">' + esc(s) + '</span>'; }).join('') + '</p>' +
+      '<p class="muted hide" id="ja">' + esc(p.ja) + '</p>' +
+      '<h3>今日口で覚える3つの表現</h3><ul class="tight">' + p.chunks.map(function (c) { return '<li><a href="javascript:void 0" data-say="' + esc(c) + '">' + esc(c) + '</a></li>'; }).join('') + '</ul>' +
+      '<button id="addChunks">この3つを単語帳に入れる</button></div>' +
+      '<div class="card"><h2>手順(約15分)</h2>' + steps.map(function (s) { return '<div class="task' + (log.mat[s[0]] ? ' done' : '') + '" data-step="' + s[0] + '" style="cursor:pointer"><span class="chk">' + (log.mat[s[0]] ? '✓' : '') + '</span><span class="grow"><span class="t">' + s[1] + '</span><br><span class="d">' + s[2] + '</span></span></div>'; }).join('') +
+      '<p class="muted small">終わったら手順をタップして✓。毎日同じ順で回すと、10分で終わるようになります。</p></div>' +
+      '<div class="card"><h2>ディクテーション / 書き写し</h2><div class="row"><select id="dsel">' + sents.map(function (s, i) { return '<option value="' + i + '">' + (i + 1) + '文目</option>'; }).join('') + '</select>' +
+      '<button id="dplay">▶ この文</button><label class="small row" style="gap:4px"><input type="checkbox" id="dlook"> 見ながら(書き写し)</label></div>' +
+      '<p class="passage hide" id="dsrc"></p><textarea id="dtext" placeholder="聞こえた英文を入力" style="min-height:80px;margin-top:8px"></textarea>' +
+      '<div class="row" style="margin-top:8px"><button class="primary" id="dchk">答え合わせ</button><button id="dmic">🎤 言って確かめる</button></div><div id="dres" style="margin-top:10px"></div></div>';
+    var cur = null;
+    function playFrom(i, rate) {
+      if (cur) cur._stop = true; stopAudio();
+      var lines = sents.slice(i); cur = lines;
+      speakLines(lines, rate, function (k) { if (cur === lines) mark(i + k); }, function () { if (cur === lines) mark(-1); });
+    }
+    function mark(i) { el.querySelectorAll('#ptext .s').forEach(function (s) { s.classList.toggle('on', +s.dataset.i === i); }); }
+    $('#play').onclick = function () { playFrom(0); };
+    $('#slow').onclick = function () { playFrom(0, 0.7); };
+    el.querySelectorAll('#ptext .s').forEach(function (s) { s.onclick = function () { if (cur) cur._stop = true; cur = null; mark(+s.dataset.i); speak(sents[+s.dataset.i]); }; });
+    $('#hideT').onchange = function () { $('#ptext').classList.toggle('blur', this.checked); };
+    $('#showJa').onchange = function () { $('#ja').classList.toggle('hide', !this.checked); };
+    $('#prev').onclick = function () { S._pi = (idx + PASSAGES.length - 1) % PASSAGES.length; route(); };
+    $('#next').onclick = function () { S._pi = (idx + 1) % PASSAGES.length; route(); };
+    el.querySelectorAll('[data-say]').forEach(function (a) { a.onclick = function () { speak(a.dataset.say); }; });
+    $('#addChunks').onclick = function () { var n = addMine(p.chunks.map(function (c) { return { en: c, ja: '(素材「' + p.t + '」より) ' + c }; })); toast(n + '件を単語帳に入れました'); };
+    el.querySelectorAll('[data-step]').forEach(function (t) { t.onclick = function () { var k = t.dataset.step; if (log.mat[k]) delete log.mat[k]; else log.mat[k] = 1; save(); route(); }; });
+    function dsrc() { return sents[+$('#dsel').value].trim(); }
+    $('#dsel').onchange = function () { $('#dtext').value = ''; $('#dres').innerHTML = ''; $('#dsrc').textContent = dsrc(); };
+    $('#dsrc').textContent = dsrc();
+    $('#dlook').onchange = function () { $('#dsrc').classList.toggle('hide', !this.checked); };
+    $('#dplay').onclick = function () { speak(dsrc()); };
+    function check(text) {
+      var m = C.diffWords(dsrc(), text);
+      $('#dres').innerHTML = '<div class="diff">' + m.words.map(function (x) { return '<span class="' + (x.ok ? 'ok' : 'ng') + '">' + esc(x.w) + '</span>'; }).join('') + '</div><p class="muted small">一致 ' + m.score + '%。赤い語が聞き取れていない/言えていない所。そこだけ何度も聞いてまねる。</p>';
+    }
+    $('#dchk').onclick = function () { check($('#dtext').value); };
+    var dCtl = null;
+    if (!canListen()) $('#dmic').hidden = true;
+    $('#dmic').onclick = function () {
+      if (dCtl) { dCtl.stop(); return; }
+      $('#dmic').textContent = '■ 言い終わった';
+      dCtl = listen({ onInterim: function (x) { $('#dtext').value = x; }, onText: function (x) { dCtl = null; $('#dmic').textContent = '🎤 言って確かめる'; $('#dtext').value = x; check(x); } });
+      if (!dCtl) $('#dmic').textContent = '🎤 言って確かめる';
+    };
+  };
+
+  function addMine(list) {
+    var n = 0;
+    list.forEach(function (m) {
+      var en = String(m.en || '').trim(), ja = String(m.ja || '').trim(); if (!en || !ja) return;
+      var id = 'w:' + en.toLowerCase();
+      if (WMAP[id]) return;
+      S.mine.push({ id: id, en: en, ja: ja }); n++;
+    });
+    save(); buildData();
+    // 自分で集めた表現は「今すぐ覚えたい」ものなので、新出の枠とは別に今日から出す
+    var t = now();
+    var ids = [];
+    list.forEach(function (m) { var id = 'w:' + String(m.en || '').trim().toLowerCase() + ':r'; if (WMAP[id.slice(0, -2)] && !S.cards[id]) { var c = C.newCard(id, 'r', t); c.state = 'learning'; S.cards[id] = c; ids.push(id); } });
+    save(ids);
+    return n;
+  }
+
+  /* ---------- 話す・書く ---------- */
+  views.output = function (el) {
+    var d = Math.max(0, today()), ph = C.phaseOf(d), log = L(), p = passageOfDay().p;
+    var secs = ph.index >= 5 ? 120 : ph.index >= 3 ? 60 : 30;
+    var minWords = ph.index === 0 ? 3 : 5;
+    el.innerHTML =
+      '<div class="card"><h2>今日のお題</h2><p style="font-size:18px;margin:4px 0">' + esc(p.prompt) + '</p>' +
+      '<p class="muted small">今の段階: ' + esc(ph.out) + '。素材の表現を1つ以上使う: ' + p.chunks.map(function (c) { return '<b>' + esc(c) + '</b>'; }).join(' / ') + '</p></div>' +
+      '<div class="card"><h2>A. ' + (train() ? '口パクの独り言' : '話す(独り言') + ' ' + secs + '秒' + (train() ? '' : ')') + '</h2><p class="muted small">' + (train() ? '声は出さず、口パクで話し続ける。音声の確認は家での「声出し5分」で。' : '') + 'いきなり人と話すより先に、ひとりで「言いたいのに出てこない」を見つける練習。完璧でなくてよいので止まらずに話す。</p>' +
+      '<div class="timer"><i id="otbar"></i></div><div class="row"><button class="primary" id="ostart">🎤 話し始める</button><button id="ostop" disabled>止める</button><span class="muted small" id="ostat"></span></div>' +
+      '<div id="otext" class="passage" style="font-size:16px;margin-top:8px"></div></div>' +
+      '<div class="card"><h2>B. 書く(' + minWords + '文日記)</h2><textarea id="diary" placeholder="I ...">' + esc(log.diary || '') + '</textarea>' +
+      '<div class="row" style="margin-top:8px"><span class="muted small grow" id="wc"></span><button id="claude" class="primary">Claude に添削してもらう</button></div>' +
+      '<div id="fix" class="hide" style="margin-top:10px"><div id="fixOut" class="note" style="white-space:pre-wrap"></div><div class="row" style="margin-top:8px"><button id="fixAdd" class="hide">覚える表現を単語帳に入れる</button><button id="fixStop" class="ghost hide">止める</button></div></div>' +
+      '<p class="muted small" id="fixNote">' + (CAP.sample ? 'このアプリの中で Claude が添削します(あなたの Claude の利用枠を使います)。' : '依頼文をコピーして claude.ai を開きます。') + '直された表現は単語帳に入れて復習に回す。</p></div>' +
+      '<div class="card"><h2>C. 言えなかった表現 → 単語帳へ</h2><p class="muted small">独り言・日記・英会話で「言いたかったのに言えなかった」日本語と、調べた英語を入れる。これが一番効く自分専用の単語帳になります。</p>' +
+      '<div class="row"><input type="text" id="mja" placeholder="言いたかった日本語(例: 締め切りに間に合った)" class="grow"></div>' +
+      '<div class="row" style="margin-top:6px"><input type="text" id="men" placeholder="英語(例: I made the deadline.)" class="grow"><button id="madd">追加</button></div>' +
+      '<p class="muted small" style="margin-bottom:0">これまでに ' + S.mine.length + '件</p></div>' +
+      (ph.talk ? '<div class="card"><h2>D. 人と話す</h2><p class="muted small">' + esc(ph.speak) + '。オンライン英会話や言語交換で25分。事前に今日の独り言をもう一度言っておくと、同じ話題で話せる。</p>' +
+        '<label class="row"><input type="checkbox" id="talk"' + (log.talk ? ' checked' : '') + '> 今日、人と英語で話した</label></div>' :
+        '<div class="card"><h2>D. 人と話すのは3か月目から</h2><p class="muted small">最初の2か月は型と語彙の土台づくり。話す練習は独り言と瞬間英作文で十分です(3か月目から週2、最後の月は毎日)。</p></div>');
+    var tx = $('#diary');
+    function wc() { var n = (tx.value.match(/[A-Za-z']+/g) || []).length, s = (tx.value.match(/[.!?](\s|$)/g) || []).length; $('#wc').textContent = n + '語 ・ ' + s + '文'; }
+    wc();
+    tx.oninput = function () { log.diary = tx.value; wc(); save(); };
+    var fixCtl = null, fixPhrases = [];
+    $('#claude').onclick = async function () {
+      if (!tx.value.trim()) { toast('先に英語で書いてください'); return; }
+      var prompt = 'あなたは英語のコーチです。私は半年で英語を話せるようになるために学習中の日本人(今' + (d + 1) + '日目・' + ph.name.split(':')[0] + ')です。次の英文日記を添削してください。\n' +
+        '1. 文法・語法の誤りを直した全文\n2. 直した所ごとに短い理由(日本語)\n3. ネイティブが話す時の自然な言い方\n4. 今日覚えるべき表現を3つ。最後に必ず「覚える表現」という見出しの下に「英語 = 日本語」の形で1行ずつ書く\n\nお題: ' + p.prompt + '\n日記:\n' + tx.value;
+      if (!CAP.sample) {
+        try { navigator.clipboard.writeText(prompt).then(function () { toast('依頼文をコピーしました。claude.ai に貼り付けてください'); }); } catch (e) {}
+        var a = document.createElement('a'); a.href = 'https://claude.ai/new?q=' + encodeURIComponent(prompt); a.target = '_blank'; a.rel = 'noopener'; a.click();
+        return;
+      }
+      var out = $('#fixOut'), btn = $('#claude');
+      $('#fix').classList.remove('hide'); $('#fixAdd').classList.add('hide'); $('#fixStop').classList.remove('hide');
+      out.textContent = '考えています…'; btn.disabled = true;
+      fixCtl = new AbortController();
+      try {
+        var r = await CAP.sample(prompt, { signal: fixCtl.signal, onText: function (e) { out.textContent = e.text; } });
+        out.textContent = r.text; log.fix = r.text; save();
+        fixPhrases = [];
+        var tail = r.text.split(/覚える表現/).pop();
+        tail.split('\n').forEach(function (line) {
+          var m = line.replace(/^[\s\-*・\d.)]+/, '').replace(/\*\*/g, '').split(/\s*[=＝]\s*/);
+          if (m.length === 2 && /[A-Za-z]/.test(m[0]) && m[1].trim()) fixPhrases.push({ en: m[0].trim(), ja: m[1].trim() });
+        });
+        if (fixPhrases.length) { $('#fixAdd').textContent = '覚える表現 ' + fixPhrases.length + '件を単語帳に入れる'; $('#fixAdd').classList.remove('hide'); }
+      } catch (e) {
+        out.textContent = (e && e.text ? e.text + '\n\n' : '') + ({ not_granted: 'Claude の利用が許可されませんでした。', rate_limited: '混み合っています。少し待ってからもう一度。' }[e && e.code] || '添削できませんでした(' + (e && e.code || 'error') + ')。');
+      }
+      btn.disabled = false; $('#fixStop').classList.add('hide');
+    };
+    $('#fixStop').onclick = function () { if (fixCtl) fixCtl.abort(); };
+    $('#fixAdd').onclick = function () { var n = addMine(fixPhrases); toast(n + '件を単語帳に入れました'); $('#fixAdd').classList.add('hide'); };
+    if (log.fix) { $('#fix').classList.remove('hide'); $('#fixOut').textContent = log.fix; }
+    $('#madd').onclick = function () {
+      var n = addMine([{ en: $('#men').value, ja: $('#mja').value }]);
+      if (n) { toast('単語帳に入れました。今日から出ます'); route(); } else toast('日本語と英語の両方を入れてください(同じ語が既にある時も入りません)');
+    };
+    if ($('#talk')) $('#talk').onchange = function () { log.talk = this.checked; save(); };
+    var rec = null, h = null;
+    if (!canListen()) {   // 電車モード・マイク無し: 時間だけ計る口パクの独り言。詰まった所を下のCに書く
+      $('#ostart').textContent = train() ? '▶ 口パクで話し始める' : '▶ 話し始める(時間だけ計る)';
+      $('#ostart').onclick = function () {
+        var t0 = Date.now(); $('#ostart').disabled = true; $('#ostop').disabled = false;
+        h = setInterval(function () { var p2 = (Date.now() - t0) / (secs * 1000); $('#otbar').style.width = Math.min(100, p2 * 100) + '%'; $('#ostat').textContent = Math.round((Date.now() - t0) / 1000) + '秒'; if (p2 >= 1) done(); }, 200);
+        function done() { clearInterval(h); $('#ostart').disabled = false; $('#ostop').disabled = true; log.speak++; save(); $('#ostat').textContent = '終了。詰まった所(言えなかった日本語)を下の C に書いておく'; }
+        $('#ostop').onclick = done;
+      };
+      return;
+    }
+    $('#ostart').onclick = function () {
+      var t0 = Date.now(), text = '';
+      rec = listen({ continuous: true, onInterim: function (x) { text = x; $('#otext').textContent = x; }, onText: function (x) { finish(x || text); } });
+      if (!rec) return;
+      $('#ostart').disabled = true; $('#ostop').disabled = false;
+      h = setInterval(function () { var p2 = (Date.now() - t0) / (secs * 1000); $('#otbar').style.width = Math.min(100, p2 * 100) + '%'; $('#ostat').textContent = Math.round((Date.now() - t0) / 1000) + '秒'; if (p2 >= 1) stop(); }, 200);
+      function finish(x) {
+        clearInterval(h); $('#ostart').disabled = false; $('#ostop').disabled = true;
+        var sec = Math.max(1, (Date.now() - t0) / 1000), n = (x.match(/[A-Za-z']+/g) || []).length;
+        log.speak++; save();
+        $('#ostat').textContent = n + '語 ・ 1分あたり ' + Math.round(n * 60 / sec) + '語(目安: 1か月目 40 → 6か月目 100)';
+        if (x && !tx.value.trim()) { tx.value = x; log.diary = x; wc(); save(); }
+      }
+    };
+    function stop() { if (rec) try { rec.stop(); } catch (e) {} }
+    $('#ostop').onclick = stop;
+  };
+
+  /* ---------- 耳で復習(聞き流しではなく、耳で出題される検索練習) ----------
+     日本語を聞く → 間(自分で英語を言う。電車では口パク)→ 英語を2回聞く。採点はしない(間隔反復の予定は変えない) */
+  var LP = { on: false, i: 0, list: [], token: 0 };
+  function listenItems(src) {
+    var out = [], t = now();
+    if (src !== 'sent') {
+      var ws = WORDS.filter(function (w) { var r = S.cards[w.id + ':r']; return r && r.state !== 'new'; });
+      ws.sort(function (x, y) {   // 期限が近い・苦手な語から
+        var a1 = S.cards[x.id + ':p'] || S.cards[x.id + ':r'], b1 = S.cards[y.id + ':p'] || S.cards[y.id + ':r'];
+        return (a1.due - t) / (a1.ivl + 1) - (b1.due - t) / (b1.ivl + 1);
+      });
+      ws.slice(0, 60).forEach(function (w) { out.push({ ja: w.ja.split(' / ')[0].replace(/\(.*?\)/g, ''), en: w.en, kind: '単語' }); });
+    }
+    if (src !== 'word') {
+      SENTS.filter(function (s) { return S.sent[s.id]; }).slice(-40).forEach(function (s) { out.push({ ja: s.ja, en: s.en, kind: '瞬間英作文' }); });
+      if (src === 'sent' || out.length < 10) passageOfDay().p.chunks.forEach(function (c) { out.push({ ja: '今日の表現', en: c, kind: '素材' }); });
+    }
+    for (var i = out.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)), tmp = out[i]; out[i] = out[j]; out[j] = tmp; }   // 毎回順番を変える(順番で覚えないように)
+    return out;
+  }
+  views.listen = function (el) {
+    var src = S.settings.lsrc || 'both', gap = +S.settings.lgap || 3;
+    var muted = train() && S.settings.mute;
+    el.innerHTML = '<div class="row"><a href="#today">‹ 今日にもどる</a></div>' +
+      '<div class="card"><h2>🎧 耳で復習</h2><p class="muted small">日本語を聞いたら、間のうちに英語を' + (train() ? '口パクで' : '声に出して') + '言う → 正解の英語が2回流れる。ただ聞き流すより、先に思い出すほうが覚えます。画面は見なくてよい。</p>' +
+      '<div class="row"><label class="grow">出す内容<select id="lsrc"><option value="both">単語+瞬間英作文</option><option value="word">単語だけ</option><option value="sent">瞬間英作文+今日の表現</option></select></label>' +
+      '<label class="grow">考える間<select id="lgap"><option value="2">2秒</option><option value="3">3秒</option><option value="5">5秒</option><option value="8">8秒</option></select></label></div>' +
+      (muted ? '<div class="warnbox" style="margin-top:10px">「音を出さない」設定になっています。イヤホンをつけたら <a href="#plan">計画 › 設定</a> で外してください。</div>' : '') +
+      '<div class="flash" style="padding:18px 4px"><div class="muted small" id="lstat">止まっています</div><div class="mid" id="lja" style="margin-top:10px;min-height:2em"></div><div class="big" id="len" style="min-height:1.4em"></div>' +
+      '<div class="timer"><i id="lbar"></i></div>' +
+      '<div class="row" style="justify-content:center"><button id="lprev" class="icon">⏮</button><button id="lplay" class="primary">▶ 始める</button><button id="lnext" class="icon">⏭</button></div></div>' +
+      '<p class="muted small">学んだ語がまだ少ない時は、先に<a href="#words">単語</a>を進めてください(出題は覚えかけの語・苦手な語から)。画面が消えると止まる端末があります。</p></div>';
+    $('#lsrc').value = src; $('#lgap').value = String(gap);
+    $('#lsrc').onchange = function () { S.settings.lsrc = this.value; save(); stopL(); LP.list = []; };
+    $('#lgap').onchange = function () { S.settings.lgap = +this.value; save(); };
+    function stopL() { LP.on = false; LP.token++; stopAudio(); $('#lplay').textContent = '▶ 続ける'; $('#lstat').textContent = '止まっています'; releaseWake(); }
+    function wait(ms, tk) { return new Promise(function (r) { var t0 = Date.now(), bar = $('#lbar'); var h = setInterval(function () { if (tk !== LP.token || !bar.isConnected) { clearInterval(h); return r(false); } var p = (Date.now() - t0) / ms; bar.style.width = Math.min(100, p * 100) + '%'; if (p >= 1) { clearInterval(h); r(true); } }, 50); }); }
+    async function run() {
+      var tk = ++LP.token;
+      if (!LP.list.length) { LP.list = listenItems(S.settings.lsrc || 'both'); LP.i = 0; }
+      if (!LP.list.length) { $('#lstat').textContent = 'まだ出せる語がありません。先に単語を進めてください'; stopL(); return; }
+      while (LP.on && tk === LP.token && $('#lja')) {
+        if (LP.i >= LP.list.length) { LP.list = listenItems(S.settings.lsrc || 'both'); LP.i = 0; }
+        var it = LP.list[LP.i], g = (+S.settings.lgap || 3) * 1000;
+        $('#lstat').textContent = it.kind + ' ' + (LP.i + 1) + '/' + LP.list.length;
+        $('#lja').textContent = it.ja; $('#len').textContent = ''; $('#lbar').style.width = '0';
+        await sayText(it.ja, 'ja'); if (tk !== LP.token) return;
+        if (!await wait(it.kind === '単語' ? g : g + 2000, tk)) return;
+        $('#len').textContent = it.en;
+        await sayText(it.en, 'en'); if (tk !== LP.token) return;
+        if (!await wait(700, tk)) return;
+        await sayText(it.en, 'en', 0.75); if (tk !== LP.token) return;
+        L().listen = (L().listen || 0) + 1; save();
+        if (!await wait(900, tk)) return;
+        LP.i++;
+      }
+    }
+    $('#lplay').onclick = function () {
+      if (LP.on) { stopL(); return; }
+      if (muted) { toast('音を出さない設定です'); return; }
+      LP.on = true; this.textContent = '⏸ 止める'; keepAwake(); run();
+    };
+    $('#lnext').onclick = function () { LP.i++; if (LP.on) { stopAudio(); run(); } };
+    $('#lprev').onclick = function () { LP.i = Math.max(0, LP.i - 1); if (LP.on) { stopAudio(); run(); } };
+    if (LP.on) { $('#lplay').textContent = '⏸ 止める'; run(); }
+  };
+  var wakeLock = null;
+  function keepAwake() { try { if (navigator.wakeLock) navigator.wakeLock.request('screen').then(function (w) { wakeLock = w; }).catch(function () {}); } catch (e) {} }
+  function releaseWake() { try { if (wakeLock) wakeLock.release(); } catch (e) {} wakeLock = null; }
+
+  /* ---------- 計画 ---------- */
+  views.plan = function (el) {
+    var d = Math.max(0, today()), ph = C.phaseOf(d), q = quota(), est = C.estimateReviews(q.n), lv = vocabLevels(), tg = plan().target;
+    var perDay = Math.ceil((tg - plan().known) / (C.PLAN.days - C.PLAN.finalDays));
+    el.innerHTML =
+      '<div class="card"><h2>半年の逆算</h2>' +
+      '<table><tr><th>目標</th><td>半年(182日)で「日常の話題を、止まりながらでも自分の言葉で話し続けられる」= CEFR A2〜B1</td></tr>' +
+      '<tr><th>語彙</th><td>' + tg + '語(話し言葉の約95%に必要な 3,000語族を超え、日常会話・ドラマを無理なく追える水準)</td></tr>' +
+      '<tr><th>1日の新出</th><td><b>' + perDay + '語</b>((' + tg + '語 − 既に知っている' + plan().known + '語) ÷ 168日。最後の14日は新出なしで仕上げ)<br><span class="muted small">今日の値: ' + q.n + '語 — ' + esc(q.reason) + '</span></td></tr>' +
+      '<tr><th>1日の復習</th><td>約' + est.reviews + '枚(英→日・日→英の2方向) ・ 約' + est.minutes + '分</td></tr>' +
+      '<tr><th>1日の時間</th><td>約60分(単語25・瞬間英作文10・素材15・アウトプット10)+ 3か月目から英会話25分</td></tr>' +
+      '<tr><th>半年の合計</th><td>約200〜250時間。学校英語の下地に上乗せする前提</td></tr></table>' +
+      '<p class="muted small">日本語話者が英語で仕事ができる水準(B2)には一般に1,000時間以上が要ると言われます。半年はその入口(話すことへの抵抗がなくなり、日常会話が続く)を目標にしています。</p></div>' +
+      '<div class="card"><h2>6か月のロードマップ</h2><table>' + C.PHASES.map(function (p, i) {
+        return '<tr' + (i === ph.index ? ' style="background:var(--accent-soft)"' : '') + '><td><b>' + esc(p.name.split(': ')[0]) + '</b><br><span class="small">' + esc(p.name.split(': ')[1]) + '</span></td><td class="small">文法の型: 1〜' + p.grammar[1] + '<br>出す: ' + esc(p.out) + '<br>話す: ' + esc(p.speak) + '</td></tr>';
+      }).join('') + '</table></div>' +
+      '<div class="card"><h2>この方法を選んだ理由</h2><ul class="tight small">' +
+      '<li><b>間隔反復 + 検索練習(単語・瞬間英作文)</b>: 第二言語学習でも、まとめて覚えるより間隔をあけて思い出すほうが長く残る(Kim & Webb 2022 のメタ分析: 中〜大の効果、遅延テストで差が開く)。答えを見る前に思い出す一手間が記憶を強くする。</li>' +
+      '<li><b>2方向のカード</b>: 英→日(わかる)だけでは話せない。日→英(言える・書ける)まで3週間あけて言えた語だけを「完全習得」とする。</li>' +
+      '<li><b>高頻度語から</b>: 話し言葉は上位2,000〜3,000語族で約95%をカバー(Nation 2006 / van Zeeland & Schmitt 2012)。中学英語 → 高校基礎 → 会話チャンクの順。</li>' +
+      '<li><b>瞬間英作文</b>: 日本で広く実践される方法。中学文法を1つの型ずつ反射で言えるまで練習し、文を組み立てる処理を自動化する。</li>' +
+      '<li><b>シャドーイング・音読</b>: 日本の研究で発話の速さ・流暢さの向上が報告されている(主にリスニングへの効果が多く、話す力への効果は限定的な報告もある)。</li>' +
+      '<li><b>書き写し(「100日後に英語がものになる」型)</b>: 1日10分、ネイティブの短文を声に出しながら書き写す。習慣化と、表現の型を体に入れるのに向く。テーマが間をあけて繰り返し出る作りも取り入れた。ただし書き写しだけでは話せるようにならないので、本アプリでは素材の1工程として使う。</li>' +
+      '<li><b>口パク(電車モード)</b>: 声に出すと黙読より覚えやすい(プロダクション効果)。口パク(声を出さずに口を動かす)でも黙読より覚えやすくなる(MacLeod ほか 2010)。ただし効果は声に出す時ほど大きくない(Forrin ほか 2012)。単語・瞬間英作文・口パクシャドーイングは電車で十分。ただし発音・声量・音声認識での確認は声でしかできないので、1日5分だけ家で声を出す。</li>' +
+      '<li><b>アウトプット(Swain の出力仮説)</b>: 話そうとして「言えない」と気づくことが学習の引き金になる。独り言 → 日記 → 添削 → 言えなかった表現を単語帳へ → 人と話す、の順で負荷を上げる。</li></ul></div>' +
+      '<div class="card"><h2>語彙の状況</h2>' + levelBar(lv) + '<h3>単語を追加(CSV)</h3><p class="muted small">1行に「英語,意味」(タブ区切りも可)。NGSL(New General Service List)や手持ちの単語帳の範囲など。追加した語は収録語の後に順に出ます。</p>' +
+      '<textarea id="csv" placeholder="suggest,提案する\nconvenient,便利な" style="min-height:80px"></textarea><div class="row" style="margin-top:6px"><input type="file" id="csvf" accept=".csv,.tsv,.txt" class="grow"><button id="csvadd">追加</button></div></div>' +
+      '<div class="card"><h2>設定</h2>' +
+      '<div class="row"><label class="grow">開始日<input type="date" id="start" value="' + dkey(S.start) + '"></label><label class="grow">目標語数<input type="number" id="target" value="' + tg + '" min="1000" max="10000" step="100"></label></div>' +
+      '<div class="row" style="margin-top:8px"><label class="grow">新出の上限/日<input type="number" id="maxNew" value="' + S.settings.maxNew + '" min="5" max="80"></label><label class="grow">瞬間英作文 新しい文/日<input type="number" id="sentNew" value="' + S.settings.sentNew + '" min="1" max="30"></label></div>' +
+      '<h3>読み上げ(発音)</h3><div class="row"><label class="grow">英語の声<select id="voiceSrc"><option value="claude">Claude の声(高品質・推奨)</option><option value="device">端末の声</option></select></label>' +
+      '<label class="grow">Claude の声の種類<select id="cvoice"><option value="buttery">buttery(標準)</option><option value="airy">airy</option><option value="glassy">glassy</option><option value="rounded">rounded</option></select></label></div>' +
+      '<div class="row" style="margin-top:8px"><label class="grow">端末の声の発音<select id="accent"><option value="us">アメリカ英語</option><option value="gb">イギリス英語</option></select></label><label class="grow">端末の声<select id="devVoice"><option value="">自動(高品質を優先)</option>' +
+      (synth ? synth.getVoices().filter(function (v) { return /^en[-_]/i.test(v.lang) && !BAD.test(v.name); }).map(function (v) { return '<option value="' + esc(v.name) + '"' + (v.name === S.settings.devVoice ? ' selected' : '') + '>' + esc(v.name + ' (' + v.lang + ')') + '</option>'; }).join('') : '') + '</select></label></div>' +
+      '<div class="row" style="margin-top:8px"><button id="vtest">🔊 発音を試す</button><span class="muted small grow" id="vnow"></span></div>' +
+      '<p class="muted small">' + (CAP.tts ? 'Claude の声は自然なネイティブの発音です。1時間あたりの量に上限があり、超えた時だけ自動で端末の声になります。' : 'Claude の声は claude.ai でこのページを開いた時に使えます。今は端末の声で読みます。') +
+      'iPhone で端末の声を使う時は、設定 › アクセシビリティ › 読み上げコンテンツ › 声 › 英語 で「Ava(拡張)」などの高品質の声をダウンロードすると、発音が大きく良くなります。Android は Google の音声データ(英語・米国)を入れてください。</p>' +
+      '<div class="row" style="margin-top:8px"><label class="grow">読み上げの速さ<input type="number" id="rate" value="' + S.settings.rate + '" min="0.5" max="1.3" step="0.05"></label><label class="grow">表示<select id="theme"><option value="">端末に合わせる</option><option value="light"' + (S.settings.theme === 'light' ? ' selected' : '') + '>明るい</option><option value="dark"' + (S.settings.theme === 'dark' ? ' selected' : '') + '>暗い</option></select></label></div>' +
+      '<div class="row" style="margin-top:8px"><label class="row grow" style="gap:6px"><input type="checkbox" id="train"' + (train() ? ' checked' : '') + '> 電車モード(口パク・マイクを使わない)</label><label class="row grow" style="gap:6px"><input type="checkbox" id="mute"' + (S.settings.mute ? ' checked' : '') + '> 電車モードでは音も出さない(イヤホンなし)</label></div>' +
+      '<div class="row" style="margin-top:8px"><label class="grow">既に知っている語の数(中学英語+当たり前の語)<input type="number" id="known" value="' + plan().known + '" min="0" max="3000" step="50"></label></div>' +
+      '<div class="row" style="margin-top:12px"><button id="exp">記録を書き出す</button><label class="btn">記録を読み込む<input type="file" id="imp" accept=".json" class="hide"></label><button id="reset" class="ghost" style="color:var(--warn)">最初からやり直す</button></div>' +
+      '<h3>スマホで使う</h3><p class="muted small">スマホのブラウザ(Safari / Chrome)で claude.ai にログインしてこのページを開けば、パソコンと同じ記録の続きから使えます。毎日開くなら、共有ボタン › 「ホーム画面に追加」でアプリのように開けます。マイク(音声入力)はスマホでは使えない場合があり、その時は入力か電車モード(口パク)で答えてください。</p>' +
+      '<p class="muted small">保存先: <b id="sync">' + (CAP.home ? 'クラウド(claude.ai のあなたのアカウント。本人だけが読める)と、この端末' : 'この端末のブラウザ') + '</b>。念のための保存や機種変更には「書き出す」を使ってください。</p></div>';
+    function set(id, fn) { $('#' + id).onchange = function () { fn(this.value); save(); toast('保存しました'); }; }
+    set('start', function (v) { var t = new Date(v + 'T00:00:00').getTime(); if (t) S.start = t; route(); });
+    set('target', function (v) { S.settings.target = Math.max(1000, +v || 4000); });
+    set('maxNew', function (v) { S.settings.maxNew = Math.max(5, +v || 35); });
+    set('sentNew', function (v) { S.settings.sentNew = Math.max(1, +v || 5); });
+    $('#train').onchange = function () { S.settings.train = this.checked; save(); route(); };
+    $('#mute').onchange = function () { S.settings.mute = this.checked; save(); toast('保存しました'); };
+    set('known', function (v) { S.settings.known = Math.max(0, +v || 0); });
+    $('#voiceSrc').value = S.settings.voiceSrc || 'claude'; $('#cvoice').value = S.settings.cvoice || 'buttery'; $('#accent').value = S.settings.accent || 'us';
+    function vnow() { $('#vnow').textContent = '今の声: ' + (claudeVoice() ? 'Claude(' + (S.settings.cvoice || 'buttery') + ')' : voice ? voice.name + '(' + voice.lang + ')' : '英語の声が見つかりません'); }
+    vnow();
+    set('voiceSrc', function (v) { S.settings.voiceSrc = v; vnow(); });
+    set('cvoice', function (v) { S.settings.cvoice = v; vnow(); });
+    set('accent', function (v) { S.settings.accent = v; S.settings.devVoice = ''; pickVoice(); vnow(); });
+    set('devVoice', function (v) { S.settings.devVoice = v; pickVoice(); vnow(); });
+    $('#vtest').onclick = function () { speak("I usually commute by train, but today it was packed, so I couldn't even get on."); };
+    set('rate', function (v) { S.settings.rate = +v || 0.9; });
+    set('theme', function (v) { S.settings.theme = v; applyTheme(); });
+    function addCsv(text) {
+      var list = C.parseCsv(text, 'X').filter(function (w) { return !WMAP[w.id]; });
+      S.extra = S.extra.concat(list); save(); buildData(); toast(list.length + '語を追加しました'); route();
+    }
+    $('#csvadd').onclick = function () {
+      var f = $('#csvf').files[0];
+      if (f) { var r = new FileReader(); r.onload = function () { addCsv(r.result); }; r.readAsText(f); } else addCsv($('#csv').value);
+    };
+    $('#exp').onclick = function () {
+      var name = 'hantoshi-eigo-' + dkey() + '.json';
+      if (CAP.downloads) { CAP.downloads.save({ filename: name, data: JSON.stringify(S) }).catch(function () {}); return; }
+      var b = new Blob([JSON.stringify(S)], { type: 'application/json' }), a = document.createElement('a');
+      a.href = URL.createObjectURL(b); a.download = 'hantoshi-eigo-' + dkey() + '.json'; a.click();
+    };
+    $('#imp').onchange = function () {
+      var f = this.files[0]; if (!f) return; var r = new FileReader();
+      r.onload = function () { try { var s = JSON.parse(r.result); if (!s.v || !s.cards) throw 0; S = Object.assign(blank(), s); save('all'); buildData(); toast('読み込みました'); route(); } catch (e) { toast('読み込めないファイルです'); } };
+      r.readAsText(f);
+    };
+    var armed = false;   // 確認ダイアログが使えない場所でも動くよう、2回押しで確定
+    $('#reset').onclick = function () {
+      if (!armed) { armed = true; this.textContent = 'もう一度押すと全部消えます'; var b = this; setTimeout(function () { armed = false; b.textContent = '最初からやり直す'; }, 4000); return; }
+      S = blank(); save('all'); buildData(); route(); toast('1日目から始めます');
+    };
+  };
+
+  document.addEventListener('keydown', function (e) {   // キーボード: Space=答え 1〜4=採点
+    if (/INPUT|TEXTAREA|SELECT/.test((e.target || {}).tagName)) return;
+    if (e.key === ' ') { var s = $('#show'); if (s && !s.closest('.hide')) { e.preventDefault(); s.click(); } }
+    if (/^[1-4]$/.test(e.key)) { var b = document.querySelector('#back:not(.hide) .grades [data-g="' + e.key + '"]'); if (b) b.click(); }
+  });
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(function () {});
+  route();
+  initCloud().catch(function () {});
+})();
