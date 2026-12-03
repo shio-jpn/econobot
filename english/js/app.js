@@ -70,6 +70,30 @@
     }
     if (cur && cur !== 'words') route();   // マイクなどのボタンを出し直す
   }
+  /* 終わった時の演出: その日1回だけ。紙吹雪+短い振動。全部終わったら大きいお祝い */
+  function celebrate(key, title, sub, big) {
+    var log = L(); log.cel = log.cel || {};
+    if (log.cel[key]) return false;
+    log.cel[key] = 1; save();
+    var old = document.querySelector('.cel'); if (old) old.remove();
+    var ov = document.createElement('div'); ov.className = 'cel' + (big ? ' big' : '');
+    var cols = ['#5cc3a6', '#f2c94c', '#e88a63', '#7aa7ff', '#d98bd9', '#79c27c'], conf = '';
+    var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!reduce) for (var i = 0; i < (big ? 90 : 50); i++) {
+      conf += '<i style="left:' + (Math.random() * 100).toFixed(1) + '%;background:' + cols[i % cols.length] + ';animation-delay:' + (Math.random() * 0.5).toFixed(2) + 's;animation-duration:' + (1.6 + Math.random() * 1.4).toFixed(2) + 's;--dx:' + Math.round(Math.random() * 160 - 80) + 'px;--r:' + Math.round(Math.random() * 720) + 'deg"></i>';
+    }
+    ov.innerHTML = '<div class="conf">' + conf + '</div><div class="celbox"><div class="em">' + (big ? '🏆' : '🎉') + '</div><b>' + esc(title) + '</b>' + (sub ? '<p>' + sub + '</p>' : '') + '<button class="primary">' + (big ? 'やった!' : 'OK') + '</button></div>';
+    document.body.appendChild(ov);
+    try { if (navigator.vibrate) navigator.vibrate(big ? [60, 60, 60, 60, 160] : [40, 50, 80]); } catch (e) {}
+    function close() { if (!ov.parentNode) return; ov.classList.add('out'); setTimeout(function () { ov.remove(); if (!big) celebrateAll(); }, 250); }
+    ov.onclick = close; setTimeout(close, big ? 6000 : 3500);
+    return true;
+  }
+  function celebrateAll() {
+    var t = todayTasks(); if (!t.length || t.some(function (x) { return !x.done; })) return;
+    var n = streak();
+    celebrate('all', '今日のメニュー 全部完了!', (Math.max(0, today()) + 1) + '日目をやり切りました' + (n > 1 ? '。' + n + '日連続' : '') + '<br>この積み重ねが半年後の会話になります', true);
+  }
   function toast(msg) { var t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(t._h); t._h = setTimeout(function () { t.classList.remove('on'); }, 2200); }
 
   /* ---------- データ ---------- */
@@ -268,9 +292,8 @@
   }
   function passageOfDay() { var d = Math.max(0, today()); return { i: d % PASSAGES.length, p: PASSAGES[d % PASSAGES.length] }; }
 
-  views.today = function (el) {
-    var d = Math.max(0, today()), ph = C.phaseOf(d), log = L(), q = quota(), due = dueCards(endOfToday()).length;
-    var est = C.estimateReviews(q.n), lv = vocabLevels(), pd = passageOfDay();
+  function todayTasks() {
+    var d = Math.max(0, today()), ph = C.phaseOf(d), log = L(), q = quota(), est = C.estimateReviews(q.n), pd = passageOfDay();
     var nw = nextWordCard(), ns = nextSentence();
     var wordsDone = !nw || nw.kind === 'early';
     var sDone = log.newS + log.sRev > 0 && (!ns || ns.kind === 'early');
@@ -284,12 +307,20 @@
     ];
     if (train()) tasks.push({ href: '#output', done: !!log.aloud, t: '+ 家で声を出す(5分)', d: '電車でできない分: 今日の素材を1回音読+独り言を1回、実際に声で(マイクで聞き取れるか確認)', aloud: 1 });
     if (ph.talk) tasks.push({ href: '#output', done: log.talk, t: '⑤ 人と話す', d: ph.speak + '(25分)。言えなかった表現を単語帳に入れる' });
-    var doneN = tasks.filter(function (x) { return x.done; }).length;
+    return tasks;
+  }
+  views.today = function (el) {
+    var d = Math.max(0, today()), ph = C.phaseOf(d), log = L(), q = quota(), due = dueCards(endOfToday()).length;
+    var est = C.estimateReviews(q.n), lv = vocabLevels(), pd = passageOfDay();
+    var tasks = todayTasks();
+    var doneN = tasks.filter(function (x) { return x.done; }).length, allDone = doneN === tasks.length;
     el.innerHTML =
+
       '<div class="card"><div class="row"><span class="tag">' + esc(ph.name.split(':')[0]) + '</span><b class="grow">' + esc(ph.name.split(': ')[1] || '') + '</b></div>' +
       '<div class="phase">' + C.PHASES.map(function (p, i) { return '<i class="' + (i < ph.index ? 'past' : i === ph.index ? 'now' : '') + '"></i>'; }).join('') + '</div>' +
       '<div class="kpi"><div><b>' + (d + 1) + '</b><span>日目 / 182</span></div><div><b>' + streak() + '</b><span>日連続</span></div><div><b>' + lv[3] + '</b><span>完全習得の語</span></div></div></div>' +
-      '<div class="card"><h2>今日のメニュー <span class="muted small">' + doneN + '/' + tasks.length + '</span></h2>' +
+      '<div class="card' + (allDone ? ' alldone' : '') + '"><h2>今日のメニュー <span class="muted small">' + doneN + '/' + tasks.length + '</span></h2>' +
+      (allDone ? '<div class="donebanner">🏆 今日のメニューは全部完了。お疲れさまでした!</div>' : '') +
       tasks.map(function (x) { if (x.aloud) return '<div class="task' + (x.done ? ' done' : '') + '" id="aloudTask" style="cursor:pointer"><span class="chk">' + (x.done ? '✓' : '') + '</span><span class="grow"><span class="t">' + esc(x.t) + '</span><br><span class="d">' + esc(x.d) + '</span></span></div>'; return '<a class="task' + (x.done ? ' done' : '') + '" href="' + x.href + '" style="color:inherit;text-decoration:none"><span class="chk">' + (x.done ? '✓' : '') + '</span><span class="grow"><span class="t">' + esc(x.t) + '</span><br><span class="d">' + esc(x.d) + '</span></span><span class="muted">›</span></a>'; }).join('') +
       '<p class="muted small" style="margin:8px 0 0">新出の数: ' + esc(q.reason) + '。忙しい日は①と②だけでも、毎日続けることを優先。</p></div>' +
       '<div class="card"><h2>語彙(' + WORDS.length + '語中)</h2>' + levelBar(lv) +
@@ -298,7 +329,8 @@
       (train() ? '<div class="note"><b>電車モード</b>: ①②④は口パクで、③の聞く練習はイヤホンで。声でしか鍛えられない発音と声の出し方は、「家で声を出す(5分)」で補います。</div>' : '') +
       (due > C.PLAN.reviewCap ? '<div class="warnbox">復習が' + due + '枚たまっています。今日は新出を減らして、復習を先に片づけましょう(自動で調整しています)。</div>' : '');
     el.insertAdjacentHTML('beforeend', '<a class="card" href="#listen" style="display:block;color:inherit;text-decoration:none"><h2 style="margin:0">🎧 耳で復習(画面を見ない)</h2><p class="muted small" style="margin:4px 0 0">日本語 → 間(口パクで英語を言う)→ 英語、を自動で流す。歩きながら・満員電車で。イヤホン推奨</p></a>');
-    if ($('#aloudTask')) $('#aloudTask').onclick = function () { log.aloud = !log.aloud; save(); route(); };
+    if ($('#aloudTask')) $('#aloudTask').onclick = function () { log.aloud = !log.aloud; save(); route(); if (log.aloud) celebrateAll(); };
+    if (allDone) setTimeout(celebrateAll, 300);
   };
 
   /* ---------- 単語 ---------- */
@@ -312,6 +344,7 @@
       el.innerHTML = head + '<div class="card flash"><div class="mid">今日の単語はおしまい</div><p class="muted">次の復習は ' + nextDueText() + '。<br>続けるなら<a href="#flash">瞬間英作文</a>へ。</p>' +
         '<button id="more">新出をあと5語だけ増やす</button></div>';
       $('#more').onclick = function () { log.newW = Math.max(0, log.newW - 5); save(); route(); };
+      if (log.newW + log.rev > 0) setTimeout(function () { celebrate('words', '今日の単語 完了!', '新出 ' + log.newW + '語・復習 ' + log.rev + '枚') || celebrateAll(); }, 200);
       return;
     }
     var c = item.card, wid = c.id.slice(0, -2), w = WMAP[wid], isP = c.dir === 'p', t = now();
@@ -425,6 +458,7 @@
     if (!item) {
       el.innerHTML = head + '<div class="card flash"><div class="mid">今日の瞬間英作文はおしまい</div><p class="muted">同じ文を何度も、反射で言えるまで。<br>明日また出ます。</p><button id="more">あと5文やる</button></div>';
       $('#more').onclick = function () { log.newS = Math.max(0, log.newS - 5); save(); route(); };
+      if (log.newS + log.sRev > 0) setTimeout(function () { celebrate('flash', '瞬間英作文 完了!', '今日 ' + (log.newS + log.sRev) + '文') || celebrateAll(); }, 200);
       return;
     }
     var c = item.card, s = SMAP[c.id], gname = (GRAMMAR.find(function (g) { return g.id === s.g; }) || {}).name;
@@ -498,6 +532,7 @@
       ['copy', '5. 書き写し', (train() ? '頭の中で発音しながら' : '声に出しながら') + '1文ずつ書き写す(入力でもノートでもよい)'],
       ['dict', '6. ディクテーション', '音声だけで1文ずつ書き取る。抜けた所が自分の弱点']
     ];
+    var stepN = steps.filter(function (x) { return log.mat[x[0]]; }).length, matAll = stepN === steps.length;
     el.innerHTML = '<div class="card"><div class="row"><span class="tag">' + esc(p.theme) + '</span><span class="muted small grow">素材 ' + (idx + 1) + '/' + PASSAGES.length + '</span>' +
       '<button class="icon" id="prev">‹</button><button class="icon" id="next">›</button></div>' +
       '<h2 style="margin-top:8px">' + esc(p.t) + '</h2>' +
@@ -506,12 +541,17 @@
       '<p class="muted hide" id="ja">' + esc(p.ja) + '</p>' +
       '<h3>今日口で覚える3つの表現</h3><ul class="tight">' + p.chunks.map(function (c) { return '<li><a href="javascript:void 0" data-say="' + esc(c) + '">' + esc(c) + '</a></li>'; }).join('') + '</ul>' +
       '<button id="addChunks">この3つを単語帳に入れる</button></div>' +
-      '<div class="card"><h2>手順(約15分)</h2>' + steps.map(function (s) { return '<div class="task' + (log.mat[s[0]] ? ' done' : '') + '" data-step="' + s[0] + '" style="cursor:pointer"><span class="chk">' + (log.mat[s[0]] ? '✓' : '') + '</span><span class="grow"><span class="t">' + s[1] + '</span><br><span class="d">' + s[2] + '</span></span></div>'; }).join('') +
+      '<div class="card' + (matAll ? ' alldone' : '') + '"><h2>手順(約15分) <span class="muted small">' + stepN + '/' + steps.length + '</span></h2>' +
+      '<div class="steps-bar"><i style="width:' + (100 * stepN / steps.length) + '%"></i></div>' +
+      (matAll ? '<div class="donebanner">🎉 今日の素材は完了。よくやりました!</div>' : '') +
+      steps.map(function (s) { return '<div class="task' + (log.mat[s[0]] ? ' done' : '') + (S._popStep === s[0] ? ' pop' : '') + '" data-step="' + s[0] + '" style="cursor:pointer"><span class="chk">' + (log.mat[s[0]] ? '✓' : '') + '</span><span class="grow"><span class="t">' + s[1] + '</span><br><span class="d">' + s[2] + '</span></span></div>'; }).join('') +
       '<p class="muted small">終わったら手順をタップして✓。毎日同じ順で回すと、10分で終わるようになります。</p></div>' +
-      '<div class="card"><h2>ディクテーション / 書き写し</h2><div class="row"><select id="dsel">' + sents.map(function (s, i) { return '<option value="' + i + '">' + (i + 1) + '文目</option>'; }).join('') + '</select>' +
-      '<button id="dplay">▶ この文</button><label class="small row" style="gap:4px"><input type="checkbox" id="dlook"> 見ながら(書き写し)</label></div>' +
+      '<div class="card"><h2>ディクテーション / 書き写し</h2>' +
+      '<div class="dnav"><button class="icon" id="dprev" aria-label="前の文">‹</button><select id="dsel">' + sents.map(function (s, i) { return '<option value="' + i + '">' + (i + 1) + '文目 / ' + sents.length + '</option>'; }).join('') + '</select><button class="icon" id="dnext" aria-label="次の文">›</button></div>' +
+      '<div class="dlisten"><button class="listenbtn" id="dplay">🔊 この文を聞く</button><button class="listenbtn slow" id="dslow">🐢 ゆっくり</button></div>' +
+      '<label class="small row" style="gap:4px;margin-top:6px"><input type="checkbox" id="dlook"> 英文を見ながら(書き写し)</label>' +
       '<p class="passage hide" id="dsrc"></p><textarea id="dtext" placeholder="聞こえた英文を入力" style="min-height:80px;margin-top:8px"></textarea>' +
-      '<div class="row" style="margin-top:8px"><button class="primary" id="dchk">答え合わせ</button><button id="dmic">🎤 言って確かめる</button></div><div id="dres" style="margin-top:10px"></div></div>';
+      '<div class="danswer"><button id="dmic">🎤 言って確かめる</button><span class="grow"></span><button class="primary" id="dchk" disabled>✓ 答え合わせ</button></div><div id="dres" style="margin-top:10px"></div></div>';
     var cur = null;
     function playFrom(i, rate) {
       if (cur) cur._stop = true; stopAudio();
@@ -528,15 +568,26 @@
     $('#next').onclick = function () { S._pi = (idx + 1) % PASSAGES.length; route(); };
     el.querySelectorAll('[data-say]').forEach(function (a) { a.onclick = function () { speak(a.dataset.say); }; });
     $('#addChunks').onclick = function () { var n = addMine(p.chunks.map(function (c) { return { en: c, ja: '(素材「' + p.t + '」より) ' + c }; })); toast(n + '件を単語帳に入れました'); };
-    el.querySelectorAll('[data-step]').forEach(function (t) { t.onclick = function () { var k = t.dataset.step; if (log.mat[k]) delete log.mat[k]; else log.mat[k] = 1; save(); route(); }; });
+    S._popStep = null;
+    el.querySelectorAll('[data-step]').forEach(function (t) { t.onclick = function () {
+      var k = t.dataset.step, y = window.scrollY; if (log.mat[k]) delete log.mat[k]; else { log.mat[k] = 1; S._popStep = k; try { if (navigator.vibrate) navigator.vibrate(25); } catch (e) {} }
+      save(); route(); window.scrollTo(0, y);
+      if (steps.every(function (x) { return log.mat[x[0]]; })) setTimeout(function () { celebrate('mat', '今日の素材 完了!', '「' + esc(p.t) + '」の6つの手順をやり切りました') || celebrateAll(); }, 250);
+    }; });
     function dsrc() { return sents[+$('#dsel').value].trim(); }
-    $('#dsel').onchange = function () { $('#dtext').value = ''; $('#dres').innerHTML = ''; $('#dsrc').textContent = dsrc(); };
+    $('#dsel').onchange = function () { $('#dtext').value = ''; $('#dres').innerHTML = ''; $('#dsrc').textContent = dsrc(); $('#dchk').disabled = true; };
+    function dgo(k) { var n = +$('#dsel').value + k; if (n < 0 || n >= sents.length) return; $('#dsel').value = n; $('#dsel').onchange(); speak(dsrc()); }
+    $('#dprev').onclick = function () { dgo(-1); }; $('#dnext').onclick = function () { dgo(1); };
+    $('#dtext').oninput = function () { $('#dchk').disabled = !this.value.trim(); };
     $('#dsrc').textContent = dsrc();
     $('#dlook').onchange = function () { $('#dsrc').classList.toggle('hide', !this.checked); };
     $('#dplay').onclick = function () { speak(dsrc()); };
+    $('#dslow').onclick = function () { speak(dsrc(), 0.7); };
     function check(text) {
       var m = C.diffWords(dsrc(), text);
-      $('#dres').innerHTML = '<div class="diff">' + m.words.map(function (x) { return '<span class="' + (x.ok ? 'ok' : 'ng') + '">' + esc(x.w) + '</span>'; }).join('') + '</div><p class="muted small">一致 ' + m.score + '%。赤い語が聞き取れていない/言えていない所。そこだけ何度も聞いてまねる。</p>';
+      $('#dres').innerHTML = '<div class="diff">' + m.words.map(function (x) { return '<span class="' + (x.ok ? 'ok' : 'ng') + '">' + esc(x.w) + '</span>'; }).join('') + '</div><p class="muted small">一致 ' + m.score + '%。' + (m.score === 100 ? 'ぴったり!' : '赤い語が聞き取れていない/言えていない所。そこだけ何度も聞いてまねる。') + '</p>' +
+        (+$('#dsel').value < sents.length - 1 ? '<button id="dnext2">次の文へ ›</button>' : '<p class="small"><b>全部の文が終わりました。</b>手順の「6. ディクテーション」を✓に</p>');
+      if ($('#dnext2')) $('#dnext2').onclick = function () { dgo(1); };
     }
     $('#dchk').onclick = function () { check($('#dtext').value); };
     var dCtl = null;
@@ -544,7 +595,7 @@
     $('#dmic').onclick = function () {
       if (dCtl) { dCtl.stop(); return; }
       $('#dmic').textContent = '■ 言い終わった';
-      dCtl = listen({ onInterim: function (x) { $('#dtext').value = x; }, onText: function (x) { dCtl = null; $('#dmic').textContent = '🎤 言って確かめる'; $('#dtext').value = x; check(x); } });
+      dCtl = listen({ onInterim: function (x) { $('#dtext').value = x; }, onText: function (x) { dCtl = null; $('#dmic').textContent = '🎤 言って確かめる'; $('#dtext').value = x; $('#dchk').disabled = !x.trim(); check(x); } });
       if (!dCtl) $('#dmic').textContent = '🎤 言って確かめる';
     };
   };
@@ -592,6 +643,8 @@
     function wc() { var n = (tx.value.match(/[A-Za-z']+/g) || []).length, s = (tx.value.match(/[.!?](\s|$)/g) || []).length; $('#wc').textContent = n + '語 ・ ' + s + '文'; }
     wc();
     tx.oninput = function () { log.diary = tx.value; wc(); save(); };
+    tx.onchange = function () { if ((log.diary || '').trim().split(/\s+/).length >= 15) outCel(); };
+    function outCel() { celebrate('out', 'アウトプット 完了!', '言えなかった表現は単語帳へ。明日また言ってみる') || celebrateAll(); }
     var fixCtl = null, fixPhrases = [];
     $('#claude').onclick = async function () {
       if (!tx.value.trim()) { toast('先に英語で書いてください'); return; }
@@ -628,14 +681,14 @@
       var n = addMine([{ en: $('#men').value, ja: $('#mja').value }]);
       if (n) { toast('単語帳に入れました。今日から出ます'); route(); } else toast('日本語と英語の両方を入れてください(同じ語が既にある時も入りません)');
     };
-    if ($('#talk')) $('#talk').onchange = function () { log.talk = this.checked; save(); };
+    if ($('#talk')) $('#talk').onchange = function () { log.talk = this.checked; save(); if (log.talk) celebrateAll(); };
     var rec = null, h = null;
     if (!canListen()) {   // 電車モード・マイク無し: 時間だけ計る口パクの独り言。詰まった所を下のCに書く
       $('#ostart').textContent = train() ? '▶ 口パクで話し始める' : '▶ 話し始める(時間だけ計る)';
       $('#ostart').onclick = function () {
         var t0 = Date.now(); $('#ostart').disabled = true; $('#ostop').disabled = false;
         h = setInterval(function () { var p2 = (Date.now() - t0) / (secs * 1000); $('#otbar').style.width = Math.min(100, p2 * 100) + '%'; $('#ostat').textContent = Math.round((Date.now() - t0) / 1000) + '秒'; if (p2 >= 1) done(); }, 200);
-        function done() { clearInterval(h); $('#ostart').disabled = false; $('#ostop').disabled = true; log.speak++; save(); $('#ostat').textContent = '終了。詰まった所(言えなかった日本語)を下の C に書いておく'; }
+        function done() { clearInterval(h); $('#ostart').disabled = false; $('#ostop').disabled = true; log.speak++; save(); setTimeout(outCel, 400); $('#ostat').textContent = '終了。詰まった所(言えなかった日本語)を下の C に書いておく'; }
         $('#ostop').onclick = done;
       };
       return;

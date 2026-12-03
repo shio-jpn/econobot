@@ -100,3 +100,35 @@ ul.tight li{margin:3px 0}
 .ex{font-size:18px;line-height:1.6;margin-top:12px;text-align:center}
 .ex b{color:var(--accent)}
 .blank{display:inline-block;color:var(--accent);letter-spacing:.05em}
+
+/* ディクテーション: 聞くボタンと答え合わせを離して、形も色も変える */
+.dnav{display:flex;gap:8px;align-items:center}
+.dnav select{flex:1;min-width:0}
+.dlisten{display:flex;gap:8px;margin-top:10px}
+.listenbtn{flex:1;padding:14px 12px;font-size:17px;font-weight:600;border:2px solid var(--accent);color:var(--accent);background:var(--accent-soft);border-radius:14px}
+.listenbtn.slow{flex:0 0 auto;font-size:15px;font-weight:500}
+.danswer{display:flex;gap:8px;align-items:center;margin-top:10px}
+.danswer #dchk{padding:12px 20px;font-size:16px;font-weight:600}
+
+/* 完了の演出 */
+.steps-bar{height:6px;border-radius:3px;background:var(--line);overflow:hidden;margin:-2px 0 6px}
+.steps-bar i{display:block;height:100%;background:var(--accent);transition:width .4s ease}
+.card.alldone{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent),0 6px 24px color-mix(in srgb,var(--accent) 25%,transparent)}
+.donebanner{background:var(--accent-soft);color:var(--ink);border-radius:12px;padding:10px 12px;margin:4px 0 8px;font-weight:600;animation:celin .45s cubic-bezier(.2,1.4,.4,1)}
+.task.pop .chk{animation:pop .4s cubic-bezier(.2,1.6,.4,1)}
+@keyframes pop{0%{transform:scale(.4)}100%{transform:scale(1)}}
+.cel{position:fixed;inset:0;z-index:50;display:grid;place-items:center;background:color-mix(in srgb,var(--bg) 55%,transparent);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);animation:fadein .2s;padding:16px}
+.cel.out{opacity:0;transition:opacity .25s}
+.celbox{background:var(--card);border:2px solid var(--accent);border-radius:20px;padding:22px 20px 18px;text-align:center;max-width:340px;width:100%;box-shadow:0 12px 40px rgba(0,0,0,.25);animation:celin .5s cubic-bezier(.2,1.4,.4,1)}
+.celbox .em{font-size:56px;line-height:1;animation:bounce 1s ease .3s 2}
+.celbox b{display:block;font-size:21px;margin:10px 0 6px}
+.celbox p{color:var(--sub);font-size:14px;margin:0 0 14px;line-height:1.6}
+.cel.big .celbox .em{font-size:72px}
+.cel.big .celbox b{font-size:23px}
+.conf{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.conf i{position:absolute;top:-16px;width:9px;height:14px;border-radius:2px;opacity:.95;animation-name:fall;animation-timing-function:cubic-bezier(.3,.6,.6,1);animation-fill-mode:forwards}
+@keyframes fall{0%{transform:translate(0,0) rotate(0)}100%{transform:translate(var(--dx),105vh) rotate(var(--r));opacity:.7}}
+@keyframes celin{0%{transform:scale(.6);opacity:0}100%{transform:scale(1);opacity:1}}
+@keyframes bounce{0%,100%{transform:translateY(0)}40%{transform:translateY(-12px)}}
+@keyframes fadein{from{opacity:0}}
+@media (prefers-reduced-motion: reduce){.celbox,.donebanner,.task.pop .chk,.celbox .em{animation:none}}
