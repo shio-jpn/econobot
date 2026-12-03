@@ -8,10 +8,11 @@ function test(name, fn) { fn(); n++; console.log('ok', name); }
 
 test('単語データ: 重複はまとめ、空や壊れた行は無い', function () {
   var ws = C.parseWords(W.WORD_RAW, W.WORD_STAGES);
-  assert(ws.length > 900, ws.length);
+  assert(ws.length > 500, ws.length);
+  ['I', 'go', 'apple', 'dog', 'happy'].forEach(function (x) { assert(!ws.some(function (w) { return w.en === x; }), x + ' は当たり前の語なので入れない'); });
   var ids = new Set(ws.map(function (w) { return w.id; })); assert.strictEqual(ids.size, ws.length);
   ws.forEach(function (w) { assert(w.en && w.ja, JSON.stringify(w)); });
-  var fall = ws.find(function (w) { return w.en === 'fall'; }); assert(/落ちる/.test(fall.ja) && /秋/.test(fall.ja));
+  var work = ws.find(function (w) { return w.en === 'work'; }); assert(/働く/.test(work.ja) && /仕事/.test(work.ja));
 });
 test('例文・素材', function () {
   var ss = C.parseSentences(W.SENTENCE_RAW); assert(ss.length >= 90);
@@ -40,9 +41,10 @@ test('完全習得は両方向で21日以上', function () {
   assert.strictEqual(C.wordLevel(r, p), 2); p.ivl = 21; assert.strictEqual(C.wordLevel(r, p), 3);
   assert.strictEqual(C.wordLevel(null, null), 0); assert.strictEqual(C.wordLevel({ state: 'learning' }), 1);
 });
-test('逆算: 3000語 / 168日 ≒ 18語、遅れは上乗せ、復習の渋滞で減らす', function () {
-  assert.strictEqual(C.newPerDay({ day: 0, introduced: 0 }).n, 18);
-  assert.strictEqual(C.newPerDay({ day: 100, introduced: 1000 }).n, 30);
+test('逆算: (3000語 − 当たり前の400語) / 168日 ≒ 16語、遅れは上乗せ、復習の渋滞で減らす', function () {
+  assert.strictEqual(C.newPerDay({ day: 0, introduced: 0 }).n, 16);
+  assert.strictEqual(C.newPerDay({ day: 0, introduced: 0, plan: { known: 0 } }).n, 18);
+  assert.strictEqual(C.newPerDay({ day: 100, introduced: 1000 }).n, 24);
   assert.strictEqual(C.newPerDay({ day: 100, introduced: 0 }).n, 35);
   assert(C.newPerDay({ day: 0, introduced: 0, dueCount: 300 }).n < 10);
   assert.strictEqual(C.newPerDay({ day: 170, introduced: 100 }).n, 0);
