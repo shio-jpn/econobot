@@ -47,6 +47,24 @@
     return out;
   }
 
+  // 例文: 「単語|例文|訳」。例文の [ ] がその語(活用形を含む)
+  function parseExamples(raw) {
+    var out = {};
+    String(raw || '').split('\n').forEach(function (line) {
+      var p = line.trim().split('|'); if (p.length !== 3) return;
+      out[p[0].trim().toLowerCase()] = { en: p[1].trim(), ja: p[2].trim() };
+    });
+    return out;
+  }
+  function exParts(en) {          // [ ] を目印に、地の文と語の部分に分ける
+    var parts = [], re = /\[([^\]]+)\]/g, last = 0, m;
+    while ((m = re.exec(en))) { if (m.index > last) parts.push({ t: en.slice(last, m.index) }); parts.push({ t: m[1], hit: true }); last = re.lastIndex; }
+    if (last < en.length) parts.push({ t: en.slice(last) });
+    return parts;
+  }
+  function exPlain(en) { return exParts(en).map(function (p) { return p.t; }).join(''); }
+  function exAnswer(en) { return exParts(en).filter(function (p) { return p.hit; }).map(function (p) { return p.t; }).join(' '); }
+
   /* ---------- 2. 間隔反復 ----------
      grade: 1=もう一度(忘れた) 2=難しい 3=できた 4=簡単
      学習中(learning)は 1分→10分 の短い間隔で、翌日へ卒業。復習(review)は 間隔×ease で伸ばす。
@@ -181,7 +199,7 @@
   function gradeFromScore(score) { return score >= 95 ? 3 : score >= 75 ? 2 : 1; }
 
   var api = { DAY: DAY, STEPS: STEPS, MASTER_DAYS: MASTER_DAYS, PLAN: PLAN, PHASES: PHASES,
-    parseWords: parseWords, parseCsv: parseCsv, parseSentences: parseSentences,
+    parseWords: parseWords, parseCsv: parseCsv, parseSentences: parseSentences, parseExamples: parseExamples, exParts: exParts, exPlain: exPlain, exAnswer: exAnswer,
     newCard: newCard, review: review, markKnown: markKnown, preview: preview, fmtIvl: fmtIvl, wordLevel: wordLevel,
     dayIndex: dayIndex, startOfDay: startOfDay, newPerDay: newPerDay, estimateReviews: estimateReviews, phaseOf: phaseOf,
     tokens: tokens, diffWords: diffWords, bestMatch: bestMatch, gradeFromScore: gradeFromScore };

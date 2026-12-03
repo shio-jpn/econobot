@@ -2,7 +2,7 @@
 var assert = require('assert'), path = require('path'), fs = require('fs'), vm = require('vm');
 var C = require('../js/core.js');
 var ctx = { window: {} }; vm.createContext(ctx);
-['words.js', 'sentences.js', 'passages.js'].forEach(function (f) { vm.runInContext(fs.readFileSync(path.join(__dirname, '../data', f), 'utf8'), ctx); });
+['words.js', 'examples.js', 'sentences.js', 'passages.js'].forEach(function (f) { vm.runInContext(fs.readFileSync(path.join(__dirname, '../data', f), 'utf8'), ctx); });
 var W = ctx.window, D = C.DAY, t0 = new Date('2026-12-01T09:00:00').getTime(), n = 0;
 function test(name, fn) { fn(); n++; console.log('ok', name); }
 
@@ -14,6 +14,13 @@ test('単語データ: 重複はまとめ、空や壊れた行は無い', functi
   ws.forEach(function (w) { assert(w.en && w.ja, JSON.stringify(w)); });
   assert.strictEqual(ws[0].stage, 'D'); ['commute', 'get over', 'put up with'].forEach(function (x) { assert(ws.some(function (w) { return w.en === x; }), x); });
   var tr = ws.find(function (w) { return w.en === 'transfer'; }); assert(/乗り換える/.test(tr.ja) && /異動/.test(tr.ja));
+});
+test('すべての単語に例文があり、語の部分に [ ] の印がある', function () {
+  var ws = C.parseWords(W.WORD_RAW, W.WORD_STAGES), ex = C.parseExamples(W.EXAMPLES_RAW);
+  ws.forEach(function (w) { var e = ex[w.en.toLowerCase()]; assert(e, w.en + ' の例文が無い'); assert(/\[.+?\]/.test(e.en), w.en); assert(e.ja, w.en); });
+  assert.strictEqual(C.exPlain('I [spilled] coffee.'), 'I spilled coffee.');
+  assert.strictEqual(C.exAnswer("I'm going to [take] a few days [off]."), 'take off');
+  assert.deepStrictEqual(C.exParts('a [b] c').map(function (p) { return !!p.hit; }), [false, true, false]);
 });
 test('例文・素材', function () {
   var ss = C.parseSentences(W.SENTENCE_RAW); assert(ss.length >= 90);

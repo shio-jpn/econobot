@@ -73,7 +73,7 @@
   function toast(msg) { var t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(t._h); t._h = setTimeout(function () { t.classList.remove('on'); }, 2200); }
 
   /* ---------- データ ---------- */
-  var WORDS, WMAP, SENTS, SMAP;
+  var WORDS, WMAP, SENTS, SMAP, EX = {};
   function buildData() {
     WORDS = C.parseWords(window.WORD_RAW, window.WORD_STAGES).concat(S.extra || []).concat((S.mine || []).map(function (m) { return Object.assign({ stage: 'M' }, m); }));
     WMAP = {}; var uniq = [];
@@ -81,6 +81,7 @@
     var D = uniq.filter(function (w) { return w.stage === 'D'; }), P = uniq.filter(function (w) { return w.stage === 'P'; }), mix = [];
     while (D.length || P.length) { mix.push.apply(mix, D.splice(0, 4)); if (P.length) mix.push(P.shift()); }
     WORDS = mix.concat(uniq.filter(function (w) { return w.stage !== 'D' && w.stage !== 'P'; }));
+    EX = C.parseExamples(window.EXAMPLES_RAW);
     SENTS = C.parseSentences(window.SENTENCE_RAW); SMAP = {};
     SENTS.forEach(function (s) { SMAP[s.id] = s; });
   }
@@ -314,31 +315,59 @@
       return;
     }
     var c = item.card, wid = c.id.slice(0, -2), w = WMAP[wid], isP = c.dir === 'p', t = now();
-    var pv = C.preview(c, t);
+    var pv = C.preview(c, t), ex = EX[w.en.toLowerCase()];
+    var isNew = item.kind === 'new';
+    // 日→英は、例文がある語は2回に1回「例文の穴埋め」で出す(使い方まで思い出す)
+    var cloze = isP && ex && c.reps % 2 === 1;
+    function exHtml(mode) {   // mode: 'mark' 語を太字 / 'blank' 語を穴に
+      return C.exParts(ex.en).map(function (p) { return p.hit ? (mode === 'blank' ? '<span class="blank">' + '＿'.repeat(Math.min(8, Math.max(3, p.t.length / 2 | 0))) + '</span>' : '<b>' + esc(p.t) + '</b>') : esc(p.t); }).join('');
+    }
+    var answerText = cloze ? C.exAnswer(ex.en) : w.en;
+    var front, back;
+    if (isP && cloze) {
+      front = '<div class="muted small" style="margin-top:14px">意味: ' + esc(w.ja) + '</div><div class="ex" style="font-size:20px">' + exHtml('blank') + '</div><div class="muted small">' + esc(ex.ja) + '</div>';
+      back = '<b style="font-size:24px">' + esc(answerText) + '</b> <button class="icon" id="say2">🔊</button><div class="ex">' + exHtml('mark') + '</div><div id="chk"></div>';
+    } else if (isP) {
+      front = '<div class="big" style="font-size:24px;margin-top:14px">' + esc(w.ja) + '</div>';
+      back = '<b style="font-size:26px">' + esc(w.en) + '</b> <button class="icon" id="say2">🔊</button>' + (ex ? '<div class="ex">' + exHtml('mark') + '</div><div class="muted small">' + esc(ex.ja) + '</div>' : '') + '<div id="chk"></div>';
+    } else {
+      // 初めての語は例文ごと見せて、場面から意味を推測させる。復習では語だけ(意味を思い出す)
+      front = '<div class="big" style="margin-top:14px">' + esc(w.en) + '</div><div style="margin-top:8px"><button class="icon" id="say">🔊 発音</button>' + (ex ? ' <button class="icon" id="sayEx">🔊 例文</button>' : '') + '</div>' +
+        (isNew && ex ? '<div class="ex">' + exHtml('mark') + '</div><div class="muted small">例文から意味を推測してから「答えを見る」</div>' : '');
+      back = '<div style="font-size:21px">' + esc(w.ja) + '</div>' + (ex ? (isNew ? '' : '<div class="ex">' + exHtml('mark') + '</div>') + '<div class="muted small">' + esc(ex.ja) + '</div>' : '');
+    }
     el.innerHTML = head +
       '<div class="card flash">' +
-      '<div>' + (item.kind === 'new' ? '<span class="tag">新しい語</span>' : c.state === 'review' ? '<span class="tag">復習</span>' : '<span class="tag warn">' + (c.state === 'relearning' ? '学び直し' : '学習中') + '</span>') +
-      '<span class="tag">' + (isP ? '日→英(言える?)' : '英→日(わかる?)') + '</span><span class="muted small">' + esc(stageName(w.stage)) + '</span></div>' +
-      (isP ? '<div class="big" style="font-size:24px;margin-top:14px">' + esc(w.ja) + '</div>' +
-             '<input type="text" id="ans" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="' + (train() ? '口パクで言ってから、つづりを入力' : '英語を入力(または口で言ってから「答え」)') + '" style="margin-top:14px;text-align:center">'
-           : '<div class="big" style="margin-top:14px">' + esc(w.en) + '</div><div style="margin-top:8px"><button class="icon" id="say">🔊 発音</button></div>') +
-      '<div id="back" class="hide"><div class="ans">' + (isP ? '<b style="font-size:26px">' + esc(w.en) + '</b> <button class="icon" id="say2">🔊</button><div id="chk"></div>' : esc(w.ja)) + '</div>' +
-      '<div class="grades">' + ['もう一度', '難しい', 'できた', '簡単'].map(function (g, i) { return '<button class="g' + (i + 1) + '" data-g="' + (i + 1) + '">' + g + '<small>' + C.fmtIvl(pv[i]) + '</small></button>'; }).join('') + '</div></div>' +
-      '<div id="front" style="margin-top:16px" class="row" ><span class="grow"></span>' + (item.kind === 'new' ? '<button id="known">もう知っている</button>' : '') + '<button class="primary" id="show">答えを見る</button><span class="grow"></span></div>' +
+      '<div>' + (isNew ? '<span class="tag">新しい語</span>' : c.state === 'review' ? '<span class="tag">復習</span>' : '<span class="tag warn">' + (c.state === 'relearning' ? '学び直し' : '学習中') + '</span>') +
+      '<span class="tag">' + (cloze ? '穴埋め(使える?)' : isP ? '日→英(言える?)' : '英→日(わかる?)') + '</span><span class="muted small">' + esc(stageName(w.stage)) + '</span></div>' +
+      front +
+      (isP ? '<input type="text" id="ans" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="' + (train() ? '口パクで言ってから、つづりを入力' : '英語を入力(または口で言ってから「答え」)') + '" style="margin-top:14px;text-align:center">' : '') +
+      '<div id="back" class="hide"><div class="ans">' + back + '</div>' +
+      '<div class="grades">' + ['もう一度', '難しい', 'できた', '簡単'].map(function (g, i) { return '<button class="g' + (i + 1) + '" data-g="' + (i + 1) + '">' + g + '<small>' + C.fmtIvl(pv[i]) + '</small></button>'; }).join('') + '</div>' +
+      (isNew ? '<p class="muted small" style="margin:8px 0 0">知らなかった語は「もう一度」でOK。1分後と10分後にもう一度出て、自分で思い出します。</p>' : '') + '</div>' +
+      '<div id="front" style="margin-top:16px" class="row" ><span class="grow"></span>' + (isNew ? '<button id="known">もう知っている</button>' : '') + '<button class="primary" id="show">答えを見る</button><span class="grow"></span></div>' +
       '</div><p class="muted small">コツ: 答えを見る前に、必ず' + (train() ? '口パクで(唇と舌をしっかり動かして)' : '声に出して') + '答えを出す。思い出そうとする努力そのものが記憶を強くします(検索練習)。</p>';
-    if (!isP) { $('#say').onclick = function () { speak(w.en); }; if (item.kind !== 'due' || c.reps < 2) speak(w.en, null, null, true); }
+    var exSpoken = ex ? C.exPlain(ex.en) : '';
+    if (!isP) {
+      $('#say').onclick = function () { speak(w.en); };
+      if ($('#sayEx')) $('#sayEx').onclick = function () { speak(exSpoken); };
+      if (isNew && ex) speakLines([w.en, exSpoken], null, function () {}, function () {});   // 初めての語は語と例文を続けて
+      else if (c.reps < 2) speak(w.en, null, null, true);
+    }
     function show() {
       $('#back').classList.remove('hide'); $('#front').classList.add('hide');
       if (isP) {
-        speak(w.en, null, null, true); $('#say2').onclick = function () { speak(w.en); };
-        var a = ($('#ans').value || '').trim();
-        if (a) {
-          var ok = C.tokens(a).join(' ') === C.tokens(w.en.replace(/~|…/g, '')).join(' ');
-          var sug = ok ? 3 : C.diffWords(w.en, a).score >= 70 ? 2 : 1;
-          $('#chk').innerHTML = '<p class="small" style="margin:6px 0 0">' + (ok ? '✓ 正しく書けました' : 'あなた: <span class="diff"><span class="ng">' + esc(a) + '</span></span>') + '</p>';
+        if (ex) speakLines([answerText, exSpoken], null, function () {}, function () {}); else speak(w.en, null, null, true);
+        $('#say2').onclick = function () { if (ex) speakLines([answerText, exSpoken], null, function () {}, function () {}); else speak(w.en); };
+        var a2 = ($('#ans').value || '').trim();
+        if (a2) {
+          var target = answerText.replace(/~|…/g, '');
+          var ok = C.tokens(a2).join(' ') === C.tokens(target).join(' ');
+          var sug = ok ? 3 : C.diffWords(target, a2).score >= 70 ? 2 : 1;
+          $('#chk').innerHTML = '<p class="small" style="margin:6px 0 0">' + (ok ? '✓ 正しく書けました' : 'あなた: <span class="diff"><span class="ng">' + esc(a2) + '</span></span>') + '</p>';
           var b = el.querySelector('.grades [data-g="' + sug + '"]'); if (b) b.classList.add('sug');
         }
-      }
+      } else if (!isNew && ex) speak(exSpoken, null, null, true);
     }
     $('#show').onclick = show;
     if (isP) { $('#ans').focus(); $('#ans').onkeydown = function (e) { if (e.key === 'Enter') show(); }; }
