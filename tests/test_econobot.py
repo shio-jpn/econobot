@@ -833,11 +833,13 @@ class SpecUpgradeTest(unittest.TestCase):
         self.assertIsNone(eb._check_forecast("予想は強め", eb._norm(q), n, arts))     # 数値の無い予想は出さない
         market = {"series": {"S&P 500": {"rows": [("2026-11-12", 6700.0), ("2026-11-13", 6720.0)]},
                              "米10年債利回り": {"rows": [("2026-11-13", 4.1)]}}, "trade_date": "2026-11-13"}
-        official = {"feeds": {}, "calendar": [{"date": "2026-12-04", "what": "米雇用統計"}]}
+        official = {"feeds": {}, "calendar": [{"date": "2026-10-12", "what": "米雇用統計"}]}   # 見立ては発表の7日前から(NOWは10/8)
         eb._MACRO_ROWS.clear()
         eb._MACRO_ROWS["UNRATE"] = [("2026-09-01", 4.4), ("2026-10-01", 4.4)]
         try:
-            with mock.patch("event_outlook.fetch_consensus", return_value=[]):
+            with mock.patch("event_outlook.fetch_consensus", return_value=[]), \
+                    mock.patch("event_outlook.fetch_schedules", return_value=(None, None)), \
+                    mock.patch.object(eb, "_yahoo_rows", side_effect=OSError("offline")):
                 d = eb.build_news_json({"econ": econ, "major": {"ok": False}, "econ_articles": arts, "major_articles": [], "market": market}, official, now=NOW)
         finally:
             eb._MACRO_ROWS.clear()

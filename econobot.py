@@ -3579,11 +3579,18 @@ def _add_outlook(doc, out, official, prev, now):
                     if u.get("event") == name or re.search(pat, _norm(f"{u.get('event') or ''}")):
                         nf.setdefault(name, u["forecast"])
                         break
-        outs, log, summ = event_outlook.build((official or {}).get("calendar") or [], _MACRO_ROWS, series,
-                                              event_outlook.fetch_consensus(), (prev or {}).get("event_log"),
+        ff = event_outlook.fetch_consensus()
+        boj_html, fomc_html = event_outlook.fetch_schedules()
+        cal = ((official or {}).get("calendar") or []) + event_outlook.schedules(now.date(), boj_html, fomc_html, ff)
+        series = dict(series)
+        try:
+            series["日経平均"] = {"rows": _yahoo_rows("^N225", "3mo", now=now)}   # 日本の予定の答え合わせ
+        except Exception as e:
+            print(f"    [Yahoo ^N225] 取得失敗 {type(e).__name__}(日本の予定の答え合わせは次の実行で)")
+        outs, log, summ = event_outlook.build(cal, _MACRO_ROWS, series, ff, (prev or {}).get("event_log"),
                                               now.date().isoformat(), nf)
         doc["outlook"], doc["event_log"], doc["event_summary"] = outs, log, summ
-        print(f"  指標の見立て: {len(outs)}件(" + "・".join(f"{o['what']} {o['pred']}" for o in outs[:3]) + f")・答え合わせ {summ['judged']}件中{summ['hit']}件的中")
+        print(f"  指標の見立て(7日以内): {len(outs)}件(" + "・".join(f"{o['date'][5:]} {o['what']} {o['pred']}" for o in outs) + f")・予想の一覧 {len(ff)}件・答え合わせ {summ['judged']}件中{summ['hit']}件的中")
     except Exception as e:
         print(f"  [WARN] 指標の見立ての作成に失敗: {type(e).__name__}: {e}")
         doc["event_log"] = (prev or {}).get("event_log") or []

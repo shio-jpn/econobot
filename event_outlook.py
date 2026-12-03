@@ -10,21 +10,29 @@
 5. 結果ごとの株価の動き(局面によって逆になる: 強い雇用統計は、景気の心配がある局面では株に追い風、
    インフレ・金利の心配がある局面では利下げが遠のくため逆風)
 6. 見立て: 4と5を合わせた株価の方向と確度
-7. 答え合わせ: 発表の後、発表日の S&P 500 と米10年債利回りの動きを記録し、見立てと比べる(記録は news.json の event_log に積む)
+7. 答え合わせ: 発表の後、発表日の S&P 500(日本の予定は日経平均)の動きを記録し、見立てと比べる(記録は news.json の event_log に積む)
+
+2026-12-04 Shio「日本の指標(日銀会合など)も追加。発表の1週間前くらいからでよい(毎日は不要)。シンプルに。ニュースではなく『この先』に」
+→ 日銀会合・FOMC(公式の日程ページ)と日本の消費者物価(全国・東京都区部)を加え、見立ては発表の7日前から出す。
 """
 import json
 import math
 import re
 import urllib.request
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
+
+_JST = timezone(timedelta(hours=9))
 
 FF_URL = "https://nfs.faireconomy.media/ff_calendar_thisweek.json"
+BOJ_URL = "https://www.boj.or.jp/mopo/mpmsche_minu/index.htm"
+FOMC_URL = "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"
 LOG_KEEP = 120          # 答え合わせの記録を残す件数(主な指標で約2年分)
+WINDOW = 7              # 発表の何日前から見立てを出すか
 
 # 予定の名前(公式の発表予定の日本語名) → 種類・重さ・予想の一覧の項目(英語名, 日本語名, 単位)
 EVENTS = {
     "米雇用統計": {"kind": "jobs", "w": 3, "ff": [("Non-Farm Employment Change", "雇用者数の増減", "k"),
-                                                ("Unemployment Rate", "失業率", "%"), ("Average Hourly Earnings m/m", "平均時給(前月比)", "%")]},
+                                                ("Unemployment Rate", "失業率", "lv"), ("Average Hourly Earnings m/m", "平均時給(前月比)", "%")]},
     "米消費者物価指数(CPI)": {"kind": "price", "w": 3, "ff": [("Core CPI m/m", "コアCPI(前月比)", "%"), ("CPI m/m", "CPI(前月比)", "%"),
                                                          ("CPI y/y", "CPI(前年比)", "%")]},
     "米生産者物価指数(PPI)": {"kind": "price", "w": 2, "ff": [("Core PPI m/m", "コアPPI(前月比)", "%"), ("PPI m/m", "PPI(前月比)", "%")]},
@@ -34,9 +42,112 @@ EVENTS = {
     "米実質賃金": {"kind": "minor", "w": 1, "ff": []},
     "米労働生産性": {"kind": "minor", "w": 1, "ff": [("Prelim Nonfarm Productivity q/q", "労働生産性(前期比)", "%"),
                                                  ("Prelim Unit Labor Costs q/q", "単位労働コスト(前期比)", "%")]},
+    "FOMC(米国の金融政策)": {"kind": "fed", "w": 3, "ff": [("Federal Funds Rate", "政策金利", "lv")]},
+    "日銀の金融政策決定会合": {"kind": "boj", "w": 3, "mkt": "jp", "ff": [("BOJ Policy Rate", "政策金利", "lv")]},
+    "日本の消費者物価(全国)": {"kind": "jp_price", "w": 2, "mkt": "jp", "ff": [("National Core CPI y/y", "コアCPI(前年比)", "%")]},
+    "日本の消費者物価(東京都区部)": {"kind": "jp_price", "w": 2, "mkt": "jp", "ff": [("Tokyo Core CPI y/y", "コアCPI(前年比)", "%")]},
 }
+MKT_INDEX = {"us": "S&P 500", "jp": "日経平均"}
 REGIME_NAME = {"inflation": "インフレ・金利が心配な局面", "growth": "景気が心配な局面",
                "both": "インフレと景気の両方が心配な局面", "normal": "大きな心配の少ない局面"}
+
+
+_MONTHS = {m: i + 1 for i, m in enumerate(["january", "february", "march", "april", "may", "june", "july",
+                                          "august", "september", "october", "november", "december"])}
+
+
+def parse_boj(html_text):
+    """日銀の「金融政策決定会合の運営」のページから、会合の2日目(結果の公表日)の一覧"""
+    t = re.sub(r"<[^>]+>", " ", html_text or "")
+    t = re.sub(r"\s+", " ", t.replace("&nbsp;", " "))
+    out = []
+    parts = re.split(r"(\d{4})年\s*表", t)
+    for i in range(1, len(parts) - 1, 2):
+        y = int(parts[i])
+        for m, d1, d2 in re.findall(r"(\d{1,2})月\s*(\d{1,2})日\s*[（(].[）)]\s*・\s*(\d{1,2})日\s*[（(].[）)]", parts[i + 1]):
+            try:
+                day = date(y, int(m), int(d2))
+            except ValueError:
+                continue
+            if int(d2) == int(d1) + 1 or int(d2) == 1:
+                out.append(day.isoformat())
+    return sorted(set(out))
+
+
+def parse_fomc(html_text):
+    """FRBの「FOMCの日程」のページから、会合の最終日(結果の公表日。米国の日付)の一覧"""
+    out = []
+    parts = re.split(r"(\d{4}) FOMC Meetings", html_text or "")
+    for i in range(1, len(parts) - 1, 2):
+        y = int(parts[i])
+        for mon, dd, note in re.findall(r"<strong>([A-Za-z/]+)</strong></div>\s*<div[^>]*fomc-meeting__date[^>]*>\s*(\d{1,2}(?:-\d{1,2})?)\s*(\*?\s*(?:\([^)]*\))?)", parts[i + 1]):
+            if "notation" in note.lower() or "unscheduled" in note.lower():
+                continue
+            ms = mon.lower().split("/")
+            last = dd.split("-")[-1]
+            mname = ms[-1] if len(ms) > 1 and "-" in dd and int(last) < int(dd.split("-")[0]) else ms[0]
+            mm = next((v for k, v in _MONTHS.items() if k.startswith(mname[:3])), None)
+            if not mm:
+                continue
+            try:
+                out.append(date(y, mm, int(last)).isoformat())
+            except ValueError:
+                pass
+    return sorted(set(out))
+
+
+def _fri_of_week(d):
+    """d を含む週(月〜日)の金曜"""
+    return d - timedelta(days=d.weekday()) + timedelta(days=4)
+
+
+def jp_cpi_dates(today, months=2):
+    """総務省の公表の原則: 全国は毎月19日を含む週の金曜、東京都区部は26日を含む週の金曜(祝日などでずれることがある)"""
+    out = []
+    for k in range(months):
+        y, m = today.year + (today.month - 1 + k) // 12, (today.month - 1 + k) % 12 + 1
+        out.append({"date": _fri_of_week(date(y, m, 19)).isoformat(), "what": "日本の消費者物価(全国)", "src": "総務省(公表の原則からの目安)"})
+        out.append({"date": _fri_of_week(date(y, m, 26)).isoformat(), "what": "日本の消費者物価(東京都区部)", "src": "総務省(公表の原則からの目安)"})
+    return out
+
+
+def _ff_day(e, jp=False):
+    """予想の一覧の日時(米東部)を、その市場の日付に"""
+    try:
+        t = datetime.fromisoformat(str(e.get("date")))
+    except ValueError:
+        return str(e.get("date") or "")[:10]
+    return (t.astimezone(_JST) if jp else t).date().isoformat()
+
+
+def schedules(today, boj_html=None, fomc_html=None, ff=None):
+    """日銀会合・FOMC・日本の消費者物価の予定 [{date, what, src}]。予想の一覧に同じ発表があれば、その日付にそろえる"""
+    out = [{"date": d, "what": "日銀の金融政策決定会合", "src": "日本銀行(会合の2日目に結果を公表)"} for d in parse_boj(boj_html)]
+    out += [{"date": d, "what": "FOMC(米国の金融政策)", "src": "FRB(結果は日本時間の翌朝4時ごろ)"} for d in parse_fomc(fomc_html)]
+    for c in jp_cpi_dates(today):
+        en = EVENTS[c["what"]]["ff"][0][0].lower()
+        hit = [e for e in ff or [] if str(e.get("title") or "").lower() == en and e.get("country") == "JPY"]
+        for e in hit:
+            d = _ff_day(e, jp=True)
+            if abs((date.fromisoformat(d) - date.fromisoformat(c["date"])).days) <= 6:
+                c["date"], c["src"] = d, "総務省(予定の一覧で確認)"
+        out.append(c)
+    t = today.isoformat()
+    return sorted([c for c in out if c["date"] >= t], key=lambda c: c["date"])
+
+
+def fetch_schedules(timeout=30):
+    """日銀とFRBの公式の日程ページ。取れないものは None"""
+    got = []
+    for url in (BOJ_URL, FOMC_URL):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; EconoBot/1.0; economic calendar reader)"})
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                got.append(r.read().decode("utf-8", "ignore"))
+        except Exception as e:
+            print(f"  [日程] 取れない: {url.split('/')[2]} {type(e).__name__}")
+            got.append(None)
+    return got[0], got[1]
 
 
 def _sg(x, nd=1):
@@ -108,6 +219,10 @@ def facts_from(fred, series):
     f["jolts_3ago"] = jo[-4][1] / 1000 if len(jo) >= 4 else None
     oil = (series.get("WTI原油") or {}).get("rows") or []
     f["oil_ch21"] = _pct_change(oil, 21)
+    fx = (series.get("ドル円") or {}).get("rows") or []
+    f["usdjpy"] = fx[-1][1] if fx else None
+    f["usdjpy_ch21"] = _pct_change(fx, 21)
+    f["usdjpy_ch63"] = _pct_change(fx, 63)
     return f
 
 
@@ -144,6 +259,8 @@ def _fmt(v, unit):
         return f"{_sg(v)}万人"
     if unit == "M":
         return f"{v:.2f}百万件"
+    if unit == "lv":
+        return f"{v:g}%"
     return f"{_sg(v)}%"
 
 
@@ -153,7 +270,7 @@ def fetch_consensus(timeout=20):
         req = urllib.request.Request(FF_URL, headers={"User-Agent": "Mozilla/5.0 (compatible; EconoBot/1.0)"})
         with urllib.request.urlopen(req, timeout=timeout) as r:
             data = json.loads(r.read().decode("utf-8", "ignore"))
-        return [e for e in data if isinstance(e, dict) and e.get("country") == "USD"]
+        return [e for e in data if isinstance(e, dict) and e.get("country") in ("USD", "JPY")]
     except Exception as e:
         print(f"  [予想の一覧] 取れない: {type(e).__name__}")
         return []
@@ -165,12 +282,13 @@ def consensus_for(name, day, ff):
     out = []
     for en, ja, unit in spec.get("ff", []):
         for e in ff or []:
-            if str(e.get("date") or "")[:10] == day and str(e.get("title") or "").strip().lower() == en.lower():
+            jp = spec.get("mkt") == "jp"
+            if (e.get("country") or "USD") == ("JPY" if jp else "USD") and _ff_day(e, jp) == day and str(e.get("title") or "").strip().lower() == en.lower():
                 v = _num(e.get("forecast"))
                 if v is None:
                     continue
                 pv = _num(e.get("previous"))
-                out.append({"label": ja, "value": v, "unit": unit, "text": _fmt(v, unit), "prev": _fmt(pv, unit)})
+                out.append({"label": ja, "value": v, "prev_value": pv, "unit": unit, "text": _fmt(v, unit), "prev": _fmt(pv, unit)})
                 break
     return out
 
@@ -193,6 +311,10 @@ def trend_lines(name, f):
         out.append(f"先に出る新規失業保険申請は直近4週の平均{f['claims4']:.1f}万件(その前の1年の平均{f['claims52']:.1f}万件)")
     if name == "米求人件数(JOLTS)" and f.get("jolts") is not None:
         out.append(f"前回の求人件数は{f['jolts']:.2f}百万件" + (f"(3か月前は{f['jolts_3ago']:.2f}百万件)" if f.get("jolts_3ago") else ""))
+    if kind in ("boj", "jp_price") and f.get("usdjpy") is not None:
+        out.append(f"ドル円は{f['usdjpy']:.1f}円" + (f"(1か月で{_sg(f['usdjpy_ch21'])}%)" if f.get("usdjpy_ch21") is not None else ""))
+    if kind == "fed" and f.get("core_pce_yoy") is not None:
+        out.append(f"コアPCE物価は前年比{f['core_pce_yoy']:.1f}%、米10年債利回りは{f['tnx']:.2f}%" if f.get("tnx") else f"コアPCE物価は前年比{f['core_pce_yoy']:.1f}%")
     if kind == "price":
         if f.get("core_mom_last") is not None:
             out.append(f"前回のコアCPIは前月比{_sg(f['core_mom_last'])}%、直近3か月の平均は{_sg(f['core_mom3'], 2)}%")
@@ -249,6 +371,32 @@ def lean(name, f, cons):
         if o is not None and abs(o) >= 8:
             sc += 1 if o > 0 else -1
             why.append(f"原油がこの1か月で{abs(o):.1f}%{'上がり' if o > 0 else '下がり'}、エネルギーの値段が{'押し上げ' if o > 0 else '押し下げ'}やすい")
+    if kind == "fed":
+        c = next((x for x in cons if x["label"] == "政策金利"), None)
+        if c and c.get("prev_value") is not None and c["value"] != c["prev_value"]:
+            why.append(f"市場は政策金利の{'引き下げ' if c['value'] < c['prev_value'] else '引き上げ'}を予想({c['prev']} → {c['text']})")
+        if f.get("_regime") in ("inflation", "both"):
+            sc += 1
+            why.append("物価が目標を大きく上回り、FRBは利下げに慎重な姿勢を示しやすい")
+        elif f.get("_regime") == "growth":
+            sc -= 1
+            why.append("景気の弱さが目立ち、FRBは景気を支える姿勢を示しやすい")
+    if kind in ("boj", "jp_price"):
+        fx, ch = f.get("usdjpy"), f.get("usdjpy_ch63")
+        if fx is not None and fx >= 155:
+            sc += 1
+            why.append(f"円安(1ドル{fx:.0f}円)で輸入品の値段が上がり、物価を押し上げやすい" + ("。日銀は円安を抑えるため利上げに前向きになりやすい" if kind == "boj" else ""))
+        elif ch is not None and ch <= -5:
+            sc -= 1
+            why.append(f"この3か月で円高が進み({_sg(-ch)}%)、物価の押し上げが弱まりやすい")
+        if kind == "boj":
+            c = next((x for x in cons if x["label"] == "政策金利"), None)
+            if c and c.get("prev_value") is not None and c["value"] > c["prev_value"]:
+                why.append(f"市場は利上げを予想({c['prev']} → {c['text']})。予想どおりなら反応は小さく、その後の発言が焦点")
+        o = f.get("oil_ch21")
+        if kind == "jp_price" and o is not None and abs(o) >= 8:
+            sc += 1 if o > 0 else -1
+            why.append(f"原油がこの1か月で{abs(o):.1f}%{'上がった' if o > 0 else '下がった'}")
     return sc, why
 
 
@@ -272,8 +420,16 @@ SCEN = {
     ("price", "normal"): {"hi": (_DN, "金利が上がりやすく、株にはやや逆風"),
                           "lo": (_UP, "金利が下がりやすく、株にはやや追い風")},
 }
-HI_WORD = {"jobs": "雇用が予想より強い", "price": "物価が予想より高い", "minor": "予想より強い"}
-LO_WORD = {"jobs": "雇用が予想より弱い", "price": "物価が予想より低い", "minor": "予想より弱い"}
+for _r in ("inflation", "growth", "both", "normal"):
+    SCEN[("fed", _r)] = {"hi": (_DN, "金利が上がり、株(特にハイテク)は売られやすい"), "lo": (_UP, "金利が下がり、株は買われやすい")}
+    SCEN[("boj", _r)] = {"hi": (_DN, "円高になり、輸出株に逆風(銀行株には追い風)"), "lo": (_UP, "円安が進み、輸出株に追い風")}
+    SCEN[("jp_price", _r)] = {"hi": (_DN, "日銀の利上げ観測が強まり、円高で輸出株に逆風"), "lo": (_UP, "利上げ観測が和らぎ、円安で輸出株に追い風")}
+HI_WORD = {"jobs": "雇用が予想より強い", "price": "物価が予想より高い", "minor": "予想より強い",
+           "fed": "タカ派(利下げに慎重)", "boj": "タカ派(利上げ・利上げを示唆)", "jp_price": "物価が予想より高い"}
+LO_WORD = {"jobs": "雇用が予想より弱い", "price": "物価が予想より低い", "minor": "予想より弱い",
+           "fed": "ハト派(利下げに前向き)", "boj": "ハト派(据え置き・慎重)", "jp_price": "物価が予想より低い"}
+LEAN_WORD = {"jobs": ("強めに出やすい", "弱めに出やすい"), "price": ("上振れしやすい", "下振れしやすい"),
+             "jp_price": ("上振れしやすい", "下振れしやすい"), "fed": ("タカ派寄り", "ハト派寄り"), "boj": ("タカ派寄り", "ハト派寄り")}
 WATCH = {
     "米雇用統計": "発表(日本時間の夜)の直後は、雇用者数を市場予想と比べ、次に平均時給(インフレに直結)と失業率を見る。米10年債利回りとドル円が大きく動いた向きが、市場の受け止め方",
     "米消費者物価指数(CPI)": "全体より、値動きの激しい食品とエネルギーを除いたコアの前月比を予想と比べる。0.1%の違いでも金利と株が大きく動くことがある",
@@ -283,6 +439,10 @@ WATCH = {
     "米輸出入物価": "輸入物価が上がると、遅れて消費者物価に波及しやすい",
     "米実質賃金": "賃金の伸びから物価の伸びを引いたもの。CPIと同じ日に出るため、株価はCPIで動く",
     "米労働生産性": "生産性が上がると、賃金が上がってもインフレになりにくい。株価への影響は小さめ",
+    "FOMC(米国の金融政策)": "政策金利の決定に加え、声明文と議長の会見で、今後の利下げ・利上げの見通しがどう変わるか",
+    "日銀の金融政策決定会合": "政策金利の決定(昼ごろ)と、15時半からの総裁会見。次の利上げの時期への言及でドル円が動く",
+    "日本の消費者物価(全国)": "生鮮食品を除くコアの前年比を予想と比べる。日銀の目標は2%",
+    "日本の消費者物価(東京都区部)": "全国より約3週間早く出る先行指標。コアの前年比を予想と比べる",
 }
 
 
@@ -295,7 +455,7 @@ def outlook_one(item, f, reg, reg_why, ff, extra_forecast=None):
     kind = spec["kind"]
     cons = consensus_for(name, day, ff)
     sc, lw = lean(name, f, cons)
-    o = {"date": day, "what": name, "weight": spec["w"], "regime": reg, "regime_name": REGIME_NAME[reg], "regime_why": reg_why,
+    o = {"date": day, "what": name, "mkt": spec.get("mkt", "us"), "src": item.get("src"), "weight": spec["w"], "regime": reg, "regime_name": REGIME_NAME[reg], "regime_why": reg_why,
          "trend": trend_lines(name, f), "consensus": [{"label": c["label"], "text": c["text"], "prev": c["prev"]} for c in cons],
          "news_forecast": extra_forecast or None, "lean_why": lw, "watch": WATCH.get(name, "")}
     if kind == "minor":
@@ -306,13 +466,13 @@ def outlook_one(item, f, reg, reg_why, ff, extra_forecast=None):
     o["scen"] = {"hi": {"if": HI_WORD[kind], "dir": sc_map["hi"][0], "why": sc_map["hi"][1]},
                  "lo": {"if": LO_WORD[kind], "dir": sc_map["lo"][0], "why": sc_map["lo"][1]}}
     if sc > 0:
-        o["lean"], (d, why) = ("上振れしやすい" if kind == "price" else "強めに出やすい"), sc_map["hi"]
+        o["lean"], (d, why) = LEAN_WORD[kind][0], sc_map["hi"]
     elif sc < 0:
-        o["lean"], (d, why) = ("下振れしやすい" if kind == "price" else "弱めに出やすい"), sc_map["lo"]
+        o["lean"], (d, why) = LEAN_WORD[kind][1], sc_map["lo"]
     else:
         o["lean"], d, why = "予想並み", _MX, "上振れ・下振れのどちらかに傾く材料が少ない。予想どおりなら反応は小さめ"
     if sc:
-        why = f"{(HI_WORD if sc > 0 else LO_WORD)[kind]}方向に傾く材料が多い。そうなると、{why}"
+        why = f"「{(HI_WORD if sc > 0 else LO_WORD)[kind]}」に傾く材料が多い。そうなると、{why}"
     o["pred"], o["pred_why"] = d, why
     o["conf"] = "中" if abs(sc) >= 2 else "低"
     return o
@@ -327,25 +487,18 @@ def _close_on(rows, day):
 
 
 def grade(log, series, today="9999-12-31"):
-    """発表日が過ぎた見立てに、発表日の S&P 500・ナスダック・米10年債利回りの動きを付けて採点する"""
-    spx = (series.get("S&P 500") or {}).get("rows") or []
-    ndx = (series.get("ナスダック総合") or {}).get("rows") or []
-    tnx = (series.get("米10年債利回り") or {}).get("rows") or []
+    """発表日が過ぎた見立てに、発表日の株価指数(米国は S&P 500、日本は日経平均)の動きを付けて採点する。
+    FOMC は結果が米国の午後に出るため、その日の S&P 500 の終値で見る"""
     for e in log:
         if e.get("result") or e["date"] >= today:   # 米国の発表日の終値は、日本の翌日の朝に出る
             continue
-        a = _close_on(spx, e["date"])
+        idx = MKT_INDEX.get(e.get("mkt") or "us")
+        a = _close_on((series.get(idx) or {}).get("rows") or [], e["date"])
         if not a:
             continue
-        r = {"spx": round((a[1] / a[0] - 1) * 100, 2)}
-        b = _close_on(ndx, e["date"])
-        if b:
-            r["ndx"] = round((b[1] / b[0] - 1) * 100, 2)
-        t = _close_on(tnx, e["date"])
-        if t:
-            r["tnx_bp"] = round((t[1] - t[0]) * 100, 1)
+        r = {"index": idx, "chg": round((a[1] / a[0] - 1) * 100, 2)}
         p = e.get("pred")
-        r["hit"] = (r["spx"] > 0) if p == _UP else (r["spx"] < 0) if p == _DN else None
+        r["hit"] = (r["chg"] > 0) if p == _UP else (r["chg"] < 0) if p == _DN else None
         e["result"] = r
     return log
 
@@ -358,7 +511,7 @@ def update_log(log, outlooks, series, today):
         if o["date"] < today:
             continue
         e = by.get((o["date"], o["what"]))
-        rec = {"date": o["date"], "what": o["what"], "pred": o["pred"], "lean": o["lean"], "regime": o["regime"],
+        rec = {"date": o["date"], "what": o["what"], "mkt": o.get("mkt", "us"), "pred": o["pred"], "lean": o["lean"], "regime": o["regime"],
                "conf": o["conf"], "consensus": [f"{c['label']} {c['text']}" for c in o["consensus"]]}
         if e is None:
             log.append(rec)
@@ -376,30 +529,32 @@ def log_summary(log):
     hit = sum(1 for e in judged if e["result"]["hit"])
     per = {}
     for e in done:
-        per.setdefault(e["what"], []).append(abs(e["result"]["spx"]))
+        per.setdefault(e["what"], []).append(abs(e["result"].get("chg", e["result"].get("spx", 0))))
     return {"n": len(done), "judged": len(judged), "hit": hit,
             "avg_move": {k: round(sum(v) / len(v), 2) for k, v in per.items()}}
 
 
-def build(calendar, fred, series, ff, prev_log=None, today=None, news_forecasts=None):
-    """news.json の outlook(予定ごとの見立て)と event_log(答え合わせの記録)"""
+def build(calendar, fred, series, ff, prev_log=None, today=None, news_forecasts=None, window=WINDOW):
+    """news.json の outlook(発表まで window 日以内の予定ごとの見立て)と event_log(答え合わせの記録)"""
     today = today or date.today().isoformat()
+    last_day = (date.fromisoformat(today) + timedelta(days=window)).isoformat()
     f = facts_from(fred or {}, series or {})
     reg, reg_why = regime(f)
+    f["_regime"] = reg
     nf = news_forecasts or {}
     seen, outs = set(), []
     for it in sorted(calendar or [], key=lambda c: c.get("date") or ""):
         k = (it.get("date"), it.get("what"))
-        if k in seen or (it.get("date") or "") < today:
+        if k in seen or not (today <= (it.get("date") or "") <= last_day):
             continue
         seen.add(k)
         o = outlook_one(it, f, reg, reg_why, ff, nf.get(it.get("what")))
-        if o:
+        if o and o["weight"] >= 2:   # 株価への影響が小さい発表(労働生産性など)は出さない(シンプルに)
             outs.append(o)
     log = update_log(prev_log, outs, series or {}, today)
     summ = log_summary(log)
     for o in outs:
         if summ["avg_move"].get(o["what"]) is not None:
             n = sum(1 for e in log if e["what"] == o["what"] and e.get("result"))
-            o["past"] = f"これまでの記録({n}回)では、発表日の S&P 500 は平均{summ['avg_move'][o['what']]:.2f}%動いた(上下どちらも含む幅)"
+            o["past"] = f"これまでの記録({n}回)では、発表日の{MKT_INDEX[o['mkt']]}は平均{summ['avg_move'][o['what']]:.2f}%動いた(上下どちらも含む幅)"
     return outs, log, summ
