@@ -120,6 +120,22 @@
     if (onend) u.onend = onend;
     synth.speak(u);
   }
+  function jaVoice() { return synth ? synth.getVoices().find(function (v) { return /^ja/i.test(v.lang); }) : null; }
+  function say2(text, lang, rate) {   // 耳で復習用: 英語・日本語を読み、言い終わったら resolve
+    return new Promise(function (res) {
+      var en = lang === 'en';
+      text = en ? text.replace(/~/g, 'something').replace(/…/g, '') : text.replace(/[〜~]/g, '…');
+      var v = en ? voice : jaVoice();
+      if (synth && v) {
+        var u = new SpeechSynthesisUtterance(text); u.lang = en ? 'en-US' : 'ja-JP'; u.voice = v; u.rate = en ? (rate || +S.settings.rate || 0.9) : 1.1;
+        var done = false, fin = function () { if (!done) { done = true; res(); } };
+        u.onend = fin; u.onerror = fin; setTimeout(fin, 4000 + text.length * 250);   // 端末によって onend が来ない時の保険
+        synth.speak(u); return;
+      }
+      if (CAP.tts) { CAP.tts.speak(text, { language: en ? 'en' : 'ja', rate: en ? Math.max(0.7, rate || +S.settings.rate || 0.9) : 1.1 }).then(res, res); return; }
+      res();
+    });
+  }
   var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   function canListen() { return !train() && !!(CAP.dictation || SR); }
   function listen(opts) {          // 聞き取り。opts.onText(最終文)。戻り値の stop() で止める(claude.ai の音声入力は止めるまで聞き続ける)
@@ -194,6 +210,7 @@
     cur = v;
     document.querySelectorAll('nav.tabs a').forEach(function (a) { a.classList.toggle('on', a.dataset.v === v); });
     if (synth) synth.cancel();
+    if (v !== 'listen' && LP.on) { LP.on = false; LP.token++; releaseWake(); }
     var d = today();
     var tb = $('#trainBtn');
     if (!tb) { tb = document.createElement('button'); tb.id = 'trainBtn'; tb.className = 'icon small'; $('header.top').appendChild(tb); tb.onclick = function () { S.settings.train = !S.settings.train; save(); toast(train() ? '電車モード: 口パクで練習します' : '声を出す練習に戻しました'); route(); }; }
@@ -254,6 +271,7 @@
       (WORDS.length < plan().target - plan().known ? '<br>収録は' + WORDS.length + '語。残りは<a href="#plan">計画 › 単語を追加</a>から足せます。' : '') + '</p></div>' +
       (train() ? '<div class="note"><b>電車モード</b>: ①②④は口パクで、③の聞く練習はイヤホンで。声でしか鍛えられない発音と声の出し方は、「家で声を出す(5分)」で補います。</div>' : '') +
       (due > C.PLAN.reviewCap ? '<div class="warnbox">復習が' + due + '枚たまっています。今日は新出を減らして、復習を先に片づけましょう(自動で調整しています)。</div>' : '');
+    el.insertAdjacentHTML('beforeend', '<a class="card" href="#listen" style="display:block;color:inherit;text-decoration:none"><h2 style="margin:0">🎧 耳で復習(画面を見ない)</h2><p class="muted small" style="margin:4px 0 0">日本語 → 間(口パクで英語を言う)→ 英語、を自動で流す。歩きながら・満員電車で。イヤホン推奨</p></a>');
     if ($('#aloudTask')) $('#aloudTask').onclick = function () { log.aloud = !log.aloud; save(); route(); };
   };
 
@@ -585,6 +603,76 @@
     function stop() { if (rec) try { rec.stop(); } catch (e) {} }
     $('#ostop').onclick = stop;
   };
+
+  /* ---------- 耳で復習(聞き流しではなく、耳で出題される検索練習) ----------
+     日本語を聞く → 間(自分で英語を言う。電車では口パク)→ 英語を2回聞く。採点はしない(間隔反復の予定は変えない) */
+  var LP = { on: false, i: 0, list: [], token: 0 };
+  function listenItems(src) {
+    var out = [], t = now();
+    if (src !== 'sent') {
+      var ws = WORDS.filter(function (w) { var r = S.cards[w.id + ':r']; return r && r.state !== 'new'; });
+      ws.sort(function (x, y) {   // 期限が近い・苦手な語から
+        var a1 = S.cards[x.id + ':p'] || S.cards[x.id + ':r'], b1 = S.cards[y.id + ':p'] || S.cards[y.id + ':r'];
+        return (a1.due - t) / (a1.ivl + 1) - (b1.due - t) / (b1.ivl + 1);
+      });
+      ws.slice(0, 60).forEach(function (w) { out.push({ ja: w.ja.split(' / ')[0].replace(/\(.*?\)/g, ''), en: w.en, kind: '単語' }); });
+    }
+    if (src !== 'word') {
+      SENTS.filter(function (s) { return S.sent[s.id]; }).slice(-40).forEach(function (s) { out.push({ ja: s.ja, en: s.en, kind: '瞬間英作文' }); });
+      if (src === 'sent' || out.length < 10) passageOfDay().p.chunks.forEach(function (c) { out.push({ ja: '今日の表現', en: c, kind: '素材' }); });
+    }
+    for (var i = out.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)), tmp = out[i]; out[i] = out[j]; out[j] = tmp; }   // 毎回順番を変える(順番で覚えないように)
+    return out;
+  }
+  views.listen = function (el) {
+    var src = S.settings.lsrc || 'both', gap = +S.settings.lgap || 3;
+    var muted = train() && S.settings.mute;
+    el.innerHTML = '<div class="row"><a href="#today">‹ 今日にもどる</a></div>' +
+      '<div class="card"><h2>🎧 耳で復習</h2><p class="muted small">日本語を聞いたら、間のうちに英語を' + (train() ? '口パクで' : '声に出して') + '言う → 正解の英語が2回流れる。ただ聞き流すより、先に思い出すほうが覚えます。画面は見なくてよい。</p>' +
+      '<div class="row"><label class="grow">出す内容<select id="lsrc"><option value="both">単語+瞬間英作文</option><option value="word">単語だけ</option><option value="sent">瞬間英作文+今日の表現</option></select></label>' +
+      '<label class="grow">考える間<select id="lgap"><option value="2">2秒</option><option value="3">3秒</option><option value="5">5秒</option><option value="8">8秒</option></select></label></div>' +
+      (muted ? '<div class="warnbox" style="margin-top:10px">「音を出さない」設定になっています。イヤホンをつけたら <a href="#plan">計画 › 設定</a> で外してください。</div>' : '') +
+      '<div class="flash" style="padding:18px 4px"><div class="muted small" id="lstat">止まっています</div><div class="mid" id="lja" style="margin-top:10px;min-height:2em"></div><div class="big" id="len" style="min-height:1.4em"></div>' +
+      '<div class="timer"><i id="lbar"></i></div>' +
+      '<div class="row" style="justify-content:center"><button id="lprev" class="icon">⏮</button><button id="lplay" class="primary">▶ 始める</button><button id="lnext" class="icon">⏭</button></div></div>' +
+      '<p class="muted small">学んだ語がまだ少ない時は、先に<a href="#words">単語</a>を進めてください(出題は覚えかけの語・苦手な語から)。画面が消えると止まる端末があります。</p></div>';
+    $('#lsrc').value = src; $('#lgap').value = String(gap);
+    $('#lsrc').onchange = function () { S.settings.lsrc = this.value; save(); stopL(); LP.list = []; };
+    $('#lgap').onchange = function () { S.settings.lgap = +this.value; save(); };
+    function stopL() { LP.on = false; LP.token++; if (synth) synth.cancel(); if (CAP.tts) try { CAP.tts.stop(); } catch (e) {} $('#lplay').textContent = '▶ 続ける'; $('#lstat').textContent = '止まっています'; releaseWake(); }
+    function wait(ms, tk) { return new Promise(function (r) { var t0 = Date.now(), bar = $('#lbar'); var h = setInterval(function () { if (tk !== LP.token || !bar.isConnected) { clearInterval(h); return r(false); } var p = (Date.now() - t0) / ms; bar.style.width = Math.min(100, p * 100) + '%'; if (p >= 1) { clearInterval(h); r(true); } }, 50); }); }
+    async function run() {
+      var tk = ++LP.token;
+      if (!LP.list.length) { LP.list = listenItems(S.settings.lsrc || 'both'); LP.i = 0; }
+      if (!LP.list.length) { $('#lstat').textContent = 'まだ出せる語がありません。先に単語を進めてください'; stopL(); return; }
+      while (LP.on && tk === LP.token && $('#lja')) {
+        if (LP.i >= LP.list.length) { LP.list = listenItems(S.settings.lsrc || 'both'); LP.i = 0; }
+        var it = LP.list[LP.i], g = (+S.settings.lgap || 3) * 1000;
+        $('#lstat').textContent = it.kind + ' ' + (LP.i + 1) + '/' + LP.list.length;
+        $('#lja').textContent = it.ja; $('#len').textContent = ''; $('#lbar').style.width = '0';
+        await say2(it.ja, 'ja'); if (tk !== LP.token) return;
+        if (!await wait(it.kind === '単語' ? g : g + 2000, tk)) return;
+        $('#len').textContent = it.en;
+        await say2(it.en, 'en'); if (tk !== LP.token) return;
+        if (!await wait(700, tk)) return;
+        await say2(it.en, 'en', 0.75); if (tk !== LP.token) return;
+        L().listen = (L().listen || 0) + 1; save();
+        if (!await wait(900, tk)) return;
+        LP.i++;
+      }
+    }
+    $('#lplay').onclick = function () {
+      if (LP.on) { stopL(); return; }
+      if (muted) { toast('音を出さない設定です'); return; }
+      LP.on = true; this.textContent = '⏸ 止める'; keepAwake(); run();
+    };
+    $('#lnext').onclick = function () { LP.i++; if (LP.on) { if (synth) synth.cancel(); run(); } };
+    $('#lprev').onclick = function () { LP.i = Math.max(0, LP.i - 1); if (LP.on) { if (synth) synth.cancel(); run(); } };
+    if (LP.on) { $('#lplay').textContent = '⏸ 止める'; run(); }
+  };
+  var wakeLock = null;
+  function keepAwake() { try { if (navigator.wakeLock) navigator.wakeLock.request('screen').then(function (w) { wakeLock = w; }).catch(function () {}); } catch (e) {} }
+  function releaseWake() { try { if (wakeLock) wakeLock.release(); } catch (e) {} wakeLock = null; }
 
   /* ---------- 計画 ---------- */
   views.plan = function (el) {
