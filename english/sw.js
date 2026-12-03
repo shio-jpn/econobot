@@ -1,6 +1,6 @@
 /* 半年英語のサービスワーカー: ネットを先に取り、取れない時(オフライン)だけ手元の分。電車の中でも復習できる */
-var CACHE = 'hantoshi-v1';
-var SHELL = ['./', 'index.html', 'js/core.js', 'js/app.js', 'data/words.js', 'data/sentences.js', 'data/passages.js', 'manifest.webmanifest', 'icon.svg'];
+var CACHE = 'hantoshi-v2';
+var SHELL = ['./', 'index.html', 'js/core.js', 'js/app.js', 'data/words.js', 'data/sentences.js', 'data/passages.js', 'css/app.css', 'manifest.webmanifest', 'icon.svg'];
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(SHELL).catch(function () {}); }).then(function () { return self.skipWaiting(); }));
 });

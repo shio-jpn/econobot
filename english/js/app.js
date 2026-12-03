@@ -16,7 +16,56 @@
     try { var s = JSON.parse(localStorage.getItem(KEY)); if (s && s.v) { var b = blank(); s.settings = Object.assign(b.settings, s.settings || {}); return Object.assign(b, s); } } catch (e) {}
     return blank();
   }
-  function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('保存できませんでした(ブラウザの保存領域)'); } }
+  /* 保存は2か所: この端末(すぐ・オフラインでも)と、claude.ai で開いた時はアカウントのクラウド(本人だけが読める場所)。
+     クラウドは 256KB/文書 の上限があるので、カードを8つの束に分け、変わった束だけを1.5秒まとめて書く。 */
+  var CAP = {}, cloudDirty = {}, cloudTimer = null, cloudBusy = false, SHARDS = 8;
+  function shardOf(id) { var h = 0; for (var i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) | 0; return Math.abs(h) % SHARDS; }
+  function save(changedIds) {
+    S.updated = Date.now();
+    try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
+    if (!CAP.home) return;
+    cloudDirty.core = 1;
+    if (changedIds === 'all') { for (var i = 0; i < SHARDS; i++) cloudDirty['c' + i] = 1; }
+    else if (changedIds) [].concat(changedIds).forEach(function (id) { cloudDirty['c' + shardOf(id)] = 1; });
+    clearTimeout(cloudTimer); cloudTimer = setTimeout(flushCloud, 1500);
+  }
+  function coreDoc() { var o = {}; Object.keys(S).forEach(function (k) { if (k !== 'cards') o[k] = S[k]; }); return o; }
+  function shardDoc(n) { var o = {}; Object.keys(S.cards).forEach(function (k) { if (shardOf(k) === n) o[k] = S.cards[k]; }); return { cards: o }; }
+  async function flushCloud() {
+    if (cloudBusy) { cloudTimer = setTimeout(flushCloud, 1000); return; }
+    cloudBusy = true; var todo = cloudDirty; cloudDirty = {};
+    try {
+      for (var k in todo) await CAP.home.doc(k === 'core' ? 'core' : 'cards' + k.slice(1)).set(k === 'core' ? coreDoc() : shardDoc(+k.slice(1)));
+      setSync('クラウドに保存済み');
+    } catch (e) {
+      Object.assign(cloudDirty, todo);
+      setSync(e && e.code === 'quota_exceeded' ? 'クラウドの容量がいっぱいです' : 'クラウドに保存できませんでした(端末には保存済み)');
+    }
+    cloudBusy = false;
+  }
+  function setSync(t) { var el = $('#sync'); if (el) el.textContent = t; }
+  async function initCloud() {          // claude.ai で開いた時だけ。ほかの場所(GitHub Pages 等)では何もしない
+    if (!window.claude || !window.claude.use) return;
+    var all = await Promise.all(['db', 'user', 'dictation', 'tts', 'sample', 'downloads'].map(function (n) { return window.claude.use(n).catch(function () { return null; }); }));
+    CAP.dictation = all[2]; CAP.tts = all[3]; CAP.sample = all[4]; CAP.downloads = all[5];
+    var db = all[0], user = all[1], uid = user && await user.id().catch(function () { return null; });
+    if (db && uid) {
+      var home = db.collection('data/users/' + uid);
+      try {
+        var core = await home.doc('core').get();
+        if (core.exists && (core.data().updated || 0) > (S.updated || 0)) {     // クラウドの方が新しい(別の端末で進めた)
+          var s = Object.assign(blank(), JSON.parse(JSON.stringify(core.data())));
+          s.settings = Object.assign(blank().settings, s.settings || {}); s.cards = {};
+          var parts = await Promise.all(Array.from({ length: SHARDS }, function (_, i) { return home.doc('cards' + i).get(); }));
+          parts.forEach(function (p) { if (p.exists) Object.assign(s.cards, p.data().cards || {}); });
+          S = s; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
+          buildData(); CAP.home = home; applyTheme(); route(); toast('クラウドの記録を読み込みました');
+        } else { CAP.home = home; if (S.updated) save('all'); }
+        setSync('クラウドに保存されます');
+      } catch (e) { setSync('クラウドに接続できません(端末に保存します)'); }
+    }
+    if (cur && cur !== 'words') route();   // マイクなどのボタンを出し直す
+  }
   function toast(msg) { var t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(t._h); t._h = setTimeout(function () { t.classList.remove('on'); }, 2200); }
 
   /* ---------- データ ---------- */
@@ -47,6 +96,12 @@
   }
   if (synth) { pickVoice(); synth.onvoiceschanged = pickVoice; }
   function speak(text, rate, onend) {
+    text = text.replace(/~/g, 'something').replace(/…/g, '');
+    var hasVoice = synth && synth.getVoices().some(function (v) { return /^en/i.test(v.lang); });
+    if (!hasVoice && CAP.tts) {        // 端末の声が無い時は Claude の声で
+      CAP.tts.speak(text, { language: 'en', rate: Math.max(0.7, Math.min(1.5, rate || +S.settings.rate || 0.9)) }).then(function () { if (onend) onend(); }).catch(function () {});
+      return;
+    }
     if (!synth) { toast('この端末では読み上げが使えません'); return; }
     synth.cancel();
     var u = new SpeechSynthesisUtterance(text.replace(/~/g, 'something'));
@@ -55,7 +110,21 @@
     synth.speak(u);
   }
   var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  function listen(opts) {          // 1回の聞き取り。opts.onText(最終文), opts.continuous なら止めるまで
+  function canListen() { return !!(CAP.dictation || SR); }
+  function listen(opts) {          // 聞き取り。opts.onText(最終文)。戻り値の stop() で止める(claude.ai の音声入力は止めるまで聞き続ける)
+    if (CAP.dictation) {
+      var D = CAP.dictation, fin = '', began = false, offs = [];
+      var end = function (reason) {
+        offs.forEach(function (f) { f(); }); offs = [];
+        if (reason && !/stopped|viewer_stopped|hidden/.test(reason)) toast(reason === 'not_granted' ? 'マイクが許可されていません。入力で答えてください' : '聞き取りが使えませんでした(' + reason + ')');
+        if (opts.onText) opts.onText(fin.trim());
+      };
+      offs.push(D.onPartial(function (e) { if (opts.onInterim) opts.onInterim((fin + e.text).trim()); }));
+      offs.push(D.onFinal(function (e) { fin += e.text; if (opts.onInterim) opts.onInterim(fin.trim()); }));
+      offs.push(D.onState(function (e) { if (e.state !== 'idle') began = true; else if (began) end(e.reason); }));
+      D.start({ language: 'en' }).catch(function (err) { if (!began) end(err && err.code); });
+      return { stop: function () { D.stop().catch(function () {}); } };
+    }
     if (!SR) { toast('この端末では音声の聞き取りが使えません(Chrome / Safari で使えます)。下の欄に入力してください'); return null; }
     var r = new SR(); r.lang = 'en-US'; r.interimResults = true; r.continuous = !!opts.continuous; r.maxAlternatives = 1;
     var finalText = '';
@@ -91,7 +160,7 @@
       var r = S.cards[w.id + ':r'];
       if (r && r.state === 'review' && r.ivl >= 3 && !S.cards[w.id + ':p']) { var c = C.newCard(w.id + ':p', 'p', t); c.state = 'learning'; c.due = t; S.cards[c.id] = c; added++; }
     });
-    if (added) save();
+    if (added) save('all');
   }
   function nextWordCard() {
     var t = now(), log = L(), q = quota();
@@ -120,7 +189,8 @@
     window.scrollTo(0, 0);
   }
   window.addEventListener('hashchange', route);
-  function applyTheme() { if (S.settings.theme) document.documentElement.setAttribute('data-theme', S.settings.theme); else document.documentElement.removeAttribute('data-theme'); }
+  var origTheme = document.documentElement.getAttribute('data-theme');   // claude.ai が付ける表示テーマは、設定で選ばない限り触らない
+  function applyTheme() { var t = S.settings.theme || origTheme; if (t) document.documentElement.setAttribute('data-theme', t); else document.documentElement.removeAttribute('data-theme'); }
   applyTheme();
 
   /* ---------- 今日 ---------- */
@@ -212,13 +282,13 @@
     }
     $('#show').onclick = show;
     if (isP) { $('#ans').focus(); $('#ans').onkeydown = function (e) { if (e.key === 'Enter') show(); }; }
-    if ($('#known')) $('#known').onclick = function () { S.cards[c.id] = C.markKnown(c, now()); log.newW++; save(); route(); };
+    if ($('#known')) $('#known').onclick = function () { S.cards[c.id] = C.markKnown(c, now()); log.newW++; save([c.id]); route(); };
     el.querySelectorAll('.grades button').forEach(function (b) {
       b.onclick = function () {
         var g = +b.dataset.g;
         S.cards[c.id] = C.review(c, g, now());
         if (item.kind === 'new') log.newW++; else if (c.state === 'review') log.rev++;
-        save(); route();
+        save([c.id]); route();
       };
     });
   };
@@ -300,9 +370,13 @@
     }
     $('#show').onclick = show;
     $('#typed').onkeydown = function (e) { if (e.key === 'Enter') show(); };
+    var micCtl = null;
+    if (!canListen()) $('#mic').hidden = true;
     $('#mic').onclick = function () {
-      $('#mic').textContent = '… 聞いています';
-      listen({ onInterim: function (x) { $('#heard').textContent = x; }, onText: function (x) { said = x; $('#mic').textContent = '🎤 言う'; $('#heard').textContent = x ? '聞き取り: ' + x : '聞き取れませんでした'; if (x) show(); } });
+      if (micCtl) { micCtl.stop(); return; }
+      $('#mic').textContent = '■ 言い終わった';
+      micCtl = listen({ onInterim: function (x) { $('#heard').textContent = x; }, onText: function (x) { micCtl = null; said = x; $('#mic').textContent = '🎤 言う'; $('#heard').textContent = x ? '聞き取り: ' + x : '聞き取れませんでした'; if (x) show(); } });
+      if (!micCtl) $('#mic').textContent = '🎤 言う';
     };
     el.querySelectorAll('.grades button').forEach(function (b) {
       b.onclick = function () {
@@ -376,7 +450,14 @@
       $('#dres').innerHTML = '<div class="diff">' + m.words.map(function (x) { return '<span class="' + (x.ok ? 'ok' : 'ng') + '">' + esc(x.w) + '</span>'; }).join('') + '</div><p class="muted small">一致 ' + m.score + '%。赤い語が聞き取れていない/言えていない所。そこだけ何度も聞いてまねる。</p>';
     }
     $('#dchk').onclick = function () { check($('#dtext').value); };
-    $('#dmic').onclick = function () { $('#dmic').textContent = '… 聞いています'; listen({ onInterim: function (x) { $('#dtext').value = x; }, onText: function (x) { $('#dmic').textContent = '🎤 言って確かめる'; $('#dtext').value = x; check(x); } }); };
+    var dCtl = null;
+    if (!canListen()) $('#dmic').hidden = true;
+    $('#dmic').onclick = function () {
+      if (dCtl) { dCtl.stop(); return; }
+      $('#dmic').textContent = '■ 言い終わった';
+      dCtl = listen({ onInterim: function (x) { $('#dtext').value = x; }, onText: function (x) { dCtl = null; $('#dmic').textContent = '🎤 言って確かめる'; $('#dtext').value = x; check(x); } });
+      if (!dCtl) $('#dmic').textContent = '🎤 言って確かめる';
+    };
   };
 
   function addMine(list) {
@@ -390,8 +471,9 @@
     save(); buildData();
     // 自分で集めた表現は「今すぐ覚えたい」ものなので、新出の枠とは別に今日から出す
     var t = now();
-    list.forEach(function (m) { var id = 'w:' + String(m.en || '').trim().toLowerCase() + ':r'; if (WMAP[id.slice(0, -2)] && !S.cards[id]) { var c = C.newCard(id, 'r', t); c.state = 'learning'; S.cards[id] = c; } });
-    save();
+    var ids = [];
+    list.forEach(function (m) { var id = 'w:' + String(m.en || '').trim().toLowerCase() + ':r'; if (WMAP[id.slice(0, -2)] && !S.cards[id]) { var c = C.newCard(id, 'r', t); c.state = 'learning'; S.cards[id] = c; ids.push(id); } });
+    save(ids);
     return n;
   }
 
@@ -408,7 +490,8 @@
       '<div id="otext" class="passage" style="font-size:16px;margin-top:8px"></div></div>' +
       '<div class="card"><h2>B. 書く(' + minWords + '文日記)</h2><textarea id="diary" placeholder="I ...">' + esc(log.diary || '') + '</textarea>' +
       '<div class="row" style="margin-top:8px"><span class="muted small grow" id="wc"></span><button id="claude" class="primary">Claude に添削してもらう</button></div>' +
-      '<p class="muted small">ボタンで添削の依頼文をコピーし、claude.ai を開きます。直された文は「言えなかった表現」に入れて復習に回す。</p></div>' +
+      '<div id="fix" class="hide" style="margin-top:10px"><div id="fixOut" class="note" style="white-space:pre-wrap"></div><div class="row" style="margin-top:8px"><button id="fixAdd" class="hide">覚える表現を単語帳に入れる</button><button id="fixStop" class="ghost hide">止める</button></div></div>' +
+      '<p class="muted small" id="fixNote">' + (CAP.sample ? 'このアプリの中で Claude が添削します(あなたの Claude の利用枠を使います)。' : '依頼文をコピーして claude.ai を開きます。') + '直された表現は単語帳に入れて復習に回す。</p></div>' +
       '<div class="card"><h2>C. 言えなかった表現 → 単語帳へ</h2><p class="muted small">独り言・日記・英会話で「言いたかったのに言えなかった」日本語と、調べた英語を入れる。これが一番効く自分専用の単語帳になります。</p>' +
       '<div class="row"><input type="text" id="mja" placeholder="言いたかった日本語(例: 締め切りに間に合った)" class="grow"></div>' +
       '<div class="row" style="margin-top:6px"><input type="text" id="men" placeholder="英語(例: I made the deadline.)" class="grow"><button id="madd">追加</button></div>' +
@@ -420,18 +503,45 @@
     function wc() { var n = (tx.value.match(/[A-Za-z']+/g) || []).length, s = (tx.value.match(/[.!?](\s|$)/g) || []).length; $('#wc').textContent = n + '語 ・ ' + s + '文'; }
     wc();
     tx.oninput = function () { log.diary = tx.value; wc(); save(); };
-    $('#claude').onclick = function () {
+    var fixCtl = null, fixPhrases = [];
+    $('#claude').onclick = async function () {
+      if (!tx.value.trim()) { toast('先に英語で書いてください'); return; }
       var prompt = 'あなたは英語のコーチです。私は半年で英語を話せるようになるために学習中の日本人(今' + (d + 1) + '日目・' + ph.name.split(':')[0] + ')です。次の英文日記を添削してください。\n' +
-        '1. 文法・語法の誤りを直した全文\n2. 直した所ごとに短い理由(日本語)\n3. ネイティブが話す時の自然な言い方\n4. 今日覚えるべき表現を3つ(英語と日本語)\n\nお題: ' + p.prompt + '\n日記:\n' + tx.value;
-      try { navigator.clipboard.writeText(prompt).then(function () { toast('依頼文をコピーしました'); }); } catch (e) {}
-      window.open('https://claude.ai/new?q=' + encodeURIComponent(prompt), '_blank');
+        '1. 文法・語法の誤りを直した全文\n2. 直した所ごとに短い理由(日本語)\n3. ネイティブが話す時の自然な言い方\n4. 今日覚えるべき表現を3つ。最後に必ず「覚える表現」という見出しの下に「英語 = 日本語」の形で1行ずつ書く\n\nお題: ' + p.prompt + '\n日記:\n' + tx.value;
+      if (!CAP.sample) {
+        try { navigator.clipboard.writeText(prompt).then(function () { toast('依頼文をコピーしました。claude.ai に貼り付けてください'); }); } catch (e) {}
+        var a = document.createElement('a'); a.href = 'https://claude.ai/new?q=' + encodeURIComponent(prompt); a.target = '_blank'; a.rel = 'noopener'; a.click();
+        return;
+      }
+      var out = $('#fixOut'), btn = $('#claude');
+      $('#fix').classList.remove('hide'); $('#fixAdd').classList.add('hide'); $('#fixStop').classList.remove('hide');
+      out.textContent = '考えています…'; btn.disabled = true;
+      fixCtl = new AbortController();
+      try {
+        var r = await CAP.sample(prompt, { signal: fixCtl.signal, onText: function (e) { out.textContent = e.text; } });
+        out.textContent = r.text; log.fix = r.text; save();
+        fixPhrases = [];
+        var tail = r.text.split(/覚える表現/).pop();
+        tail.split('\n').forEach(function (line) {
+          var m = line.replace(/^[\s\-*・\d.)]+/, '').replace(/\*\*/g, '').split(/\s*[=＝]\s*/);
+          if (m.length === 2 && /[A-Za-z]/.test(m[0]) && m[1].trim()) fixPhrases.push({ en: m[0].trim(), ja: m[1].trim() });
+        });
+        if (fixPhrases.length) { $('#fixAdd').textContent = '覚える表現 ' + fixPhrases.length + '件を単語帳に入れる'; $('#fixAdd').classList.remove('hide'); }
+      } catch (e) {
+        out.textContent = (e && e.text ? e.text + '\n\n' : '') + ({ not_granted: 'Claude の利用が許可されませんでした。', rate_limited: '混み合っています。少し待ってからもう一度。' }[e && e.code] || '添削できませんでした(' + (e && e.code || 'error') + ')。');
+      }
+      btn.disabled = false; $('#fixStop').classList.add('hide');
     };
+    $('#fixStop').onclick = function () { if (fixCtl) fixCtl.abort(); };
+    $('#fixAdd').onclick = function () { var n = addMine(fixPhrases); toast(n + '件を単語帳に入れました'); $('#fixAdd').classList.add('hide'); };
+    if (log.fix) { $('#fix').classList.remove('hide'); $('#fixOut').textContent = log.fix; }
     $('#madd').onclick = function () {
       var n = addMine([{ en: $('#men').value, ja: $('#mja').value }]);
       if (n) { toast('単語帳に入れました。今日から出ます'); route(); } else toast('日本語と英語の両方を入れてください(同じ語が既にある時も入りません)');
     };
     if ($('#talk')) $('#talk').onchange = function () { log.talk = this.checked; save(); };
     var rec = null, h = null;
+    if (!canListen()) { $('#ostart').disabled = true; $('#ostat').textContent = 'この画面では音声の聞き取りが使えません。声に出して話し、日記の欄に書き起こしてください'; }
     $('#ostart').onclick = function () {
       var t0 = Date.now(), text = '';
       rec = listen({ continuous: true, onInterim: function (x) { text = x; $('#otext').textContent = x; }, onText: function (x) { finish(x || text); } });
@@ -481,7 +591,7 @@
       '<div class="row" style="margin-top:8px"><label class="grow">新出の上限/日<input type="number" id="maxNew" value="' + S.settings.maxNew + '" min="5" max="80"></label><label class="grow">瞬間英作文 新しい文/日<input type="number" id="sentNew" value="' + S.settings.sentNew + '" min="1" max="30"></label></div>' +
       '<div class="row" style="margin-top:8px"><label class="grow">読み上げの速さ<input type="number" id="rate" value="' + S.settings.rate + '" min="0.5" max="1.3" step="0.05"></label><label class="grow">表示<select id="theme"><option value="">端末に合わせる</option><option value="light"' + (S.settings.theme === 'light' ? ' selected' : '') + '>明るい</option><option value="dark"' + (S.settings.theme === 'dark' ? ' selected' : '') + '>暗い</option></select></label></div>' +
       '<div class="row" style="margin-top:12px"><button id="exp">記録を書き出す</button><label class="btn">記録を読み込む<input type="file" id="imp" accept=".json" class="hide"></label><button id="reset" class="ghost" style="color:var(--warn)">最初からやり直す</button></div>' +
-      '<p class="muted small">記録はこの端末のブラウザに保存されます。機種変更や念のための保存には「書き出す」を使ってください。</p></div>';
+      '<p class="muted small">保存先: <b id="sync">' + (CAP.home ? 'クラウド(claude.ai のあなたのアカウント。本人だけが読める)と、この端末' : 'この端末のブラウザ') + '</b>。念のための保存や機種変更には「書き出す」を使ってください。</p></div>';
     function set(id, fn) { $('#' + id).onchange = function () { fn(this.value); save(); toast('保存しました'); }; }
     set('start', function (v) { var t = new Date(v + 'T00:00:00').getTime(); if (t) S.start = t; route(); });
     set('target', function (v) { S.settings.target = Math.max(500, +v || 3000); });
@@ -498,15 +608,21 @@
       if (f) { var r = new FileReader(); r.onload = function () { addCsv(r.result); }; r.readAsText(f); } else addCsv($('#csv').value);
     };
     $('#exp').onclick = function () {
+      var name = 'hantoshi-eigo-' + dkey() + '.json';
+      if (CAP.downloads) { CAP.downloads.save({ filename: name, data: JSON.stringify(S) }).catch(function () {}); return; }
       var b = new Blob([JSON.stringify(S)], { type: 'application/json' }), a = document.createElement('a');
       a.href = URL.createObjectURL(b); a.download = 'hantoshi-eigo-' + dkey() + '.json'; a.click();
     };
     $('#imp').onchange = function () {
       var f = this.files[0]; if (!f) return; var r = new FileReader();
-      r.onload = function () { try { var s = JSON.parse(r.result); if (!s.v || !s.cards) throw 0; S = Object.assign(blank(), s); save(); buildData(); toast('読み込みました'); route(); } catch (e) { toast('読み込めないファイルです'); } };
+      r.onload = function () { try { var s = JSON.parse(r.result); if (!s.v || !s.cards) throw 0; S = Object.assign(blank(), s); save('all'); buildData(); toast('読み込みました'); route(); } catch (e) { toast('読み込めないファイルです'); } };
       r.readAsText(f);
     };
-    $('#reset').onclick = function () { if (confirm('記録をすべて消して1日目から始めますか?(元に戻せません)')) { S = blank(); save(); buildData(); route(); } };
+    var armed = false;   // 確認ダイアログが使えない場所でも動くよう、2回押しで確定
+    $('#reset').onclick = function () {
+      if (!armed) { armed = true; this.textContent = 'もう一度押すと全部消えます'; var b = this; setTimeout(function () { armed = false; b.textContent = '最初からやり直す'; }, 4000); return; }
+      S = blank(); save('all'); buildData(); route(); toast('1日目から始めます');
+    };
   };
 
   document.addEventListener('keydown', function (e) {   // キーボード: Space=答え 1〜4=採点
@@ -516,4 +632,5 @@
   });
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(function () {});
   route();
+  initCloud().catch(function () {});
 })();
