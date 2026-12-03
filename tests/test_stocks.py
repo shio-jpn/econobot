@@ -154,6 +154,18 @@ class UniverseTest(unittest.TestCase):
         self.assertTrue(all(e in S.PEER_NAME for e in S.PEER_ETF.values()))   # 関連ETFは日本語の名前で出す
         self.assertEqual(S.PEER_NAME["1625.T"], "TOPIX電機・精密ETF")
 
+    def test_sector_leaders_added(self):
+        """2026-12-03 各業種の主流の銘柄を追加(米国はS&P 100と人気の成長株、日本は建設など)"""
+        syms = {x[0] for x in S.UNIVERSE}
+        for s in ("HOOD", "PYPL", "SNPS", "VRTX", "ETN", "CEG", "EQIX", "SPOT", "GM", "SHW", "EOG", "1801.T", "6869.T", "2413.T"):
+            self.assertIn(s, syms)
+        us = {}
+        for _, _, sec, m in S.UNIVERSE:
+            if m == "us":
+                us[sec] = us.get(sec, 0) + 1
+        self.assertTrue(all(n >= 7 for n in us.values()), us)     # 米国は各業種7社以上
+        self.assertEqual(S.PEER_ETF[("jp", "建設")], "1619.T")
+
 
 if __name__ == "__main__":
     unittest.main()
