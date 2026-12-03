@@ -1,0 +1,12 @@
+{
+  "name": "半年英語 — 毎日60分で話せるように",
+  "short_name": "半年英語",
+  "description": "単語の間隔反復・瞬間英作文・書き写しとシャドーイング・日記と独り言で、半年で英語を話せるようにする毎日のメニュー",
+  "start_url": "./#today",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f6f4ef",
+  "theme_color": "#f6f4ef",
+  "lang": "ja",
+  "icons": [ { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }, { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" } ]
+}

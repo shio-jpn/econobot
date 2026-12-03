@@ -1,0 +1,64 @@
+/* node english/tests/core.test.js */
+var assert = require('assert'), path = require('path'), fs = require('fs'), vm = require('vm');
+var C = require('../js/core.js');
+var ctx = { window: {} }; vm.createContext(ctx);
+['words.js', 'sentences.js', 'passages.js'].forEach(function (f) { vm.runInContext(fs.readFileSync(path.join(__dirname, '../data', f), 'utf8'), ctx); });
+var W = ctx.window, D = C.DAY, t0 = new Date('2026-12-01T09:00:00').getTime(), n = 0;
+function test(name, fn) { fn(); n++; console.log('ok', name); }
+
+test('単語データ: 重複はまとめ、空や壊れた行は無い', function () {
+  var ws = C.parseWords(W.WORD_RAW, W.WORD_STAGES);
+  assert(ws.length > 900, ws.length);
+  var ids = new Set(ws.map(function (w) { return w.id; })); assert.strictEqual(ids.size, ws.length);
+  ws.forEach(function (w) { assert(w.en && w.ja, JSON.stringify(w)); });
+  var fall = ws.find(function (w) { return w.en === 'fall'; }); assert(/落ちる/.test(fall.ja) && /秋/.test(fall.ja));
+});
+test('例文・素材', function () {
+  var ss = C.parseSentences(W.SENTENCE_RAW); assert(ss.length >= 90);
+  ss.forEach(function (s) { assert(W.GRAMMAR.some(function (g) { return g.id === s.g; }), s.ja); });
+  assert(W.PASSAGES.length >= 20); W.PASSAGES.forEach(function (p) { assert.strictEqual(p.chunks.length, 3); });
+});
+test('間隔反復: 新規 → 1分 → 10分 → 1日 → 伸びる', function () {
+  var c = C.newCard('w:a:r', 'r', t0);
+  c = C.review(c, 3, t0); assert.strictEqual(c.state, 'learning'); assert.strictEqual(c.due - t0, 10 * 60000);
+  c = C.review(c, 3, t0); assert.strictEqual(c.state, 'review'); assert.strictEqual(c.ivl, 1);
+  c = C.review(c, 3, t0 + D); assert(c.ivl >= 2.4 && c.ivl <= 3, c.ivl);
+  var prev = c.ivl; c = C.review(c, 3, c.due); assert(c.ivl > prev * 2);
+});
+test('間隔反復: 忘れたら学び直し、間隔とeaseが下がる', function () {
+  var c = { id: 'x', state: 'review', ivl: 20, ease: 2.5, due: t0, reps: 5, lapses: 0, step: 0 };
+  var f = C.review(c, 1, t0); assert.strictEqual(f.state, 'relearning'); assert(f.ease < 2.5); assert.strictEqual(f.lapses, 1);
+  f = C.review(f, 3, t0); f = C.review(f, 3, t0); assert.strictEqual(f.state, 'review'); assert(f.ivl >= 1 && f.ivl < 20);
+});
+test('簡単: 新規なら4日、学び直しなら間隔を少し戻す', function () {
+  assert.strictEqual(C.review(C.newCard('a', 'r', t0), 4, t0).ivl, 4);
+  var re = { state: 'relearning', ivl: 6, ease: 2.3, step: 0, reps: 3, lapses: 1, due: t0 };
+  assert.strictEqual(C.review(re, 4, t0).ivl, 9);
+});
+test('完全習得は両方向で21日以上', function () {
+  var r = { state: 'review', ivl: 30 }, p = { state: 'review', ivl: 10 };
+  assert.strictEqual(C.wordLevel(r, p), 2); p.ivl = 21; assert.strictEqual(C.wordLevel(r, p), 3);
+  assert.strictEqual(C.wordLevel(null, null), 0); assert.strictEqual(C.wordLevel({ state: 'learning' }), 1);
+});
+test('逆算: 3000語 / 168日 ≒ 18語、遅れは上乗せ、復習の渋滞で減らす', function () {
+  assert.strictEqual(C.newPerDay({ day: 0, introduced: 0 }).n, 18);
+  assert.strictEqual(C.newPerDay({ day: 100, introduced: 1000 }).n, 30);
+  assert.strictEqual(C.newPerDay({ day: 100, introduced: 0 }).n, 35);
+  assert(C.newPerDay({ day: 0, introduced: 0, dueCount: 300 }).n < 10);
+  assert.strictEqual(C.newPerDay({ day: 170, introduced: 100 }).n, 0);
+  assert.strictEqual(C.newPerDay({ day: 10, introduced: 3000 }).n, 0);
+});
+test('段階', function () { assert.strictEqual(C.phaseOf(0).index, 0); assert.strictEqual(C.phaseOf(60).index, 2); assert.strictEqual(C.phaseOf(181).index, 5); assert(C.phaseOf(200).done); });
+test('文の採点: 短縮形・句読点・大文字を無視', function () {
+  assert.strictEqual(C.diffWords("I'm an office worker.", 'i am an office worker').score, 100);
+  var d = C.diffWords('I went to Kyoto last month.', 'I go to Kyoto last month');
+  assert(d.score >= 75 && d.score < 100); assert.deepStrictEqual(d.words.filter(function (w) { return !w.ok; }).map(function (w) { return w.w; }), ['went']);
+  assert.strictEqual(C.bestMatch(['Can I open the window?', 'May I open the window?'], 'may i open the window').score, 100);
+  assert.strictEqual(C.gradeFromScore(100), 3); assert.strictEqual(C.gradeFromScore(50), 1);
+});
+test('CSV', function () {
+  var w = C.parseCsv('word,meaning\nsuggest,提案する\n"run out of","〜を切らす"\nconvenient\t便利な\n\n', 'X');
+  assert.deepStrictEqual(w.map(function (x) { return x.en; }), ['suggest', 'run out of', 'convenient']);
+});
+test('表示用の間隔', function () { assert.strictEqual(C.fmtIvl(60000), '1分'); assert.strictEqual(C.fmtIvl(3 * D), '3日'); assert.strictEqual(C.fmtIvl(90 * D), '3か月'); });
+console.log(n + ' tests passed');
