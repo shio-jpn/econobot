@@ -1843,6 +1843,8 @@ def track_before(fetched):
         for s, _, g in all_symbols():
             groups.setdefault(g, []).append(s)
         n = T.evaluate(tr, closes, fetched.get("rows") or {}, names, groups)
+        # 2026-12-05: 考察は朝の要約の時計(8:00の投稿までの待ち時間を含む)を使い切って毎回失敗していたため、深掘り分析と同じ枠で数え直す
+        eb._gemini_reset(DEEP_BUDGET)
         k = T.reflect(tr, lambda p, sc, label: _ask(p, sc, label, models=CHIEF_MODELS)) if n or any(
             x.get("status") == "evaluated" and not x.get("reflection") for x in tr["items"]) else 0
         bnds = T.bands(closes)
