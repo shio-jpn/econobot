@@ -141,6 +141,44 @@
   if (synth) { pickVoice(); synth.onvoiceschanged = pickVoice; }
   function claudeVoice() { return !!CAP.tts && !ttsDenied && S.settings.voiceSrc !== 'device' && Date.now() > ttsCool; }
   function stopAudio() { if (synth) synth.cancel(); if (CAP.tts) CAP.tts.stop().catch(function () {}); }
+  /* ---------- 添削: Claude API（自分のAPIキー。キーはこの端末だけに保存し、記録の書き出しには含めない） ---------- */
+  var AKEY = 'hantoshi-eigo-apikey';
+  function apiKey() { try { return localStorage.getItem(AKEY) || ''; } catch (e) { return ''; } }
+  var FIX_MODELS = { 'claude-opus-5-5': 'Opus 5.5（最も丁寧・1回 約3〜5円）', 'claude-sonnet-5-5': 'Sonnet 5.5（1回 約2円）', 'claude-haiku-5-5': 'Haiku 5.5（最も安い・1回 約0.1円）' };
+  function fixModel() { return FIX_MODELS[S.settings.fixModel] ? S.settings.fixModel : 'claude-opus-5-5'; }
+  function canFix() { return !!CAP.sample || !!apiKey(); }
+  async function apiFix(prompt, o) {
+    var model = fixModel(), haiku = /haiku/.test(model);
+    var body = { model: model, max_tokens: 8000, stream: true, output_config: { effort: 'low' }, messages: [{ role: 'user', content: prompt }] };
+    var h = { 'content-type': 'application/json', 'x-api-key': apiKey(), 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' };
+    if (!haiku) { body.fallbacks = 'default'; h['anthropic-beta'] = 'server-side-fallback-2026-07-01'; }   // 安全判定で断られた時は、別のモデルが続きを書く
+    var res;
+    try { res = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: h, body: JSON.stringify(body), signal: o.signal }); }
+    catch (e) { throw { code: e && e.name === 'AbortError' ? 'aborted' : 'network' }; }
+    if (!res.ok) {
+      var j = {}; try { j = await res.json(); } catch (e) {}
+      var msg = (j.error && j.error.message) || '';
+      throw { code: res.status === 401 ? 'bad_key' : res.status === 429 ? 'rate_limited' : res.status === 529 || res.status >= 500 ? 'overloaded' : /credit|balance|billing/i.test(msg) ? 'no_credit' : 'http_' + res.status, detail: msg };
+    }
+    var rd = res.body.getReader(), dec = new TextDecoder(), buf = '', text = '', stop = '';
+    try {
+      for (;;) {
+        var c = await rd.read(); if (c.done) break;
+        buf += dec.decode(c.value, { stream: true });
+        var lines = buf.split('\n'); buf = lines.pop();
+        lines.forEach(function (ln) {
+          if (ln.indexOf('data:') !== 0) return;
+          var ev; try { ev = JSON.parse(ln.slice(5)); } catch (e) { return; }
+          if (ev.type === 'content_block_start' && ev.content_block && ev.content_block.type === 'fallback') text = '';   // 別のモデルに切り替わった: 書きかけを捨てる
+          else if (ev.type === 'content_block_delta' && ev.delta && ev.delta.type === 'text_delta') { text += ev.delta.text; if (o.onText) o.onText({ text: text }); }
+          else if (ev.type === 'message_delta' && ev.delta && ev.delta.stop_reason) stop = ev.delta.stop_reason;
+          else if (ev.type === 'error') throw { code: ev.error && ev.error.type === 'overloaded_error' ? 'overloaded' : 'stream', detail: ev.error && ev.error.message, text: text };
+        });
+      }
+    } catch (e) { if (e && e.code) throw e; throw { code: e && e.name === 'AbortError' ? 'aborted' : 'network', text: text }; }
+    if (stop === 'refusal') throw { code: 'refusal', text: text };
+    return { text: text };
+  }
   function clampRate(r) { return Math.max(0.7, Math.min(1.5, r || +S.settings.rate || 0.9)); }
   function deviceSay(text, lang, rate) {
     return new Promise(function (res) {
@@ -630,9 +668,9 @@
       '<div class="timer"><i id="otbar"></i></div><div class="row"><button class="primary" id="ostart">🎤 話し始める</button><button id="ostop" disabled>止める</button><span class="muted small" id="ostat"></span></div>' +
       '<div id="otext" class="passage" style="font-size:16px;margin-top:8px"></div></div>' +
       '<div class="card"><h2>B. 書く（' + minWords + '文日記）</h2><textarea id="diary" placeholder="I ...">' + esc(log.diary || '') + '</textarea>' +
-      '<div class="row" style="margin-top:8px"><span class="muted small grow" id="wc"></span><button id="claude" class="primary">Claude に添削してもらう</button></div>' +
+      '<div class="row" style="margin-top:8px"><span class="muted small grow" id="wc"></span><button id="claude" class="primary">' + (canFix() ? '✍️ Claude が添削' : 'Claude に添削してもらう') + '</button></div>' +
       '<div id="fix" class="hide" style="margin-top:10px"><div id="fixOut" class="note" style="white-space:pre-wrap"></div><div class="row" style="margin-top:8px"><button id="fixAdd" class="hide">覚える表現を単語帳に入れる</button><button id="fixStop" class="ghost hide">止める</button></div></div>' +
-      '<p class="muted small" id="fixNote">' + (CAP.sample ? 'このアプリの中で Claude が添削します（あなたの Claude の利用枠を使います）。' : '依頼文をコピーして claude.ai を開きます。') + '直された表現は単語帳に入れて、復習に回しましょう。</p></div>' +
+      '<p class="muted small" id="fixNote">' + (CAP.sample ? 'このアプリの中で Claude が添削します（あなたの Claude の利用枠を使います）。' : apiKey() ? 'このアプリの中で Claude（' + FIX_MODELS[fixModel()].split('（')[0] + '）が添削します。API の利用料がかかります。' : '今は依頼文をコピーして claude.ai を開きます。計画 › 設定 › 添削 で API キーを入れると、アプリの中で添削できます。') + '直された表現は単語帳に入れて、復習に回しましょう。</p></div>' +
       '<div class="card"><h2>C. 言えなかった表現 → 単語帳へ</h2><p class="muted small">独り言・日記・英会話で「言いたかったのに言えなかった」日本語と、調べた英語を入れてください。これが一番効果のある、自分専用の単語帳になります。</p>' +
       '<div class="row"><input type="text" id="mja" placeholder="言いたかった日本語（例: 締め切りに間に合った）" class="grow"></div>' +
       '<div class="row" style="margin-top:6px"><input type="text" id="men" placeholder="英語（例: I made the deadline.）" class="grow"><button id="madd">追加</button></div>' +
@@ -641,7 +679,7 @@
         '<label class="row"><input type="checkbox" id="talk"' + (log.talk ? ' checked' : '') + '> 今日、人と英語で話した</label></div>' :
         '<div class="card"><h2>D. 人と話すのは3か月目から</h2><p class="muted small">最初の2か月は、型と語彙の土台づくりの期間です。話す練習は独り言と瞬間英作文で十分です（3か月目から週2回、最後の月は毎日）。</p></div>');
     var tx = $('#diary');
-    function wc() { var n = (tx.value.match(/[A-Za-z']+/g) || []).length, s = (tx.value.match(/[.!?](\s|$)/g) || []).length; $('#wc').textContent = n + '語 ・ ' + s + '文'; }
+    function wc() { var n = (tx.value.match(/[A-Za-z']+/g) || []).length, s = tx.value.split(/[.!?]+(?:\s|$)|\n+/).filter(function (x) { return /[A-Za-z]/.test(x); }).length; $('#wc').textContent = n + '語 ・ ' + s + '文'; }
     wc();
     tx.oninput = function () { log.diary = tx.value; wc(); save(); };
     tx.onchange = function () { if ((log.diary || '').trim().split(/\s+/).length >= 15) outCel(); };
@@ -651,7 +689,7 @@
       if (!tx.value.trim()) { toast('先に英語で書いてください'); return; }
       var prompt = 'あなたは英語のコーチです。私は半年で英語を話せるようになるために学習中の日本人（今' + (d + 1) + '日目・' + ph.name.split(':')[0] + '）です。次の英文日記を添削してください。\n' +
         '1. 文法・語法の誤りを直した全文\n2. 直した所ごとに短い理由（日本語）\n3. ネイティブが話す時の自然な言い方\n4. 今日覚えるべき表現を3つ。最後に必ず「覚える表現」という見出しの下に「英語 = 日本語」の形で1行ずつ書く\n\nお題: ' + p.prompt + '\n日記:\n' + tx.value;
-      if (!CAP.sample) {
+      if (!canFix()) {
         try { navigator.clipboard.writeText(prompt).then(function () { toast('依頼文をコピーしました。claude.ai に貼り付けてください'); }); } catch (e) {}
         var a = document.createElement('a'); a.href = 'https://claude.ai/new?q=' + encodeURIComponent(prompt); a.target = '_blank'; a.rel = 'noopener'; a.click();
         return;
@@ -661,7 +699,7 @@
       out.textContent = '考えています…'; btn.disabled = true;
       fixCtl = new AbortController();
       try {
-        var r = await CAP.sample(prompt, { signal: fixCtl.signal, onText: function (e) { out.textContent = e.text; } });
+        var r = await (CAP.sample || apiFix)(prompt, { signal: fixCtl.signal, onText: function (e) { out.textContent = e.text; } });
         out.textContent = r.text; log.fix = r.text; save();
         fixPhrases = [];
         var tail = r.text.split(/覚える表現/).pop();
@@ -671,7 +709,7 @@
         });
         if (fixPhrases.length) { $('#fixAdd').textContent = '覚える表現 ' + fixPhrases.length + '件を単語帳に入れる'; $('#fixAdd').classList.remove('hide'); }
       } catch (e) {
-        out.textContent = (e && e.text ? e.text + '\n\n' : '') + ({ not_granted: 'Claude の利用が許可されませんでした。', rate_limited: '混み合っています。少し待ってから、もう一度お試しください。' }[e && e.code] || '添削できませんでした（' + (e && e.code || 'error') + '）。');
+        out.textContent = (e && e.text ? e.text + '\n\n' : '') + ({ not_granted: 'Claude の利用が許可されませんでした。', rate_limited: '混み合っています。少し待ってから、もう一度お試しください。', overloaded: 'Claude が混み合っています。少し待ってから、もう一度お試しください。', bad_key: 'API キーが正しくありません。計画 › 設定 › 添削 で入れ直してください。', no_credit: 'API の残高が足りません。Claude Console（platform.claude.com）でクレジットを追加してください。', network: '通信できませんでした。電波の良い所で、もう一度お試しください。', aborted: '止めました。', refusal: 'この内容は添削できませんでした。' }[e && e.code] || '添削できませんでした（' + (e && e.code || 'error') + '）。');
       }
       btn.disabled = false; $('#fixStop').classList.add('hide');
     };
@@ -822,6 +860,9 @@
       '<div class="row" style="margin-top:8px"><label class="grow">読み上げの速さ<input type="number" id="rate" value="' + S.settings.rate + '" min="0.5" max="1.3" step="0.05"></label><label class="grow">表示<select id="theme"><option value="">暗い（標準）</option><option value="light"' + (S.settings.theme === 'light' ? ' selected' : '') + '>明るい</option><option value="auto"' + (S.settings.theme === 'auto' ? ' selected' : '') + '>端末・claude.ai に合わせる</option></select></label></div>' +
       '<div class="row" style="margin-top:8px"><label class="row grow" style="gap:6px"><input type="checkbox" id="train"' + (train() ? ' checked' : '') + '> 電車モード（口パク・マイクを使わない）</label><label class="row grow" style="gap:6px"><input type="checkbox" id="mute"' + (S.settings.mute ? ' checked' : '') + '> 電車モードでは音も出さない（イヤホンなし）</label></div>' +
       '<div class="row" style="margin-top:8px"><label class="grow">既に知っている語の数（中学英語+当たり前の語）<input type="number" id="known" value="' + plan().known + '" min="0" max="3000" step="50"></label></div>' +
+      (CAP.sample ? '' : '<h3>添削（Claude API）</h3><p class="muted small">日記の添削をアプリの中で行うための設定です。Claude Console（platform.claude.com）で作った API キーを入れてください。使った分だけ料金がかかります（Claude の月額プランとは別）。キーはこの端末にだけ保存し、記録の書き出しには含めません。</p>' +
+      '<div class="row"><input type="password" id="akey" class="grow" autocomplete="off" placeholder="' + (apiKey() ? '保存済み（変える時だけ入力）' : 'sk-ant-…') + '"><button id="akeySave">保存</button>' + (apiKey() ? '<button id="akeyDel" class="ghost">消す</button>' : '') + '</div>' +
+      '<div class="row" style="margin-top:8px"><label class="grow">添削に使うモデル<select id="fixModel">' + Object.keys(FIX_MODELS).map(function (k) { return '<option value="' + k + '"' + (k === fixModel() ? ' selected' : '') + '>' + FIX_MODELS[k] + '</option>'; }).join('') + '</select></label></div>') +
       '<div class="row" style="margin-top:12px"><button id="exp">記録を書き出す</button><label class="btn">記録を読み込む<input type="file" id="imp" accept=".json" class="hide"></label><button id="reset" class="ghost" style="color:var(--warn)">最初からやり直す</button></div>' +
       '<h3>スマホで使う</h3><p class="muted small">スマホのブラウザ（Safari / Chrome）で claude.ai にログインしてこのページを開けば、パソコンと同じ記録の続きから使えます。毎日開くなら、共有ボタン › 「ホーム画面に追加」でアプリのように開けます。マイク（音声入力）はスマホでは使えない場合があり、その時は入力か電車モード（口パク）で答えてください。</p>' +
       '<p class="muted small">保存先: <b id="sync">' + (CAP.home ? 'クラウド（claude.ai のあなたのアカウント。本人だけが読める）と、この端末' : 'この端末のブラウザ') + '</b>。念のための保存や機種変更の際は、「記録を書き出す」を使ってください。</p></div>';
@@ -843,6 +884,14 @@
     $('#vtest').onclick = function () { speak("I usually commute by train, but today it was packed, so I couldn't even get on."); };
     set('rate', function (v) { S.settings.rate = +v || 0.9; });
     set('theme', function (v) { S.settings.theme = v; applyTheme(); });
+    if (!CAP.sample) set('fixModel', function (v) { S.settings.fixModel = v; });
+    if ($('#akeySave')) $('#akeySave').onclick = function () {
+      var v = $('#akey').value.trim();
+      if (!/^sk-ant-/.test(v)) { toast('API キーは「sk-ant-」で始まる文字列です'); return; }
+      try { localStorage.setItem(AKEY, v); toast('保存しました。「話す」の日記をアプリの中で添削できます'); } catch (e) { toast('保存できませんでした'); }
+      route();
+    };
+    if ($('#akeyDel')) $('#akeyDel').onclick = function () { try { localStorage.removeItem(AKEY); } catch (e) {} toast('API キーを消しました'); route(); };
     function addCsv(text) {
       var list = C.parseCsv(text, 'X').filter(function (w) { return !WMAP[w.id]; });
       S.extra = S.extra.concat(list); save(); buildData(); toast(list.length + '語を追加しました'); route();
