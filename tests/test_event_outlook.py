@@ -173,6 +173,20 @@ class ScheduleTest(unittest.TestCase):
         self.assertEqual((fed[0]["lean"], fed[0]["pred"]), ("タカ派寄り", "下落寄り"))
 
 
+class BriefTest(unittest.TestCase):
+    def test_brief_and_later(self):
+        """2026-12-04 Shio「こういう見込みも欲しい」: 一覧にひと目で分かる見込み(理由 + 株価への効き方)と、その先の予定"""
+        outs, _, _ = O.build(CAL, fred_base(), series_base(), [], [], "2026-12-04")
+        self.assertEqual(outs[0]["brief"][-1], "強い結果は利下げを遠ざけるので、株価には逆風")
+        self.assertIn("新規失業保険申請", outs[0]["brief"][0])
+        self.assertLessEqual(len(outs[0]["brief"]), 3)
+        cal = CAL + [{"date": "2026-12-18", "what": "日銀の金融政策決定会合"}, {"date": "2026-12-17", "what": "米輸出入物価"}]
+        self.assertEqual(O.later_events(cal, "2026-12-04"), [{"date": "2026-12-18", "what": "日銀の金融政策決定会合", "from": "2026-12-11"}])
+
+    def test_brief_neutral(self):
+        self.assertEqual(O.brief_lines("price", "inflation", 0, []), ["上振れ・下振れのどちらに傾く材料も少ない", "予想どおりなら、株価の反応は小さめ"])
+
+
 class LogTest(unittest.TestCase):
     def test_record_then_grade(self):
         outs, log, _ = O.build(CAL[:1], fred_base(), series_base(), [], [], "2026-12-03")

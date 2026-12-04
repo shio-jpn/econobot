@@ -1423,11 +1423,18 @@
   function eventOutlookSec() {
     var N = NEWS, ol = (N && N.outlook) || [];
     var lg = ((N && N.event_log) || []).filter(function (e) { return e.result; }).slice(-5).reverse(), sm = (N && N.event_summary) || {};
-    if (!ol.length && !lg.length) return '';
-    var h = '<section><h2>' + ico('target') + '指標の発表と株価</h2>';
+    if (!ol.length && !lg.length && !((N && N.outlook_later) || []).length) return '';
+    var later = (N && N.outlook_later) || [];
+    var h = '<section><h2>' + ico('target') + 'この先7日の指標と株価</h2>';
     h += ol.length ? '<div class="folds">' + ol.map(function (o) {
-      return '<details class="panel fold ol-f"><summary><span class="ol-row"><b>' + esc(mdDate(o.date)) + '</b><span>' + esc(o.what) + '</span>' + olPill(o.pred) + '</span></summary><div class="fold-b">' + eventOlBody(o) + '</div></details>';
+      var br = (o.brief || []).length ? '<ul class="ol-brief">' + o.brief.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' : '';
+      return '<details class="panel fold ol-f"><summary><span class="ol-row"><b>' + esc(mdDate(o.date)) + '</b><span>' + esc(o.what) + '</span>' + olPill(o.pred) + (o.conf === '中' ? '<span class="sub">確度 中</span>' : '') + '</span>' + br + '</summary><div class="fold-b">' + eventOlBody(o) + '</div></details>';
     }).join('') + '</div>' : '<p class="sub">この1週間に主な発表はありません。</p>';
+    if (later.length) {
+      var byFrom = {};
+      later.forEach(function (x) { (byFrom[x.from] = byFrom[x.from] || []).push(x); });
+      h += '<p class="sub ol-later">その先: ' + Object.keys(byFrom).sort().slice(0, 4).map(function (k) { return byFrom[k].map(function (x) { return mdDate(x.date) + ' ' + esc(x.what); }).join('・') + '(' + mdDate(k) + 'ごろから見立て)'; }).join(' / ') + '</p>';
+    }
     if (lg.length) h += '<h3 class="mini-h">答え合わせ' + (sm.judged ? '(' + sm.judged + '件中 ' + sm.hit + '件的中)' : '') + '</h3><ul class="ol-log">' + lg.map(function (e) {
       var r = e.result, ch = r.chg != null ? r.chg : r.spx, mark = r.hit === true ? '○' : r.hit === false ? '×' : '−';
       return '<li><b>' + mark + '</b> ' + esc(mdDate(e.date)) + ' ' + esc(e.what) + '<span class="sub">見立て ' + esc(e.pred) + ' → ' + esc(r.index || 'S&P 500') + ' ' + pctS(ch) + '</span></li>';
