@@ -3569,6 +3569,7 @@ def _add_outlook(doc, out, official, prev, now):
             today = now.date().isoformat()
             doc["outlook"] = [o for o in (prev or {}).get("outlook") or [] if o.get("date", "") >= today]
             doc["event_log"] = (prev or {}).get("event_log") or []
+            doc["outlook_later"] = [o for o in (prev or {}).get("outlook_later") or [] if o.get("date", "") >= today]
             return
         # 報道の記事に書かれた市場予想(公式の名前にそろえた予定だけ)
         nf = {}
@@ -3590,6 +3591,7 @@ def _add_outlook(doc, out, official, prev, now):
         outs, log, summ = event_outlook.build(cal, _MACRO_ROWS, series, ff, (prev or {}).get("event_log"),
                                               now.date().isoformat(), nf)
         doc["outlook"], doc["event_log"], doc["event_summary"] = outs, log, summ
+        doc["outlook_later"] = event_outlook.later_events(cal, now.date().isoformat())
         print(f"  指標の見立て(7日以内): {len(outs)}件(" + "・".join(f"{o['date'][5:]} {o['what']} {o['pred']}" for o in outs) + f")・予想の一覧 {len(ff)}件・答え合わせ {summ['judged']}件中{summ['hit']}件的中")
     except Exception as e:
         print(f"  [WARN] 指標の見立ての作成に失敗: {type(e).__name__}: {e}")

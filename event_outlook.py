@@ -446,6 +446,55 @@ WATCH = {
 }
 
 
+# ひと目で分かる見込みの最後の1行(結果が株価にどう効くか)。(種類, 上振れ/下振れ, 局面) → 文。局面が None は共通
+BRIEF = {
+    ("jobs", "hi", "inflation"): "強い結果は利下げを遠ざけるので、株価には逆風",
+    ("jobs", "hi", "both"): "強い結果は利下げを遠ざけるので、株価には逆風",
+    ("jobs", "hi", "growth"): "強い結果は景気の不安を和らげ、株価には追い風",
+    ("jobs", "hi", "normal"): "強い結果は景気の強さとして好感されやすい",
+    ("jobs", "lo", "inflation"): "弱い結果は金利を下げ、株価には追い風",
+    ("jobs", "lo", "both"): "弱い結果は景気の不安を強め、株価には逆風",
+    ("jobs", "lo", "growth"): "弱い結果は景気の不安を強め、株価には逆風",
+    ("jobs", "lo", "normal"): "弱い結果は景気の減速として嫌われやすい",
+    ("price", "hi", None): "高い物価は利下げを遠ざけるので、株価には逆風",
+    ("price", "lo", None): "低い物価は金利を下げ、株価には追い風",
+    ("fed", "hi", None): "利下げに慎重な姿勢は金利を押し上げ、株価には逆風",
+    ("fed", "lo", None): "利下げに前向きなら、株価には追い風",
+    ("boj", "hi", None): "利上げに前向きなら円高になり、日経平均には逆風",
+    ("boj", "lo", None): "慎重なら円安が進み、日経平均には追い風",
+    ("jp_price", "hi", None): "高い物価は日銀の利上げ観測を強め、円高で日経平均には逆風",
+    ("jp_price", "lo", None): "低い物価は利上げ観測を和らげ、日経平均には追い風",
+}
+
+
+def brief_lines(kind, reg, sc, lean_why):
+    """ひと目で分かる見込み(2〜3行): 傾く理由(最大2つ) + 株価への効き方"""
+    out = list(lean_why[:2])
+    if sc:
+        side = "hi" if sc > 0 else "lo"
+        out.append(BRIEF.get((kind, side, reg)) or BRIEF.get((kind, side, None)) or "")
+    else:
+        if not out:
+            out.append("上振れ・下振れのどちらに傾く材料も少ない")
+        out.append("予想どおりなら、株価の反応は小さめ")
+    return [x for x in out if x]
+
+
+def later_events(calendar, today, window=WINDOW, days=35):
+    """見立てを出す前(発表まで window 日より先)の主な予定。いつから一覧に出るかを添える"""
+    t = date.fromisoformat(today)
+    out, seen = [], set()
+    for c in sorted(calendar or [], key=lambda c: c.get("date") or ""):
+        name, d = c.get("what"), c.get("date") or ""
+        if name not in EVENTS or EVENTS[name]["w"] < 2 or (d, name) in seen:
+            continue
+        dd = date.fromisoformat(d)
+        if t + timedelta(days=window) < dd <= t + timedelta(days=days):
+            seen.add((d, name))
+            out.append({"date": d, "what": name, "from": (dd - timedelta(days=window)).isoformat()})
+    return out
+
+
 def outlook_one(item, f, reg, reg_why, ff, extra_forecast=None):
     """予定1件の見立て。対象外の予定は None"""
     name, day = item.get("what"), item.get("date")
@@ -475,6 +524,7 @@ def outlook_one(item, f, reg, reg_why, ff, extra_forecast=None):
         why = f"「{(HI_WORD if sc > 0 else LO_WORD)[kind]}」に傾く材料が多い。そうなると、{why}"
     o["pred"], o["pred_why"] = d, why
     o["conf"] = "中" if abs(sc) >= 2 else "低"
+    o["brief"] = brief_lines(kind, reg, sc, lw)
     return o
 
 
