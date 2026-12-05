@@ -299,15 +299,13 @@
     var wordsDone = !nw || nw.kind === 'early';
     var sDone = log.newS + log.sRev > 0 && (!ns || ns.kind === 'early');
     var matDone = Object.keys(log.mat).length >= 4;
-    var outDone = (log.diary || '').trim().split(/\s+/).length >= 15 || log.speak > 0;
     var tasks = [
       { href: '#words', done: wordsDone, t: '① 単語（間隔反復）', d: '新出 ' + log.newW + '/' + q.n + '語・残りの復習 ' + dueCards(endOfToday()).length + '枚 ・約' + est.minutes + '分' },
       { href: '#flash', done: sDone, t: '② 瞬間英作文', d: '日本語を見て、2〜3秒で英語を' + (train() ? '口パクで言います' : '口に出します') + '(約10分・今日 ' + (log.newS + log.sRev) + '文)' },
-      { href: '#material', done: matDone, t: '③ 今日の素材「' + pd.p.t + '」', d: '聞く → 音読 → シャドーイング → 書き写し → ディクテーション（約15分）' },
-      { href: '#output', done: outDone, t: '④ 話す・書く（アウトプット）', d: ph.out + '（約10分）' }
+      { href: '#material', done: matDone, t: '③ 今日の素材「' + pd.p.t + '」', d: '聞く → 音読 → シャドーイング → 書き写し → ディクテーション（約15分）' }
     ];
     if (train()) tasks.push({ href: '#output', done: !!log.aloud, t: '+ 家で声を出す（5分）', d: '電車でできない分を補います。今日の素材の音読と独り言を1回ずつ、実際に声に出して行い、マイクで聞き取れるかを確かめましょう', aloud: 1 });
-    if (ph.talk) tasks.push({ href: '#output', done: log.talk, t: '⑤ 人と話す', d: ph.speak + '（25分）。言えなかった表現は単語帳に入れましょう' });
+    if (ph.talk) tasks.push({ href: '#output', done: log.talk, t: '④ 人と話す', d: ph.speak + '（25分）。言えなかった表現は単語帳に入れましょう' });
     return tasks;
   }
   views.today = function (el) {
@@ -328,7 +326,7 @@
       '<div class="card"><h2>語彙（' + WORDS.length + '語中）</h2>' + levelBar(lv) +
       '<p class="muted small" style="margin:8px 0 0">完全習得とは、英→日と日→英（つづりまで）の両方を、3週間あけても思い出せた語のことです。目標 ' + plan().target + '語（日常会話・ドラマの約95%以上）のうち、中学英語と当たり前の語 約' + plan().known + '語はすでに知っているものとして省き、日常生活で使う語から出題しています。' +
       (WORDS.length < plan().target - plan().known ? '<br>収録は' + WORDS.length + '語です。残りは<a href="#plan">計画 › 単語を追加</a>から追加できます。' : '') + '</p></div>' +
-      (train() ? '<div class="note"><b>電車モード</b>: ①②④は口パクで、③の聞く練習はイヤホンで行います。声でしか鍛えられない発音と声の出し方は、「家で声を出す（5分）」で補います。</div>' : '') +
+      (train() ? '<div class="note"><b>電車モード</b>: ①②は口パクで、③の聞く練習はイヤホンで行います。声でしか鍛えられない発音と声の出し方は、「家で声を出す（5分）」で補います。</div>' : '') +
       (due > C.PLAN.reviewCap ? '<div class="warnbox">復習が' + due + '枚たまっています。今日は新出を減らして、復習を先に片づけましょう（自動で調整しています）。</div>' : '');
     el.insertAdjacentHTML('beforeend', '<a class="card" href="#listen" style="display:block;color:inherit;text-decoration:none"><h2 style="margin:0">🎧 耳で復習（画面を見ない）</h2><p class="muted small" style="margin:4px 0 0">日本語、考える間（口パクで英語を言う）、英語の順に自動で流れます。歩きながらや満員電車の中でも使えます。イヤホンをおすすめします</p></a>');
     if ($('#aloudTask')) $('#aloudTask').onclick = function () { log.aloud = !log.aloud; save(); route(); if (log.aloud) celebrateAll(); };
