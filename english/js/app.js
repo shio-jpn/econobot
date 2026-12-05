@@ -588,16 +588,32 @@
     function check(text) {
       var m = C.diffWords(dsrc(), text);
       $('#dres').innerHTML = '<div class="diff">' + m.words.map(function (x) { return '<span class="' + (x.ok ? 'ok' : 'ng') + '">' + esc(x.w) + '</span>'; }).join('') + '</div><p class="muted small">一致 ' + m.score + '%。' + (m.score === 100 ? '完全に一致しました！' : '赤い語が、聞き取れていない（言えていない）所です。その部分だけを何度も聞いて、まねしてみましょう。') + '</p>' +
-        (+$('#dsel').value < sents.length - 1 ? '<button id="dnext2">次の文へ ›</button>' : '<p class="small"><b>すべての文が終わりました。</b>手順の「6. ディクテーション」に✓を付けましょう。</p>');
+        (+$('#dsel').value < sents.length - 1 ? '<button id="dnext2">次の文へ ›</button>' :
+          '<div class="donebanner dfin">🎉 ディクテーション完了！<br><span class="small">' + sents.length + '文すべて書き取りました。手順「6. ディクテーション」に✓を付けました。</span></div><button id="dagain" class="ghost">最初の文からもう一度</button>');
       if ($('#dnext2')) $('#dnext2').onclick = function () { dgo(1); };
+      if ($('#dagain')) $('#dagain').onclick = function () { $('#dsel').value = 0; $('#dsel').onchange(); speak(dsrc()); $('#dtext').focus(); };
+      if (!$('#dnext2')) { dictDone(); try { $('.dfin').scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {} }
     }
-    $('#dchk').onclick = function () { check($('#dtext').value); };
+    function dictDone() {   // 最後の文を答え合わせしたら、手順6に自動で✓を付けて、手順の表示もその場で更新する
+      if (!log.mat.dict) { log.mat.dict = 1; save(); try { if (navigator.vibrate) navigator.vibrate(25); } catch (e) {} }
+      var t = el.querySelector('[data-step="dict"]');
+      if (t && !t.classList.contains('done')) { t.classList.add('done', 'pop'); t.querySelector('.chk').textContent = '✓'; }
+      var n = steps.filter(function (x) { return log.mat[x[0]]; }).length, card = t && t.closest('.card');
+      if (card) { card.querySelector('h2 .muted').textContent = n + '/' + steps.length; card.querySelector('.steps-bar i').style.width = (100 * n / steps.length) + '%'; }
+      setTimeout(function () {
+        if (n === steps.length) {
+          if (card && !card.querySelector('.donebanner')) { card.classList.add('alldone'); card.querySelector('.steps-bar').insertAdjacentHTML('afterend', '<div class="donebanner">🎉 今日の素材はすべて完了しました。よく頑張りました！</div>'); }
+          celebrate('mat', '今日の素材が完了しました！', '「' + esc(p.t) + '」の6つの手順をすべて終えました') || celebrateAll();
+        } else celebrate('dict', 'ディクテーション完了！', sents.length + '文すべて書き取りました。手順6に✓を付けました');
+      }, 300);
+    }
+    $('#dchk').onclick = function () { if (dCtl) { var c = dCtl; dCtl = null; $('#dmic').textContent = '🎤 言って確かめる'; try { c.stop(); } catch (e) {} } check($('#dtext').value); };
     var dCtl = null;
     if (!canListen()) $('#dmic').hidden = true;
     $('#dmic').onclick = function () {
       if (dCtl) { dCtl.stop(); return; }
       $('#dmic').textContent = '■ 言い終わった';
-      dCtl = listen({ onInterim: function (x) { $('#dtext').value = x; }, onText: function (x) { dCtl = null; $('#dmic').textContent = '🎤 言って確かめる'; $('#dtext').value = x; $('#dchk').disabled = !x.trim(); check(x); } });
+      dCtl = listen({ onInterim: function (x) { $('#dtext').value = x; }, onText: function (x) { var was = dCtl; dCtl = null; $('#dmic').textContent = '🎤 言って確かめる'; if (!was) return; $('#dtext').value = x; $('#dchk').disabled = !x.trim(); check(x); } });
       if (!dCtl) $('#dmic').textContent = '🎤 言って確かめる';
     };
   };
