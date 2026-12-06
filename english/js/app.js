@@ -110,6 +110,7 @@
     SENTS.forEach(function (s) { SMAP[s.id] = s; });
   }
   buildData();
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}   // ブラウザが空き容量の都合で記録を消さないように頼む
 
   function now() { return Date.now(); }
   function today() { return C.dayIndex(S.start, now()); }
@@ -288,8 +289,22 @@
   }
   function streak() {
     var n = 0, d = new Date(); d.setHours(12);
+    var act = function (l) { return l && (l.rev + l.newW + l.sRev + l.newS > 0); };
+    if (!act(S.log[dkey(d.getTime())])) d.setDate(d.getDate() - 1);   // 今日はまだ始めていないだけなら、昨日までの連続を出す
     for (;;) { var l = S.log[dkey(d.getTime())]; if (l && (l.rev + l.newW + l.sRev + l.newS > 0)) { n++; d.setDate(d.getDate() - 1); } else break; }
     return n;
+  }
+  function unseenWords() { return WORDS.filter(function (w) { return !S.cards[w.id + ':r']; }).length; }
+  function deckNote(q) {   // 収録の単語が、あと何日分残っているか
+    var left = unseenWords(), days = q.n ? Math.floor(left / q.n) : 99;
+    if (days >= 30) return '';
+    return '<div class="warnbox">まだ出していない単語は残り' + left + '語です（今のペースで約' + days + '日分）。' + (left ? '' : '新しい単語は出ませんが、復習は続きます。') + '<a href="#plan">計画 › 単語を追加</a>から、お手持ちの単語帳の範囲を追加できます。</div>';
+  }
+  function backupNote() {  // この端末だけに保存している時は、2週間ごとに書き出しをすすめる
+    if (CAP.home) return '';
+    var last = S.lastExport || S.start || 0, n = Object.keys(S.cards).length;
+    if (n < 50 || now() - last < 14 * C.DAY) return '';
+    return '<div class="note">💾 記録はこの端末だけに保存されています。機種変更や故障に備えて、<a href="#plan">計画 › 記録を書き出す</a>でファイルに保存しておきましょう（2週間に1回が目安です）。</div>';
   }
   function passageOfDay() { var d = Math.max(0, today()); return { i: d % PASSAGES.length, p: PASSAGES[d % PASSAGES.length] }; }
 
@@ -301,7 +316,7 @@
     var matDone = Object.keys(log.mat).length >= 4;
     var tasks = [
       { href: '#words', done: wordsDone, t: '① 単語（間隔反復）', d: '新出 ' + log.newW + '/' + q.n + '語・残りの復習 ' + dueCards(endOfToday()).length + '枚 ・約' + est.minutes + '分' },
-      { href: '#flash', done: sDone, t: '② 瞬間英作文', d: '日本語を見て、2〜3秒で英語を' + (train() ? '口パクで言います' : '口に出します') + '(約10分・今日 ' + (log.newS + log.sRev) + '文)' },
+      { href: '#flash', done: sDone, t: '② 瞬間英作文', d: '日本語を見て、2〜3秒で英語を' + (train() ? '口パクで言います' : '口に出します') + '（約10分・今日 ' + (log.newS + log.sRev) + '文）' },
       { href: '#material', done: matDone, t: '③ 今日の素材「' + pd.p.t + '」', d: '聞く → 音読 → シャドーイング → 書き写し → ディクテーション（約15分）' }
     ];
     if (train()) tasks.push({ href: '#output', done: !!log.aloud, t: '+ 家で声を出す（5分）', d: '電車でできない分を補います。今日の素材の音読と独り言を1回ずつ、実際に声に出して行い、マイクで聞き取れるかを確かめましょう', aloud: 1 });
@@ -327,6 +342,7 @@
       '<p class="muted small" style="margin:8px 0 0">完全習得とは、英→日と日→英（つづりまで）の両方を、3週間あけても思い出せた語のことです。目標 ' + plan().target + '語（日常会話・ドラマの約95%以上）のうち、中学英語と当たり前の語 約' + plan().known + '語はすでに知っているものとして省き、日常生活で使う語から出題しています。' +
       (WORDS.length < plan().target - plan().known ? '<br>収録は' + WORDS.length + '語です。残りは<a href="#plan">計画 › 単語を追加</a>から追加できます。' : '') + '</p></div>' +
       (train() ? '<div class="note"><b>電車モード</b>: ①②は口パクで、③の聞く練習はイヤホンで行います。声でしか鍛えられない発音と声の出し方は、「家で声を出す（5分）」で補います。</div>' : '') +
+      deckNote(q) + backupNote() +
       (due > C.PLAN.reviewCap ? '<div class="warnbox">復習が' + due + '枚たまっています。今日は新出を減らして、復習を先に片づけましょう（自動で調整しています）。</div>' : '');
     el.insertAdjacentHTML('beforeend', '<a class="card" href="#listen" style="display:block;color:inherit;text-decoration:none"><h2 style="margin:0">🎧 耳で復習（画面を見ない）</h2><p class="muted small" style="margin:4px 0 0">日本語、考える間（口パクで英語を言う）、英語の順に自動で流れます。歩きながらや満員電車の中でも使えます。イヤホンをおすすめします</p></a>');
     if ($('#aloudTask')) $('#aloudTask').onclick = function () { log.aloud = !log.aloud; save(); route(); if (log.aloud) celebrateAll(); };
@@ -867,6 +883,7 @@
       if (f) { var r = new FileReader(); r.onload = function () { addCsv(r.result); }; r.readAsText(f); } else addCsv($('#csv').value);
     };
     $('#exp').onclick = function () {
+      S.lastExport = now(); save();
       var name = 'hantoshi-eigo-' + dkey() + '.json';
       if (CAP.downloads) { CAP.downloads.save({ filename: name, data: JSON.stringify(S) }).catch(function () {}); return; }
       var b = new Blob([JSON.stringify(S)], { type: 'application/json' }), a = document.createElement('a');
