@@ -1901,10 +1901,33 @@ _EN_MONTHS = {1: ["january", "jan"], 2: ["february", "feb"], 3: ["march", "mar"]
               12: ["december", "dec"]}
 
 
-def _headline_ok(h):
-    """指数名と向きの語が両方入った見出し(値動きを見出しにしたもの)はFalse"""
+_HEAD_INDEX_SERIES = {"ナスダック": "ナスダック総合", "ダウ": "ダウ平均"}   # ほかの語(S&P・米国株など)は S&P 500 で見る
+
+
+def _head_dir_ok(word, rows):
+    """値動きの語が、対象日の実際の終値の動きと合うか(rows は [(日付, 終値)] の古い順)"""
+    if len(rows) < 3:
+        return False
+    c1 = rows[-1][1] / rows[-2][1] - 1
+    c0 = rows[-2][1] / rows[-3][1] - 1
+    return {"上昇": c1 > 0, "値上がり": c1 > 0, "下落": c1 < 0, "値下がり": c1 < 0,
+            "反発": c1 > 0 > c0, "反落": c1 < 0 < c0, "続伸": c1 > 0 and c0 > 0, "続落": c1 < 0 and c0 < 0,
+            "急騰": c1 >= 0.015, "急落": c1 <= -0.015,
+            "最高値": rows[-1][1] >= max(v for _, v in rows)}.get(word, False)
+
+
+def _headline_ok(h, series=None):
+    """指数名と向きの語が両方入った見出し(値動きを見出しにしたもの)はFalse。
+    2026-12-07: 市場の数値(series)があり、向きの語が対象日の実際の動きと合う時は残す(既定文「米国経済ニュースまとめ」ばかりになるため)"""
     nh = unicodedata.normalize("NFKC", h)
-    return not (any(w in nh for w in _HEAD_INDEX_WORDS) and any(w in nh for w in _HEAD_DIR_WORDS))
+    idx = [w for w in _HEAD_INDEX_WORDS if w in nh]
+    dirs = [w for w in _HEAD_DIR_WORDS if w in nh]
+    if not (idx and dirs):
+        return True
+    if not series:
+        return False
+    names = {_HEAD_INDEX_SERIES.get(w, "S&P 500") for w in idx}
+    return all(_head_dir_ok(d, (series.get(n) or {}).get("rows") or []) for n in names for d in dirs)
 
 
 def _check_market_move(mm, articles, trade_date):
@@ -2035,7 +2058,7 @@ def _pending(headline="米国経済ニュース(要約準備中)"):
             "sections": {k: [] for k, _ in SECTION_KEYS}, "upcoming": []}
 
 
-def parse_summary(raw, econ_articles, trade_date=None):
+def parse_summary(raw, econ_articles, trade_date=None, series=None):
     """経済要約のJSONを読み、検証済みの中身だけを返す。読めなければ ok=False(要約なしモード)。
     trade_date:対象日(S&P 500の最新終値の日)。market_moveの曜日判定と、予定の絞り込みに使う"""
     td = _to_iso_date(trade_date)
@@ -2057,7 +2080,7 @@ def parse_summary(raw, econ_articles, trade_date=None):
             h = h[:cut] if cut >= 8 else ""
         headline = h or DEFAULT_HEADLINE
     headline = headline.replace("**", "").strip()
-    if not _headline_ok(headline):
+    if not _headline_ok(headline, series):
         print(f"  [見出し] 値動きの見出しのため既定文に差し替え: {headline}")
         headline = DEFAULT_HEADLINE
     elif _nums_problem(headline, list(range(1, len(econ_articles) + 1)), econ_articles):
@@ -3333,7 +3356,8 @@ def build_outputs(now=None, econ_summarizer=None, major_summarizer=None):
     print(f"  {len(major_articles)}件取得")
 
     print("🤖 経済ニュースを要約中...")
-    econ = parse_summary(summarize(econ_summarizer, "経済ニュース", econ_articles, trade_label), econ_articles, td)
+    econ = parse_summary(summarize(econ_summarizer, "経済ニュース", econ_articles, trade_label), econ_articles, td,
+                         market.get("series"))
     econ["ai_failed"] = bool(ai_errors)
     official = build_market_cards(market)
     econ["markets"] = merge_markets(official, econ["markets"] if econ["ok"] else [])

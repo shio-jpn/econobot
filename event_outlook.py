@@ -505,7 +505,7 @@ def outlook_one(item, f, reg, reg_why, ff, extra_forecast=None):
     cons = consensus_for(name, day, ff)
     sc, lw = lean(name, f, cons)
     o = {"date": day, "what": name, "mkt": spec.get("mkt", "us"), "src": item.get("src"), "weight": spec["w"], "regime": reg, "regime_name": REGIME_NAME[reg], "regime_why": reg_why,
-         "trend": trend_lines(name, f), "consensus": [{"label": c["label"], "text": c["text"], "prev": c["prev"]} for c in cons],
+         "trend": trend_lines(name, f), "consensus": [{"label": c["label"], "text": c["text"], "prev": c["prev"], "value": c["value"]} for c in cons],
          "news_forecast": extra_forecast or None, "lean_why": lw, "watch": WATCH.get(name, "")}
     if kind == "minor":
         o.update(lean="予想並み", scen=None, pred=_MX, conf="低",
@@ -553,7 +553,61 @@ def grade(log, series, today="9999-12-31"):
     return log
 
 
-def update_log(log, outlooks, series, today):
+def _cons_value(e, label):
+    """記録の市場予想の数値。古い記録は文字列(「雇用者数の増減 +9.2万人」)から読む"""
+    v = (e.get("cons_vals") or {}).get(label)
+    if v is not None:
+        return v
+    for t in e.get("consensus") or []:
+        if str(t).startswith(label + " "):
+            m = re.search(r"([+-]?\d+(?:\.\d+)?)", str(t)[len(label):])
+            return float(m.group(1)) if m else None
+    return None
+
+
+def surprise(e, fred):
+    """発表の結果が市場予想より強かったか・弱かったか(公式の統計 FRED で、2026-12-07)。
+    雇用統計: 雇用者数の増減の差が3万人以上。CPI: コアの前月比(0.1%単位)の差。分からなければ None"""
+    rel = e["date"]
+    want = f"{int(rel[:4]) - (1 if rel[5:7] == '01' else 0):04d}-{(int(rel[5:7]) - 2) % 12 + 1:02d}"   # 発表の前の月(参照月)
+    if e["what"] == "米雇用統計":
+        c = _cons_value(e, "雇用者数の増減")
+        ch = _changes(fred.get("PAYEMS") or [])
+        if c is None or not ch or ch[-1][0][:7] != want:
+            return None
+        a = ch[-1][1] / 10
+        side = "hi" if a - c >= 3 else "lo" if a - c <= -3 else "flat"
+        return {"side": side, "text": f"雇用者数の増減 {_sg(a)}万人(予想 {_sg(c)}万人)"}
+    if e["what"] == "米消費者物価指数(CPI)":
+        c = _cons_value(e, "コアCPI(前月比)")
+        mm = _mom_list(fred.get("CPILFESL") or [])
+        if c is None or not mm or mm[-1][0][:7] != want:
+            return None
+        a = round(mm[-1][1], 1)
+        side = "hi" if a > c + 0.05 else "lo" if a < c - 0.05 else "flat"
+        return {"side": side, "text": f"コアCPI 前月比 {_sg(a)}%(予想 {_sg(c)}%)"}
+    return None
+
+
+def add_surprise(log, fred, today):
+    """採点した記録に、発表の結果(予想より上か下か)と見込みの当否を付ける。FREDの反映を待つため、発表から14日まで試す"""
+    for e in log:
+        if not e.get("result") or e["result"].get("surprise") or not fred:
+            continue
+        if (date.fromisoformat(today) - date.fromisoformat(e["date"])).days > 14:
+            continue
+        sp = surprise(e, fred)
+        if not sp:
+            continue
+        word = {"hi": "予想より強い" if e["what"] == "米雇用統計" else "予想より高い",
+                "lo": "予想より弱い" if e["what"] == "米雇用統計" else "予想より低い", "flat": "予想並み"}[sp["side"]]
+        lean = e.get("lean") or ""
+        want = "hi" if lean in ("強めに出やすい", "上振れしやすい", "タカ派寄り") else "lo" if lean in ("弱めに出やすい", "下振れしやすい", "ハト派寄り") else "flat"
+        e["result"].update(surprise=word, actual=sp["text"], lean_hit=(sp["side"] == want))
+    return log
+
+
+def update_log(log, outlooks, series, today, fred=None):
     """見立てを記録(発表日の前まで毎回上書き)し、過ぎたものを採点する"""
     log = [dict(e) for e in (log or []) if isinstance(e, dict) and e.get("date")]
     by = {(e["date"], e["what"]): e for e in log}
@@ -562,13 +616,15 @@ def update_log(log, outlooks, series, today):
             continue
         e = by.get((o["date"], o["what"]))
         rec = {"date": o["date"], "what": o["what"], "mkt": o.get("mkt", "us"), "pred": o["pred"], "lean": o["lean"], "regime": o["regime"],
-               "conf": o["conf"], "consensus": [f"{c['label']} {c['text']}" for c in o["consensus"]]}
+               "conf": o["conf"], "consensus": [f"{c['label']} {c['text']}" for c in o["consensus"]],
+               "cons_vals": {c["label"]: c.get("value") for c in o["consensus"]}}
         if e is None:
             log.append(rec)
             by[(o["date"], o["what"])] = rec
         elif not e.get("result") and o["date"] >= today:
             e.update(rec)
     grade(log, series, today)
+    add_surprise(log, fred, today)
     log.sort(key=lambda e: (e["date"], e["what"]))
     return log[-LOG_KEEP:]
 
@@ -580,7 +636,9 @@ def log_summary(log):
     per = {}
     for e in done:
         per.setdefault(e["what"], []).append(abs(e["result"].get("chg", e["result"].get("spx", 0))))
+    lj = [e for e in done if e["result"].get("lean_hit") is not None]
     return {"n": len(done), "judged": len(judged), "hit": hit,
+            "lean_judged": len(lj), "lean_hit": sum(1 for e in lj if e["result"]["lean_hit"]),
             "avg_move": {k: round(sum(v) / len(v), 2) for k, v in per.items()}}
 
 
@@ -601,7 +659,7 @@ def build(calendar, fred, series, ff, prev_log=None, today=None, news_forecasts=
         o = outlook_one(it, f, reg, reg_why, ff, nf.get(it.get("what")))
         if o and o["weight"] >= 2:   # 株価への影響が小さい発表(労働生産性など)は出さない(シンプルに)
             outs.append(o)
-    log = update_log(prev_log, outs, series or {}, today)
+    log = update_log(prev_log, outs, series or {}, today, fred)
     summ = log_summary(log)
     for o in outs:
         if summ["avg_move"].get(o["what"]) is not None:

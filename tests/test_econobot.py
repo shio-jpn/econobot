@@ -820,6 +820,18 @@ class SpecUpgradeTest(unittest.TestCase):
         self.assertIsNotNone(eb._weekday_date("金曜に発表", arts[n]))
         json.dumps(d, ensure_ascii=False, default=str)
 
+    def test_headline_direction_checked_against_data(self):
+        """2026-12-07: 値動きの見出しは、対象日の実際の動きと合えば残す。合わない・数値が無い時は既定文"""
+        down = {"S&P 500": {"rows": [("2026-12-02", 7400.0), ("2026-12-03", 7450.0), ("2026-12-04", 7340.0)]},
+                "ナスダック総合": {"rows": [("2026-12-02", 25000.0), ("2026-12-03", 24900.0), ("2026-12-04", 24500.0)]}}
+        self.assertTrue(eb._headline_ok("エヌビディア懸念で米国株下落", down))
+        self.assertTrue(eb._headline_ok("米国株が反落、AI株に売り", down))
+        self.assertFalse(eb._headline_ok("米国株が続落", down))            # S&P 500は前日に上げている
+        self.assertTrue(eb._headline_ok("ナスダック続落、半導体安", down))
+        self.assertFalse(eb._headline_ok("米国株上昇、利下げ期待", down))
+        self.assertFalse(eb._headline_ok("エヌビディア懸念で米国株下落"))   # 市場の数値が無い時は従来どおり
+        self.assertTrue(eb._headline_ok("FRB議長、利下げに慎重", down))
+
     def test_b4c_upcoming_forecast(self):
         """2026-12-04: 予定に付く市場予想。数値が元の文に無いものは落とし、合うものは news.json の予定と見立てに渡す"""
         q = "Economists expect payrolls rose by 50,000 in November and the unemployment rate held at 4.4% when the report is released on Dec. 4."

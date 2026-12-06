@@ -103,7 +103,7 @@ class OutlookTest(unittest.TestCase):
               {"title": "Non-Farm Employment Change", "country": "USD", "date": "2026-12-04T08:30:00-05:00", "forecast": "50K", "previous": "165K"}]
         outs, _, _ = O.build(CAL, fred_base(core_step=0.4), series_base(), ff, [], "2026-12-04")
         cpi = [o for o in outs if o["what"] == "米消費者物価指数(CPI)"][0]
-        self.assertEqual(cpi["consensus"][0], {"label": "コアCPI(前月比)", "text": "+0.2%", "prev": "+0.3%"})
+        self.assertEqual(cpi["consensus"][0], {"label": "コアCPI(前月比)", "text": "+0.2%", "prev": "+0.3%", "value": 0.2})
         self.assertEqual((cpi["lean"], cpi["pred"]), ("上振れしやすい", "下落寄り"))
         jobs = outs[0]
         self.assertEqual(jobs["consensus"][0]["text"], "+5.0万人")
@@ -171,6 +171,34 @@ class ScheduleTest(unittest.TestCase):
         self.assertEqual((log2[0]["result"]["index"], log2[0]["result"]["hit"]), ("日経平均", True))
         fed, _, _ = O.build(cal[:1], fred_base(), series, [], [], "2026-12-04")
         self.assertEqual((fed[0]["lean"], fed[0]["pred"]), ("タカ派寄り", "下落寄り"))
+
+
+class SurpriseTest(unittest.TestCase):
+    def test_jobs_surprise_separates_lean_from_price(self):
+        """2026-12-07: 株価の向きは当たっても、雇用が予想より弱かった(見込み「強め」は外れ)ことを分けて記録する"""
+        log = [{"date": "2026-12-04", "what": "米雇用統計", "mkt": "us", "pred": "下落寄り", "lean": "強めに出やすい",
+                "consensus": ["雇用者数の増減 +9.2万人", "失業率 4.1%"],
+                "result": {"index": "S&P 500", "chg": -1.47, "hit": True}}]
+        fred = {"PAYEMS": monthly(2026, 9, [159000, 159165, 159140])}     # 11月分 −2.5万人
+        O.add_surprise(log, fred, "2026-12-05")
+        r = log[0]["result"]
+        self.assertEqual((r["surprise"], r["lean_hit"]), ("予想より弱い", False))
+        self.assertIn("−", r["actual"].replace("-", "−"))
+        s = O.log_summary(log)
+        self.assertEqual((s["hit"], s["lean_judged"], s["lean_hit"]), (1, 1, 0))
+
+    def test_waits_for_reference_month(self):
+        log = [{"date": "2026-12-04", "what": "米雇用統計", "lean": "強めに出やすい", "cons_vals": {"雇用者数の増減": 9.2},
+                "result": {"chg": -1.0, "hit": True}}]
+        O.add_surprise(log, {"PAYEMS": monthly(2026, 8, [158900, 159000, 159165])}, "2026-12-05")   # まだ10月分まで
+        self.assertNotIn("surprise", log[0]["result"])
+
+    def test_cpi_surprise(self):
+        core = monthly(2026, 9, [300.0, 300.9, 301.2])        # 11月分 +0.1%
+        log = [{"date": "2026-12-10", "what": "米消費者物価指数(CPI)", "lean": "上振れしやすい", "cons_vals": {"コアCPI(前月比)": 0.2},
+                "result": {"chg": 0.5, "hit": False}}]
+        O.add_surprise(log, {"CPILFESL": core}, "2026-12-11")
+        self.assertEqual((log[0]["result"]["surprise"], log[0]["result"]["lean_hit"]), ("予想より低い", False))
 
 
 class BriefTest(unittest.TestCase):

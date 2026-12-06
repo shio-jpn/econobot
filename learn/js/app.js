@@ -1435,9 +1435,10 @@
       later.forEach(function (x) { (byFrom[x.from] = byFrom[x.from] || []).push(x); });
       h += '<p class="sub ol-later">その先: ' + Object.keys(byFrom).sort().slice(0, 4).map(function (k) { return byFrom[k].map(function (x) { return mdDate(x.date) + ' ' + esc(x.what); }).join('・') + '(' + mdDate(k) + 'ごろから見立て)'; }).join(' / ') + '</p>';
     }
-    if (lg.length) h += '<h3 class="mini-h">答え合わせ' + (sm.judged ? '(' + sm.judged + '件中 ' + sm.hit + '件的中)' : '') + '</h3><ul class="ol-log">' + lg.map(function (e) {
+    if (lg.length) h += '<h3 class="mini-h">答え合わせ' + (sm.judged ? '(株価の向き ' + sm.judged + '件中 ' + sm.hit + '件' + (sm.lean_judged ? ' ・ 結果の見込み ' + sm.lean_judged + '件中 ' + sm.lean_hit + '件' : '') + ')' : '') + '</h3><ul class="ol-log">' + lg.map(function (e) {
       var r = e.result, ch = r.chg != null ? r.chg : r.spx, mark = r.hit === true ? '○' : r.hit === false ? '×' : '−';
-      return '<li><b>' + mark + '</b> ' + esc(mdDate(e.date)) + ' ' + esc(e.what) + '<span class="sub">見立て ' + esc(e.pred) + ' → ' + esc(r.index || 'S&P 500') + ' ' + pctS(ch) + '</span></li>';
+      var res = r.surprise ? '<span class="sub">結果: ' + esc(r.surprise) + (r.actual ? '(' + esc(r.actual) + ')' : '') + ' ・ 見込み「' + esc(e.lean || '') + '」は' + (r.lean_hit ? '当たり' : '外れ') + '</span>' : '';
+      return '<li><b>' + mark + '</b> ' + esc(mdDate(e.date)) + ' ' + esc(e.what) + '<span class="sub">見立て ' + esc(e.pred) + ' → ' + esc(r.index || 'S&P 500') + ' ' + pctS(ch) + '</span>' + res + '</li>';
     }).join('') + '</ul>';
     return h + '<p class="sub">発表の1週間前から、局面・流れ・市場予想を重ねて規則で出す目安です(AIは使いません)。</p></section>';
   }
