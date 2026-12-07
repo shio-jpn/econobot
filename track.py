@@ -122,6 +122,11 @@ def evaluate(track, closes, rows, names, groups):
         it.update({"status": "evaluated", "eval_date": r[i + HORIZON][0], "ret1": _r((r[i + 1][1] / base - 1) * 100),
                    "ret5": _r(ret5), "end_close": _r(end), "actual": classify(ret5, it.get("band"))})
         it["hit"] = it["actual"] == it["dir"]
+        if it.get("ai_dir"):
+            it["ai_hit"] = it["actual"] == it["ai_dir"]
+        pr = it.get("prior") or {}
+        if pr.get("上昇") is not None:
+            it["prior_hit"] = it["actual"] == max(DIRS, key=lambda k: pr.get(k, 0))
         it["facts"] = window_facts(rows, names, it["base_date"], it["eval_date"], groups)
         it.pop("remaining", None)
         n += 1
@@ -136,6 +141,81 @@ def evaluate(track, closes, rows, names, groups):
             if i >= HORIZON and r[i - HORIZON][1]:
                 it["prev5"] = _r((r[i][1] / r[i - HORIZON][1] - 1) * 100)
     return n
+
+
+# 2026-12-08 的中 0/4 を受けて追加。過去の同じ形の相場で、5営業日後が上昇・下落・もみ合いのどれになったかの割合(%)と件数。
+# Yahoo の 2001〜2026年の日次終値から計算。形 = 直前5日の騰落の大きさ(ふだんの値動きで割った z が -1 未満・±1以内・+1 超)
+# × 200日平均の上か下か。もみ合いはどの形でも最も少なく、直前の動きを追う予想は20年で約35%しか当たらなかった
+PRIOR = {
+    "us": {"down/above": (56, 30, 13, 440), "down/below": (51, 31, 18, 289), "mid/above": (46, 30, 24, 3427),
+           "mid/below": (46, 33, 21, 885), "up/above": (47, 29, 24, 834), "up/below": (36, 34, 30, 148)},
+    "jp": {"down/above": (50, 37, 13, 336), "down/below": (52, 32, 16, 424), "mid/above": (42, 36, 22, 2650),
+           "mid/below": (45, 33, 22, 1445), "up/above": (47, 32, 21, 773), "up/below": (42, 38, 20, 221)},
+}
+AI_BONUS = {"高": 15, "中": 10, "低": 5}   # AIの見立てに足す点(%ポイント)。統計の差を覆すには強い確信が要る
+SHAPE_WORD = {"down": "直前5日に大きく下げた", "mid": "直前5日の動きはふだんの範囲", "up": "直前5日に大きく上げた"}
+
+
+def shape(market, closes):
+    """今の相場の形(PRIOR の鍵)と説明。データが足りなければ None"""
+    r = closes.get(market) or []
+    sd = daily_sd(r)
+    if not sd or len(r) < 200 or not r[-1 - HORIZON][1]:
+        return None
+    prev5 = (r[-1][1] / r[-1 - HORIZON][1] - 1) * 100
+    z = prev5 / (sd * math.sqrt(HORIZON))
+    ma = sum(x for _, x in r[-200:]) / 200
+    zk = "down" if z < -1 else "up" if z > 1 else "mid"
+    pos = "above" if r[-1][1] >= ma else "below"
+    return {"key": f"{zk}/{pos}", "prev5": _r(prev5), "z": _r(z),
+            "text": f"{SHAPE_WORD[zk]}({prev5:+.1f}%)・200日平均より{'上' if pos == 'above' else '下'}"}
+
+
+def prior(market, closes):
+    """過去の同じ形の相場での割合 {"上昇": %, "下落": %, "もみ合い": %, "n": 件数, "shape": 説明}"""
+    sh = shape(market, closes)
+    if not sh:
+        return None
+    u, d, f, n = PRIOR[market][sh["key"]]
+    return {"上昇": u, "下落": d, "もみ合い": f, "n": n, "shape": sh["text"], "key": sh["key"]}
+
+
+def blend(ai_dir, conf, pr):
+    """AIの見立てと統計を合わせた最終の予想。統計の割合にAIの方向へ確信度に応じた点を足し、いちばん高いものを選ぶ"""
+    if not pr:
+        return ai_dir
+    sc = {k: pr[k] + (AI_BONUS.get(conf, 10) if k == ai_dir else 0) for k in DIRS}
+    return max(DIRS, key=lambda k: (sc[k], k == ai_dir))
+
+
+def prior_lines(closes):
+    """チーフに渡す、過去の同じ形の相場の統計"""
+    out = []
+    for m, (_, nm) in MKTS.items():
+        p = prior(m, closes)
+        if p:
+            out.append(f"- {nm}: 今は「{p['shape']}」。過去の同じ形 {p['n']}回で、5営業日後は上昇 {p['上昇']}%・下落 {p['下落']}%・もみ合い {p['もみ合い']}%")
+    if not out:
+        return ""
+    return ("■過去25年の同じ形の相場での5営業日後(統計。予想の出発点にする)\n" + "\n".join(out) +
+            "\n使い方: もみ合いはどの形でも最も少ない(約2割)。直前5日の動きがそのまま続くと答える予想は20年で約35%しか当たっていない。"
+            "大きく下げた後は戻ることが多い。上昇以外を答えるのは、統計の差を覆す強い材料がある時だけにする。"
+            "最終の予想は、あなたの方向と確信度をこの統計と合わせてプログラムが決める")
+
+
+def adjust(res, closes):
+    """チーフの予想を統計で補正する。元の方向は ai_dir に残す(同じ結果に2回かけない)"""
+    c = ((res.get("ai") or {}).get("chief") or {})
+    fc = c.get("forecast") or {}
+    for m in MKTS:
+        f = fc.get(m)
+        if not isinstance(f, dict) or f.get("dir") not in DIRS or f.get("ai_dir"):
+            continue
+        pr = prior(m, closes)
+        f["ai_dir"] = f["dir"]
+        if pr:
+            f["prior"] = {k: pr[k] for k in DIRS + ("n", "shape")}
+            f["dir"] = blend(f["dir"], c.get("confidence", "中"), pr)
 
 
 def _reflect_prompt(it):
@@ -207,7 +287,7 @@ def record(track, res, closes, bnds):
         if old and old.get("status") != "pending":
             continue
         it = {"id": key, "market": m, "base_date": d, "base_close": _r(r[-1][1]), "made": res.get("updated", ""),
-              "dir": f["dir"], "reason": f.get("reason", ""), "confidence": c.get("confidence", ""), "band": bnds.get(m),
+              "dir": f["dir"], "ai_dir": f.get("ai_dir", f["dir"]), "prior": f.get("prior"), "reason": f.get("reason", ""), "confidence": c.get("confidence", ""), "band": bnds.get(m),
               "headline": c.get("headline", ""), "root": (c.get("root_cause") or {}).get("summary", ""), "status": "pending"}
         if old:
             old.clear()
@@ -256,6 +336,10 @@ def summary(track):
         if k:
             kinds[k] = kinds.get(k, 0) + 1
     out["baseline"] = baseline(ev)
+    for k, f in (("ai_only", "ai_hit"), ("prior_only", "prior_hit")):   # 補正前のAIだけ・統計だけで答えた場合の成績
+        xs = [x for x in ev if f in x]
+        h = sum(1 for x in xs if x[f])
+        out[k] = {"n": len(xs), "hit": h, "pct": round(100 * h / len(xs)) if xs else None}
     out["kinds"] = kinds
     seen, lessons = set(), []
     for x in sorted(ev, key=lambda x: x["eval_date"], reverse=True):

@@ -906,7 +906,7 @@
   ];
   function aheadHTML() {
     var c = AN && AN.ai && AN.ai.chief, h = '';
-    if (c && c.forecast && (c.forecast.us || c.forecast.jp)) h += '<section class="brief ai-card"><h2>' + ico('target') + '次の5営業日の予想<a class="h-r" href="#track">答え合わせ ›</a></h2><dl class="qa">' + ['us', 'jp'].filter(function (m) { return c.forecast[m]; }).map(function (m) { return '<div><dt>' + MKT_NAME[m] + '</dt><dd><p>' + dirPill(c.forecast[m].dir) + '</p><p>' + esc(c.forecast[m].reason) + '</p></dd></div>'; }).join('') + '</dl>' + (AN.track ? trackMini(AN.track) : '') + '</section>';
+    if (c && c.forecast && (c.forecast.us || c.forecast.jp)) h += '<section class="brief ai-card"><h2>' + ico('target') + '次の5営業日の予想<a class="h-r" href="#track">答え合わせ ›</a></h2><dl class="qa">' + ['us', 'jp'].filter(function (m) { return c.forecast[m]; }).map(function (m) { return '<div><dt>' + MKT_NAME[m] + '</dt><dd><p>' + dirPill(c.forecast[m].dir) + '</p><p>' + esc(c.forecast[m].reason) + '</p>' + fcNote(c.forecast[m]) + '</dd></div>'; }).join('') + '</dl>' + (AN.track ? trackMini(AN.track) : '') + '</section>';
     if (c) {
       h += '<section><h2>' + ico('compass') + '見通し(深掘り分析)</h2><div class="dash"><div class="span-6"><h3 class="mini-h">数日〜2週間</h3><p>' + esc(c.outlook_short) + '</p><h3 class="mini-h">1〜3か月</h3><p>' + esc(c.outlook_mid) + '</p></div>' +
         '<div class="span-6">' + (c.change && c.change.length ? '<h3 class="mini-h">見解が変わる条件</h3><ul>' + c.change.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' : '') +
@@ -1084,6 +1084,14 @@
     return '<div class="kstrip">' + rateTile('基準: 毎回「上昇」', b.always_up) + rateTile('基準: 毎回「' + b.majority.dir + '」', b.majority) + rateTile('基準: 勢いが続く', mo) + '</div>' +
       '<p class="sub">比べる基準は、考えずに毎回同じ答えを出した場合の的中率です。もみ合いの幅が狭いので、毎回「上昇」でもかなり当たります。予想の的中率がこれを上回って初めて、見立てに意味があると言えます。' + verdict + '</p>';
   }
+  /* 2026-12-08: 予想はAIの見立てを過去25年の統計で補正したもの。統計の割合と、補正で変わった時は元の見立てを出す */
+  function fcNote(f) {
+    if (!f || !f.prior) return '';
+    var p = f.prior;
+    return '<p class="sub">過去の同じ形の相場(' + esc(p.shape || '') + '、' + p.n + '回)の5営業日後: 上昇 ' + p['上昇'] + '% ・ 下落 ' + p['下落'] + '% ・ もみ合い ' + p['もみ合い'] + '%' +
+      (f.ai_dir && f.ai_dir !== f.dir ? '。AIの見立て「' + esc(f.ai_dir) + '」を統計で補正しました' : '') + '</p>';
+  }
+  function aiDirNote(x) { return x.ai_dir && x.ai_dir !== x.dir ? '<span class="sub">(AIの見立ては「' + esc(x.ai_dir) + '」→統計で補正)</span>' : ''; }
   function trackMini(s) {
     if (!s) return '';
     var a = s.all || {};
@@ -1120,17 +1128,18 @@
     if (!items.length) return h + '<section><h2>' + ico('redo') + 'まだ記録がありません</h2><p>次の分析から予想の保存が始まり、5営業日後に最初の採点が出ます。採点は、5営業日後の終値の騰落が「もみ合いの幅」(ふだんの1日の値動き × √5 × 0.25)を超えたかで判定します。</p></section>';
     var bm = s.by_market || {}, bc = s.by_conf || {};
     h += '<section class="brief"><h2>' + ico('target') + '予想の成績</h2><div class="kstrip">' + rateTile('全体', s.all) + rateTile('米国(S&P 500)', bm.us) + rateTile('日本(日経平均)', bm.jp) + rateTile('直近20件', s.recent20) + rateTile('確信度「高」', bc['高']) + '</div>' +
+      (s.ai_only && s.ai_only.n ? '<div class="kstrip">' + rateTile('補正前のAIだけ', s.ai_only) + rateTile('統計だけ', s.prior_only) + '</div><p class="sub">12/8から、AIの見立てを過去25年の同じ形の相場の統計で補正して予想にしています。補正前のAIだけ・統計だけで答えた場合の成績も比べています。</p>' : '') +
       baseHTML(s) +
       (s.kinds && Object.keys(s.kinds).length ? '<p class="sub">結果の内訳: ' + Object.keys(s.kinds).map(function (k) { return esc(k) + ' ' + s.kinds[k]; }).join(' ・ ') + '</p>' : '') + '</section>';
     if (s.lessons && s.lessons.length) h += '<section><h2>' + ico('book') + '次の分析に渡している教訓</h2><ul class="lessons">' + s.lessons.map(function (l) { return '<li><span class="pill ' + (l.hit ? 'up' : 'down') + '">' + (l.hit ? '的中' : '外れ') + '</span> ' + esc(l.lesson) + ' <span class="sub">(' + esc(mdDate(l.date)) + ' ' + esc(MKT_NAME[l.market] || '') + ')</span></li>'; }).join('') + '</ul></section>';
     var pend = items.filter(function (x) { return x.status === 'pending'; }).reverse();
     if (pend.length) h += '<section><h2>' + ico('compass') + '判定待ちの予想<span class="h-r">' + pend.length + '件</span></h2><ul class="track-l">' + pend.map(function (x) {
-      return '<li><div class="tr-h"><b>' + esc(mdDate(x.base_date)) + ' ' + esc(MKT_NAME[x.market]) + '</b> 予想 ' + dirPill(x.dir) + '<span class="sub">確信度 ' + esc(x.confidence || '—') + ' ・ もみ合いの幅 ±' + (x.band == null ? '—' : x.band) + '%' + (x.remaining ? ' ・ あと' + x.remaining + '営業日' : '') + '</span></div>' + (x.reason ? '<p>' + esc(x.reason) + '</p>' : '') + '</li>';
+      return '<li><div class="tr-h"><b>' + esc(mdDate(x.base_date)) + ' ' + esc(MKT_NAME[x.market]) + '</b> 予想 ' + dirPill(x.dir) + aiDirNote(x) + '<span class="sub">確信度 ' + esc(x.confidence || '—') + ' ・ もみ合いの幅 ±' + (x.band == null ? '—' : x.band) + '%' + (x.remaining ? ' ・ あと' + x.remaining + '営業日' : '') + '</span></div>' + (x.reason ? '<p>' + esc(x.reason) + '</p>' : '') + '</li>';
     }).join('') + '</ul></section>';
     var ev = items.filter(function (x) { return x.status === 'evaluated'; }).reverse();
     if (ev.length) h += '<section><h2>' + ico('redo') + '採点済み<span class="h-r">' + ev.length + '件</span></h2><ul class="track-l">' + ev.map(function (x) {
       var rf = x.reflection || {};
-      return '<li class="' + (x.hit ? 'hit' : 'miss') + '"><div class="tr-h"><span class="pill ' + (x.hit ? 'up' : 'down') + '">' + (x.hit ? '的中' : '外れ') + '</span><b>' + esc(mdDate(x.base_date)) + ' ' + esc(MKT_NAME[x.market]) + '</b> 予想 ' + dirPill(x.dir) + ' → 実際 ' + dirPill(x.actual) + ' <span class="' + (x.ret5 > 0 ? 'up' : x.ret5 < 0 ? 'down' : '') + '">' + wpct(x.ret5) + '</span><span class="sub">(' + esc(mdDate(x.eval_date)) + 'まで ・ 幅 ±' + x.band + '%)</span></div>' +
+      return '<li class="' + (x.hit ? 'hit' : 'miss') + '"><div class="tr-h"><span class="pill ' + (x.hit ? 'up' : 'down') + '">' + (x.hit ? '的中' : '外れ') + '</span><b>' + esc(mdDate(x.base_date)) + ' ' + esc(MKT_NAME[x.market]) + '</b> 予想 ' + dirPill(x.dir) + aiDirNote(x) + ' → 実際 ' + dirPill(x.actual) + ' <span class="' + (x.ret5 > 0 ? 'up' : x.ret5 < 0 ? 'down' : '') + '">' + wpct(x.ret5) + '</span><span class="sub">(' + esc(mdDate(x.eval_date)) + 'まで ・ 幅 ±' + x.band + '%)</span></div>' +
         (rf.why ? '<p><strong>' + esc(rf.kind || '考察') + ':</strong> ' + esc(rf.why) + '</p>' : x.reflection_fallback ? '<p class="sub">' + esc(x.reflection_fallback) + '(AIの考察は次の更新で行います)</p>' : '') +
         (rf.missed && rf.missed.length ? '<p class="sub">見落とし: ' + rf.missed.map(esc).join(' / ') + '</p>' : '') +
         (rf.lesson ? '<p class="lesson-line">教訓: ' + esc(rf.lesson) + '</p>' : '') +
