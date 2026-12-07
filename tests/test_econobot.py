@@ -859,6 +859,7 @@ class SpecUpgradeTest(unittest.TestCase):
         self.assertEqual(d["outlook"][0]["what"], "米雇用統計")
         self.assertEqual(d["outlook"][0]["news_forecast"], "雇用者数 5万人増、失業率4.4%")
         self.assertEqual(d["event_log"][0]["what"], "米雇用統計")
+        self.assertNotIn("FOMC(米国の金融政策)", [c["what"] for c in d["official"]["calendar"]])   # 日程ページが取れない時は足さない
         # 市場の数値が無い実行では、前回の見立て(先の予定だけ)と記録を残す
         d2 = eb.build_news_json({"econ": {"ok": False}, "major": {"ok": False}, "econ_articles": [], "major_articles": []}, official, prev=d, now=NOW)
         self.assertEqual(d2["outlook"], d["outlook"])
