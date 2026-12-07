@@ -1850,6 +1850,9 @@ def track_before(fetched):
         bnds = T.bands(closes)
         T.summary(tr)
         TRACK_CONTEXT = T.context(tr, bnds)
+        pl = T.prior_lines(closes)
+        if pl:
+            TRACK_CONTEXT += "\n" + pl
         TRACK_PCT.update(T.numbers(bnds))
         s = tr["summary"]["all"]
         print(f"  答え合わせ: 採点 {n}件・考察 {k}件・これまで {s['hit']}/{s['n']} 的中・判定待ち {tr['summary']['pending']}件")
@@ -1865,6 +1868,7 @@ def track_after(tr, res, closes, bnds):
         return
     import track as T
     try:
+        T.adjust(res, closes)   # 2026-12-08: AIの方向を過去25年の統計で補正してから保存・表示する
         n = T.record(tr, res, closes, bnds)
         res["track"] = T.summary(tr)
         _eb()._gh_put_file(T.TRACK_PATH, json.dumps(tr, ensure_ascii=False, separators=(",", ":")).encode("utf-8"),

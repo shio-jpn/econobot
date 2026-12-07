@@ -141,3 +141,53 @@ class BaselineTest(unittest.TestCase):
         txt = T.context(tr, {"us": 0.5, "jp": 0.6})
         self.assertIn("比べる基準", txt)
         self.assertIn("基準を下回っている", txt)
+
+
+class PriorTest(unittest.TestCase):
+    """統計での補正(2026-12-08 的中 0/4 を受けて): もみ合いは少なく、勢いを追う予想は当たりにくい"""
+    def _wave(self, tail):
+        import math as _m
+        v = [1000 + 30 * _m.sin(i / 3) + i for i in range(260)] + tail
+        return series(v)
+
+    def test_shape_after_big_drop(self):
+        r = self._wave([])
+        last = r[-1][1]
+        r = series([x for _, x in r] + [last * (1 - 0.015 * k) for k in range(1, 6)])
+        p = T.prior("us", {"us": r})
+        self.assertTrue(p["key"].startswith("down/"))
+        self.assertGreater(p["上昇"], p["下落"])
+        self.assertIsNone(T.prior("us", {"us": r[:100]}))
+
+    def test_blend(self):
+        pr = {"上昇": 46, "下落": 30, "もみ合い": 24}
+        self.assertEqual(T.blend("もみ合い", "高", pr), "上昇")   # 24+15 < 46
+        self.assertEqual(T.blend("下落", "高", pr), "上昇")      # 30+15 < 46
+        self.assertEqual(T.blend("下落", "高", {"上昇": 36, "下落": 34, "もみ合い": 30}), "下落")
+        self.assertEqual(T.blend("下落", "低", {"上昇": 36, "下落": 34, "もみ合い": 30}), "下落")
+        self.assertEqual(T.blend("上昇", "低", pr), "上昇")
+        self.assertEqual(T.blend("もみ合い", "中", None), "もみ合い")
+
+    def test_adjust_record_and_score(self):
+        r = self._wave([])
+        res = {"ai": {"ok": True, "chief": {"confidence": "中", "forecast": {"us": {"dir": "もみ合い", "reason": "x"}}}},
+               "asof": {"us": r[-1][0]}, "updated": "2026-12-08T07:00"}
+        T.adjust(res, {"us": r})
+        f = res["ai"]["chief"]["forecast"]["us"]
+        self.assertEqual(f["ai_dir"], "もみ合い")
+        self.assertEqual(f["dir"], "上昇")
+        self.assertIn("shape", f["prior"])
+        T.adjust(res, {"us": r})                     # 2回かけても元の見立ては残る
+        self.assertEqual(f["ai_dir"], "もみ合い")
+        tr = {"items": []}
+        self.assertEqual(T.record(tr, res, {"us": r}, {"us": 0.1}), 1)
+        it = tr["items"][0]
+        self.assertEqual((it["dir"], it["ai_dir"]), ("上昇", "もみ合い"))
+        r2 = series([x for _, x in r] + [r[-1][1] * 1.05] * 5)
+        T.evaluate(tr, {"us": r2, "jp": []}, {}, {}, {})
+        self.assertTrue(it["hit"])
+        self.assertFalse(it["ai_hit"])
+        self.assertTrue(it["prior_hit"])
+        s = T.summary(tr)
+        self.assertEqual((s["ai_only"]["hit"], s["prior_only"]["hit"]), (0, 1))
+        self.assertIn("過去25年", T.prior_lines({"us": r, "jp": []}))
