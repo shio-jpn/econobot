@@ -106,8 +106,8 @@ def jp_cpi_dates(today, months=2):
     out = []
     for k in range(months):
         y, m = today.year + (today.month - 1 + k) // 12, (today.month - 1 + k) % 12 + 1
-        out.append({"date": _fri_of_week(date(y, m, 19)).isoformat(), "what": "日本の消費者物価(全国)", "src": "総務省(公表の原則からの目安)"})
-        out.append({"date": _fri_of_week(date(y, m, 26)).isoformat(), "what": "日本の消費者物価(東京都区部)", "src": "総務省(公表の原則からの目安)"})
+        out.append({"date": _fri_of_week(date(y, m, 19)).isoformat(), "what": "日本の消費者物価(全国)", "src": "総務省(公表の原則からの目安)", "time": "日本時間 8:30"})
+        out.append({"date": _fri_of_week(date(y, m, 26)).isoformat(), "what": "日本の消費者物価(東京都区部)", "src": "総務省(公表の原則からの目安)", "time": "日本時間 8:30"})
     return out
 
 
@@ -122,8 +122,8 @@ def _ff_day(e, jp=False):
 
 def schedules(today, boj_html=None, fomc_html=None, ff=None):
     """日銀会合・FOMC・日本の消費者物価の予定 [{date, what, src}]。予想の一覧に同じ発表があれば、その日付にそろえる"""
-    out = [{"date": d, "what": "日銀の金融政策決定会合", "src": "日本銀行(会合の2日目に結果を公表)"} for d in parse_boj(boj_html)]
-    out += [{"date": d, "what": "FOMC(米国の金融政策)", "src": "FRB(結果は日本時間の翌朝4時ごろ)"} for d in parse_fomc(fomc_html)]
+    out = [{"date": d, "what": "日銀の金融政策決定会合", "src": "日本銀行", "time": "会合の2日目の昼ごろに結果、15:30から総裁会見"} for d in parse_boj(boj_html)]
+    out += [{"date": d, "what": "FOMC(米国の金融政策)", "src": "FRB", "time": "米東部 14:00(日本時間 翌朝4:00、夏は3:00)"} for d in parse_fomc(fomc_html)]
     for c in jp_cpi_dates(today):
         en = EVENTS[c["what"]]["ff"][0][0].lower()
         hit = [e for e in ff or [] if str(e.get("title") or "").lower() == en and e.get("country") == "JPY"]

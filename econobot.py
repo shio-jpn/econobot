@@ -3606,7 +3606,13 @@ def _add_outlook(doc, out, official, prev, now):
                         break
         ff = event_outlook.fetch_consensus()
         boj_html, fomc_html = event_outlook.fetch_schedules()
-        cal = ((official or {}).get("calendar") or []) + event_outlook.schedules(now.date(), boj_html, fomc_html, ff)
+        sch = event_outlook.schedules(now.date(), boj_html, fomc_html, ff)
+        cal = ((official or {}).get("calendar") or []) + sch
+        # 2026-12-07 Shio: FOMC・日銀会合・日本の消費者物価も、ニュースの「今後の予定」に入れる(45日先まで)
+        if isinstance(doc.get("official"), dict):
+            lim = (now.date() + timedelta(days=45)).isoformat()
+            doc["official"] = dict(doc["official"], calendar=sorted((doc["official"].get("calendar") or []) + [c for c in sch if c["date"] <= lim],
+                                                                    key=lambda c: c.get("date") or ""))
         series = dict(series)
         try:
             series["日経平均"] = {"rows": _yahoo_rows("^N225", "3mo", now=now)}   # 日本の予定の答え合わせ

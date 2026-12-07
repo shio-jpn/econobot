@@ -155,6 +155,7 @@ class ScheduleTest(unittest.TestCase):
         self.assertEqual(tk["date"], "2026-12-25")         # 米東部 12/24 18:30 = 日本 12/25 8:30
         self.assertIn("予定の一覧で確認", tk["src"])
         self.assertNotIn("2026-10-30", [c["date"] for c in sch])
+        self.assertTrue(all(c.get("time") for c in sch))       # ニュースの「今後の予定」に時刻を出す
 
     def test_boj_and_fomc_outlook(self):
         series = series_base()
