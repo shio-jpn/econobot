@@ -26,7 +26,7 @@ def _upto(series, day):
 
 def val_at(ts, day):
     """day の時点で分かっていた数字で、valuation() と同じ形を作る"""
-    t = {k: _upto(v, day) for k, v in ts.items()}
+    t = {k: (_upto(v, day) if isinstance(v, list) else v) for k, v in ts.items()}
     return S.valuation(t)
 
 
@@ -68,8 +68,11 @@ def run(universe=S.UNIVERSE, sleep=0.15):
     data = {}
     for sym, ja, sector, mkt in universe:
         try:
-            rows = S.fetch_chart(sym, "10y")[1]
-            ts = S.fetch_ts(sym)
+            meta, rows = S.fetch_chart(sym, "10y")
+            raw = S.fetch_ts(sym)
+            ts = S.derive_ts(raw, rows, meta.get("currency"), meta.get("splits"), meta.get("divs"))   # 2026-12-08: 倍率が返らない時は自分で計算する
+            if not raw.get("trailingPeRatio"):   # 判断した日は決算の日付(月末の倍率の点ではなく)
+                ts["_obs"] = sorted({a for a, _ in (raw.get("quarterlyNetIncome") or []) + (raw.get("annualNetIncome") or [])})
             data[sym] = (ja, sector, mkt, rows, ts)
         except Exception as e:
             print(f"  [WARN] {sym}: {e}")
@@ -77,7 +80,7 @@ def run(universe=S.UNIVERSE, sleep=0.15):
     # 判断した日(四半期の日付)の一覧
     obs = []
     for sym, (ja, sector, mkt, rows, ts) in data.items():
-        for d0, _ in ts.get("trailingPeRatio", []):
+        for d0 in ts.get("_obs") or [x[0] for x in ts.get("trailingPeRatio", [])]:
             sig = (datetime.strptime(d0, "%Y-%m-%d") + timedelta(days=LAG)).strftime("%Y-%m-%d")
             obs.append((sig, d0, sym))
     print(f"  観測の候補: {len(obs)}件・{len(data)}銘柄")
@@ -145,6 +148,14 @@ def main():
     obs = run()
     res = summarize(obs)
     res["updated"] = datetime.now(S.JST).strftime("%Y-%m-%dT%H:%M+09:00")
+    try:   # 2026-12-08: 取れるデータが減って件数が前回の半分未満なら、前回の検証を残す
+        with open(out, encoding="utf-8") as f:
+            old_n = json.load(f).get("n") or 0
+    except Exception:
+        old_n = 0
+    if res["n"] < old_n / 2:
+        print(f"  件数が前回の半分未満({res['n']} < {old_n})なので、前回の検証を残す")
+        return
     with open(out, "w", encoding="utf-8") as f:
         json.dump(res, f, ensure_ascii=False, indent=1)
     print(json.dumps(res, ensure_ascii=False, indent=1)[:4000])
