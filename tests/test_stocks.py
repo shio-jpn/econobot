@@ -167,5 +167,75 @@ class UniverseTest(unittest.TestCase):
         self.assertEqual(S.PEER_ETF[("jp", "建設")], "1619.T")
 
 
+class DeriveTest(unittest.TestCase):
+    """2026-12-08: Yahoo が PER・PBR・時価総額・EPS を返さなくなったので、純利益・株数・自己資本と株価から計算する"""
+    def _raw(self, cur="USD"):
+        q = [["2025-09-30", 10.0], ["2025-12-31", 10.0], ["2026-03-31", 10.0], ["2026-06-30", 10.0], ["2026-09-30", 12.0]]
+        return {"quarterlyNetIncome": q, "trailingNetIncome": [["2026-09-30", 42.0]],
+                "annualNetIncome": [["2024-12-31", 30.0], ["2025-12-31", 40.0]],
+                "quarterlyOrdinarySharesNumber": [["2025-09-30", 2.0], ["2026-09-30", 2.0]],
+                "annualOrdinarySharesNumber": [["2024-12-31", 2.0]],
+                "quarterlyCommonStockEquity": [["2026-09-30", 100.0]],
+                "trailingEnterprisesValueRevenueRatio": [["2025-06-01", 3.0], ["2025-12-01", 4.0], ["2026-06-01", 5.0], ["2026-11-20", 6.0]],
+                "_cur": {"quarterlyNetIncome": cur, "quarterlyOrdinarySharesNumber": cur}}
+
+    def _rows(self, last=210.0):
+        out = []
+        for m in range(1, 13):
+            for d in (5, 25):
+                out.append([f"2026-{m:02d}-{d:02d}", 0, 0, 0, 200.0, 0])
+        out.append(["2026-12-07", 0, 0, 0, last, 0])
+        return out
+
+    def test_pe_pb_mcap(self):
+        t = S.derive_ts(self._raw(), self._rows())
+        v = S.valuation(t)
+        self.assertAlmostEqual(v["mcap"], 420.0)
+        self.assertAlmostEqual(v["pe"], 10.0)          # 420 ÷ 42
+        self.assertAlmostEqual(v["pb"], 4.2)           # 420 ÷ 100
+        self.assertGreaterEqual(v["pe_n"], 8)          # 各月末の点
+        self.assertTrue(v["derived"] and v["ps_ev"])
+        self.assertEqual(v["ps"], 6.0)
+        self.assertAlmostEqual(v["eps_yoy"], 20.0)     # 1株 6 → 5 の前年比
+
+    def test_split_adjusts_shares(self):
+        t = S.derive_ts(self._raw(), self._rows(42.0), "USD", splits=[["2026-11-18", 5.0]])
+        v = S.valuation(t)
+        self.assertAlmostEqual(v["mcap"], 420.0)       # 株数 2 → 10、株価 42
+        self.assertAlmostEqual(v["pe"], 10.0)
+
+    def test_split_already_in_shares_detected_by_dividends(self):
+        r = self._raw()
+        r["quarterlyOrdinarySharesNumber"] = [["2025-09-30", 10.0], ["2026-09-30", 10.0]]   # すでに分割後の単位
+        r["annualOrdinarySharesNumber"] = [["2024-12-31", 10.0]]
+        r["annualCashDividendsPaid"] = [["2025-12-31", -20.0]]
+        divs = [["2025-03-01", 1.0], ["2025-09-01", 1.0]]                                    # 1株2 → 株数10
+        v = S.valuation(S.derive_ts(r, self._rows(42.0), "USD", [["2026-11-18", 5.0]], divs))
+        self.assertAlmostEqual(v["mcap"], 420.0)       # 5倍にしない
+
+    def test_outlier_share_count_dropped(self):
+        r = self._raw()
+        r["quarterlyOrdinarySharesNumber"] = [["2025-09-30", 2.0], ["2026-03-31", 2.0], ["2026-09-30", 0.16]]
+        v = S.valuation(S.derive_ts(r, self._rows()))
+        self.assertAlmostEqual(v["mcap"], 420.0)
+
+    def test_adr_currency_mismatch_not_computed(self):
+        v = S.valuation(S.derive_ts(self._raw("TWD"), self._rows(), "USD"))
+        self.assertIsNone(v["pe"])
+        self.assertTrue(v["adr"])
+
+    def test_loss_gives_no_pe(self):
+        r = self._raw()
+        r["trailingNetIncome"] = [["2026-09-30", -5.0]]
+        v = S.valuation(S.derive_ts(r, self._rows()))
+        self.assertIsNone(v["pe"])
+        self.assertTrue(v["loss"])
+
+    def test_single_factor_is_not_judged(self):
+        v = S.valuation({"trailingEnterprisesValueEBITDARatio": [["2026-11-20", 10.0]]})
+        jd = S.judge(v, S.indicators(rows()), {"ev_ebitda": 20.0}, "半導体")
+        self.assertIsNone(jd["label"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1708,9 +1708,10 @@
       tbl('バリュエーション(値段の高さ)', ['業種の中央値', '自分の過去'], [
         row('実績PER', x(v.pe, 1, '倍'), x(sc.pe, 1, '倍'), v.pe_med ? '中央値 ' + x(v.pe_med, 1, '倍') + (v.pe_pct != null ? ' ・ 下から' + v.pe_pct + '%' : '') : ''),
         row('予想PER', x(v.fpe, 1, '倍'), '', ''), row('PEG', x(v.peg, 2), '', '1未満=成長に比べ割安'),
-        row('PBR', x(v.pb, 2, '倍'), x(sc.pb, 2, '倍'), ''), row('PSR', x(v.ps, 1, '倍'), x(sc.ps, 1, '倍'), v.ps_pct != null ? '下から' + v.ps_pct + '%' : ''),
+        row('PBR', x(v.pb, 2, '倍'), x(sc.pb, 2, '倍'), ''), row(v.ps_ev ? 'EV/売上(PSRの代わり)' : 'PSR', x(v.ps, 1, '倍'), x(sc.ps, 1, '倍'), v.ps_pct != null ? '下から' + v.ps_pct + '%' : ''),
         row('EV/EBITDA', x(v.ev_ebitda, 1, '倍'), x(sc.ev_ebitda, 1, '倍'), ''), row('EV/売上', x(v.ev_rev, 1, '倍'), '', ''),
         row('FCF利回り', x(v.fcf_yield, 1, '%'), '', '4%以上=現金の面で割安'), row('配当利回り(直近1年)', i.div_yield == null ? '—' : x(i.div_yield, 2, '%'), '', ''), row('時価総額', mc, '', '')]) +
+      (v.adr ? '<p class="sub">ADR(米国で取引される外国株)は決算の通貨と株数の単位が株価と違うため、PER・PBRは計算していません。</p>' : v.derived ? '<p class="sub">PER・PBR・時価総額は、決算の純利益(直近4四半期)・株数・自己資本と今の株価から計算しています(株式分割は調整済み)。予想PER・PEG・売上は今は取れません。</p>' : '') +
       tbl('業績', ['', ''], [row('EPSの前年比(四半期)', v.eps_yoy == null ? '—' : sgnN(v.eps_yoy, 0, '%'), '', ''), row('売上の前年比(四半期)', v.rev_yoy == null ? '—' : sgnN(v.rev_yoy, 0, '%'), '', ''),
         row('EPS(直近4四半期の合計)', x(v.eps_ttm, 2), '', ''), row('純利益率(年間)', x(v.margin, 1, '%'), '', '')]) +
       tbl('値位置・テクニカル', ['', '読み方'], [

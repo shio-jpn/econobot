@@ -210,7 +210,10 @@ BASKET = {   # 推計に使う銘柄の集まり(業種名か市場)
 }
 TS_TYPES = ["trailingPeRatio", "trailingForwardPeRatio", "trailingPegRatio", "trailingPbRatio", "trailingPsRatio",
             "trailingEnterprisesValueEBITDARatio", "trailingEnterprisesValueRevenueRatio", "trailingMarketCap",
-            "quarterlyDilutedEPS", "quarterlyTotalRevenue", "annualTotalRevenue", "annualNetIncome", "annualFreeCashFlow"]
+            "quarterlyDilutedEPS", "quarterlyTotalRevenue", "annualTotalRevenue", "annualNetIncome", "annualFreeCashFlow",
+            # 2026-12-08: 上の倍率・EPS・売上が返らなくなったため、自分で倍率を計算する材料
+            "quarterlyNetIncome", "trailingNetIncome", "quarterlyOrdinarySharesNumber", "annualOrdinarySharesNumber",
+            "quarterlyCommonStockEquity", "annualCommonStockEquity", "annualCashDividendsPaid"]
 FIN_SECTORS = {"金融", "銀行・金融"}
 
 
@@ -228,11 +231,14 @@ def _get(url, tries=3):
 
 
 def fetch_chart(sym, rng="2y"):
-    d = _get(f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}?range={rng}&interval=1d&events=div")
+    d = _get(f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}?range={rng}&interval=1d&events=div%7Csplit")
     r = d["chart"]["result"][0]
     # 配当の記録(2026-11-29): 直近1年の合計を、配当利回りの計算に使う
     r["meta"]["divs"] = sorted([[datetime.fromtimestamp(int(x["date"]), timezone.utc).strftime("%Y-%m-%d"), x["amount"]]
                                 for x in ((r.get("events") or {}).get("dividends") or {}).values() if x.get("amount")])
+    # 株式分割(2026-12-08): 株価は分割後の単位にそろっているが、決算の株数は分割前のまま。倍率の計算で株数をそろえる
+    r["meta"]["splits"] = sorted([[datetime.fromtimestamp(int(x["date"]), timezone.utc).strftime("%Y-%m-%d"), x["numerator"] / x["denominator"]]
+                                  for x in ((r.get("events") or {}).get("splits") or {}).values() if x.get("denominator")])
     q = r["indicators"]["quote"][0]
     rows = []
     for i, t in enumerate(r.get("timestamp") or []):
@@ -264,10 +270,120 @@ def fetch_ts(sym, now=None):
     p1, p2 = int((now - timedelta(days=365 * 6)).timestamp()), int(now.timestamp()) + 86400
     d = _get("https://query1.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/timeseries/"
              f"{sym}?type={','.join(TS_TYPES)}&period1={p1}&period2={p2}")
-    out = {}
+    out, cur = {}, {}
     for r in d["timeseries"]["result"]:
         t = r["meta"]["type"][0]
-        out[t] = [[x["asOfDate"], x["reportedValue"]["raw"]] for x in (r.get(t) or []) if x and x.get("reportedValue")]
+        xs = [x for x in (r.get(t) or []) if x and x.get("reportedValue")]
+        out[t] = [[x["asOfDate"], x["reportedValue"]["raw"]] for x in xs]
+        if xs and xs[-1].get("currencyCode"):
+            cur[t] = xs[-1]["currencyCode"]
+    out["_cur"] = cur
+    return out
+
+
+LAG = 45   # 決算の数字が分かるまでの日数(過去の倍率の計算で、その時に分かっていた数字だけを使う)
+
+
+def _days(a, b):
+    return (datetime.strptime(b, "%Y-%m-%d") - datetime.strptime(a, "%Y-%m-%d")).days
+
+
+def _known(series, d, lag=LAG):
+    """d の時点で分かっていた最新の値(asOf + lag 日 <= d)"""
+    v = None
+    for a, x in sorted(series):
+        if _days(a, d) >= lag:
+            v = x
+    return v
+
+
+def _split_in_shares(ts, splits, divs):
+    """決算の株数が、すでに分割後の単位にそろっているか。Yahoo は銘柄によって違う(キーエンスはそろっていない、東京海上はそろっている)。
+    配当の支払い総額 ÷ 1株あたりの配当(株価と同じ分割後の単位)で今の単位の株数を出し、どちらに近いかで決める。分からなければ None"""
+    sh = sorted((ts.get("quarterlyOrdinarySharesNumber") or []) + (ts.get("annualOrdinarySharesNumber") or []))
+    if not splits or not divs or not sh:
+        return None
+    first = splits[0][0]
+    for a, paid in sorted(ts.get("annualCashDividendsPaid") or [], reverse=True):
+        if a >= first:
+            continue
+        dps = sum(x for d, x in divs if 90 <= _days(d, a) < 455)   # その年度に支払われた配当の権利落ち日(支払いの2〜3か月前)
+        n = _known(sh, a, 0)
+        if not dps or not n or not paid:
+            return None
+        f = abs(paid) / dps / n
+        k = 1.0
+        for d, x in splits:
+            if d > a:
+                k *= x
+        return abs(math.log(f)) < abs(math.log(f / k))
+    return None
+
+
+def derive_ts(ts, rows, cur=None, splits=None, divs=None):
+    """2026-12-08: Yahoo の時系列から PER・PBR・PSR・PEG・時価総額・EPS・売上が全銘柄で返らなくなり、
+    判断が EV/EBITDA だけ(1要因)で「割安」「割高」の両端に偏っていた。残っている純利益・株数・自己資本と株価から計算し直す。
+    PER = 株価 × 株数 ÷ 直近4四半期の純利益、PBR = 株価 × 株数 ÷ 自己資本。過去の倍率は2年の日足の各月末で、その時に分かっていた数字で計算。
+    PSR の代わりに EV/売上(Yahoo が返す)の自分の過去を使う。決算の通貨が株価と違う(ADR)時は、株数の単位も違うので計算しない"""
+    out = dict(ts)
+    if ts.get("trailingPeRatio") or not rows:
+        return out
+    if not ts.get("trailingPsRatio") and ts.get("trailingEnterprisesValueRevenueRatio"):
+        out["trailingPsRatio"] = ts["trailingEnterprisesValueRevenueRatio"]
+        out["_ps_ev"] = True
+    cc = set((ts.get("_cur") or {}).get(k) for k in ("quarterlyNetIncome", "annualNetIncome", "quarterlyOrdinarySharesNumber"))
+    cc.discard(None)
+    if cur and cc and cc != {cur}:
+        out["_adr"] = True
+        return out
+    done = _split_in_shares(ts, splits, divs)
+
+    def adj(a, x):   # asOf より後の分割の分だけ株数を増やす(株価の単位にそろえる)
+        for d, k in ([] if done else (splits or [])):
+            if d > a:
+                x *= k
+        return x
+    sh = sorted([a, adj(a, x)] for a, x in (ts.get("quarterlyOrdinarySharesNumber") or []) + (ts.get("annualOrdinarySharesNumber") or []))
+    if len(sh) >= 3:   # ほかの点から桁違いに離れた株数は誤ったデータとして除く(ルネサスの直近が1/12になっていた)
+        med = sorted(x for _, x in sh)[len(sh) // 2]
+        sh = [p for p in sh if 0.5 <= p[1] / med <= 2]
+    q = sorted(ts.get("quarterlyNetIncome") or [])
+    ni = [(a, 0, x) for a, x in (ts.get("annualNetIncome") or [])]
+    for i in range(3, len(q)):          # 連続した4四半期の合計
+        if 250 <= _days(q[i - 3][0], q[i][0]) <= 290:
+            ni.append((q[i][0], 1, sum(x[1] for x in q[i - 3:i + 1])))
+    ni += [(a, 2, x) for a, x in (ts.get("trailingNetIncome") or [])]   # 同じ日付なら Yahoo の直近12か月を優先
+    ni = [[a, x] for a, _, x in sorted(ni)]
+    eq = sorted((ts.get("quarterlyCommonStockEquity") or []) or (ts.get("annualCommonStockEquity") or []))
+    if not sh:
+        return out
+    out["_derived"] = True
+    # 今の値: 発表済みの最新の数字(今日の時点では分かっている)
+    d0, px0 = rows[-1][0], rows[-1][4]
+    s0 = sh[-1][1]
+    mcap = px0 * s0
+    out["trailingMarketCap"] = [[d0, mcap]]
+    pe_h, pb_h = [], []
+    months = {}
+    for r in rows[:-1]:
+        months[r[0][:7]] = r
+    for r in list(months.values())[:-1]:   # 各月末(今月は今の値で置く)
+        s, n, e = _known(sh, r[0], 0), _known(ni, r[0]), _known(eq, r[0])
+        if s and n and n > 0:
+            pe_h.append([r[0], r[4] * s / n])
+        if s and e and e > 0:
+            pb_h.append([r[0], r[4] * s / e])
+    if ni and ni[-1][1] > 0:
+        pe_h.append([d0, mcap / ni[-1][1]])
+    elif ni:
+        out["_loss"] = True
+    if eq and eq[-1][1] > 0:
+        pb_h.append([d0, mcap / eq[-1][1]])
+    out["trailingPeRatio"] = pe_h if (ni and ni[-1][1] > 0) else pe_h + [[d0, None]]
+    out["trailingPbRatio"] = pb_h
+    # 1株あたりの純利益(四半期)。同じ日付の株数で割る
+    if not ts.get("quarterlyDilutedEPS"):
+        out["quarterlyDilutedEPS"] = [[a, x / _known(sh, a, 0)] for a, x in q if _known(sh, a, 0)]
     return out
 
 
@@ -498,7 +614,7 @@ def indicators(rows, bench_rows=None):
 
 
 def valuation(ts):
-    pe_h = [x[1] for x in ts.get("trailingPeRatio", [])]
+    pe_h = [x[1] for x in ts.get("trailingPeRatio", []) if x[1] is not None]
     ps_h = [x[1] for x in ts.get("trailingPsRatio", [])]
     pe, fpe, mcap = _last(ts.get("trailingPeRatio")), _last(ts.get("trailingForwardPeRatio")), _last(ts.get("trailingMarketCap"))
     eps = [x[1] for x in ts.get("quarterlyDilutedEPS", [])]
@@ -514,8 +630,9 @@ def valuation(ts):
         "eps_yoy": yoy(eps), "rev_yoy": yoy(rev), "eps_ttm": sum(eps[-4:]) if len(eps) >= 4 else None,
         "fcf_yield": fcf / mcap * 100 if fcf is not None and mcap else None,
         "margin": ni / arev * 100 if ni is not None and arev else None,
-        "loss": bool(ni is not None and ni < 0),
-        "pe_hist": ts.get("trailingPeRatio", [])[-24:],
+        "loss": bool(ni is not None and ni < 0) or bool(ts.get("_loss")),
+        "ps_ev": bool(ts.get("_ps_ev")), "derived": bool(ts.get("_derived")), "adr": bool(ts.get("_adr")),
+        "pe_hist": [x for x in ts.get("trailingPeRatio", []) if x[1] is not None][-24:],
     }
 
 
@@ -545,7 +662,7 @@ def judge(v, ind, sec, sector, short=None, div=None):
     if v["pe"] and v["pe_pct"] is not None:
         s = _band(v["pe_pct"], [20, 40, 61, 81], [2, 1, 0, -1, -2])
         add("pe_hist", "自分の過去のPER", s, 3 if v["pe_n"] >= 8 else 1.5,
-            f"実績PERは{f1(v['pe'])}倍。過去{v['pe_n']}回の記録の中で" + ("最も低い水準" if v['pe_pct'] == 0 else "最も高い水準" if v['pe_pct'] >= 100 else f"下から{v['pe_pct']}%の位置") + f"(中央値 {f1(v['pe_med'])}倍)。"
+            f"実績PERは{f1(v['pe'])}倍。過去{'2年の月末' if v.get('derived') else ''}{v['pe_n']}回の記録の中で" + ("最も低い水準" if v['pe_pct'] == 0 else "最も高い水準" if v['pe_pct'] >= 100 else f"下から{v['pe_pct']}%の位置") + f"(中央値 {f1(v['pe_med'])}倍)。"
             + ("自分の過去より安い水準です。" if s > 0 else "自分の過去より高い水準です。" if s < 0 else "過去の平均的な水準です。"))
     # 2. 業種のPER
     if v["pe"] and sec.get("pe"):
@@ -583,11 +700,15 @@ def judge(v, ind, sec, sector, short=None, div=None):
     if v["ps_pct"] is not None:
         s = _band(v["ps_pct"], [20, 40, 61, 81], [2, 1, 0, -1, -2])
         # 検証: 3か月後の差 +2.2% → 重く
-        add("ps_hist", "自分の過去のPSR", s, 2, f"PSR(時価総額÷売上){f1(v['ps'], 1)}倍は、過去の記録の中で"
+        add("ps_hist", "自分の過去のEV/売上" if v.get("ps_ev") else "自分の過去のPSR", s, 2,
+            (f"EV/売上(借金も含めた会社の値段÷売上){f1(v['ps'], 1)}倍は、過去の記録の中で" if v.get("ps_ev") else f"PSR(時価総額÷売上){f1(v['ps'], 1)}倍は、過去の記録の中で")
             + ("最も低い水準です。" if v['ps_pct'] == 0 else "最も高い水準です。" if v['ps_pct'] >= 100 else f"下から{v['ps_pct']}%の位置です。"))
     sp = [p for p in parts if p.get("score") is not None and p.get("w")]   # 参考(点数に入れない)の項目は除く
     tw = sum(p["w"] for p in sp)
     score = sum(p["score"] * p["w"] for p in sp) / tw if tw else None
+    # 2026-12-08: 1要因だけ(重みの合計が3未満)では判断しない。データが欠けた日に EV/EBITDA だけで両端の判断が並んだため
+    if tw < 3:
+        score = None
     label = None if score is None else "割安" if score >= 1.0 else "やや割安" if score >= 0.35 else "妥当" if score > -0.35 else "やや割高" if score > -1.0 else "割高"
     # 確信度は「中」まで(2026-11-29 検証: 割安・割高の判断で3か月後の指数との差を当てる力は弱い。1か月では見られない)
     conf = "中" if tw >= 5 else "低"
@@ -942,9 +1063,9 @@ def build(universe=UNIVERSE, chart=fetch_chart, ts=fetch_ts, sleep=0.3, now=None
             meta, rows = chart(sym, "2y")
             if len(rows) < 60:
                 raise ValueError("日足が少ない")
-            t = ts(sym)
+            t = derive_ts(ts(sym), rows, meta.get("currency"), meta.get("splits"), meta.get("divs"))
             got[sym] = (ja, sector, mkt, meta, rows, indicators(rows, bench.get(mkt)), valuation(t))
-            qd[sym] = [x[0] for x in (t.get("quarterlyDilutedEPS") or t.get("quarterlyTotalRevenue") or [])]
+            qd[sym] = [x[0] for x in (t.get("quarterlyDilutedEPS") or t.get("quarterlyTotalRevenue") or t.get("quarterlyNetIncome") or [])]
         except Exception as e:
             print(f"  [WARN] {sym} を取れない: {type(e).__name__}: {e}")
         if sleep:
@@ -1024,6 +1145,8 @@ def main():
         print(f"  判断の記録: {len(hist.get('days') or {})}日分を読んだ")
     except Exception as e:
         print(f"  判断の記録: 前回の分が無い・読めない({type(e).__name__})→ 今日から始める")
+    if hist.get("v") != 2:   # 2026-12-08: 12/2〜12/7 は業績データが欠け、1要因だけの判断だったので記録を作り直す
+        hist = {"v": 2, "days": {}}
     hist_record(hist, stocks)
     track, per = hist_evaluate(hist, getattr(build, "closes", {}), getattr(build, "bench", {}))
     for sym, xs in per.items():
