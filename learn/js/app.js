@@ -906,7 +906,7 @@
   ];
   function aheadHTML() {
     var c = AN && AN.ai && AN.ai.chief, h = '';
-    if (c && c.forecast && (c.forecast.us || c.forecast.jp)) h += '<section class="brief ai-card"><h2>' + ico('target') + '次の5営業日の予想<a class="h-r" href="#track">答え合わせ ›</a></h2><dl class="qa">' + ['us', 'jp'].filter(function (m) { return c.forecast[m]; }).map(function (m) { return '<div><dt>' + MKT_NAME[m] + '</dt><dd><p>' + dirPill(c.forecast[m].dir) + '</p><p>' + esc(c.forecast[m].reason) + '</p>' + fcNote(c.forecast[m]) + '</dd></div>'; }).join('') + '</dl>' + (AN.track ? trackMini(AN.track) : '') + '</section>';
+    if (c && c.forecast && (c.forecast.us || c.forecast.jp)) h += '<section class="brief ai-card"><h2>' + ico('target') + '次の5営業日の予想<a class="h-r" href="#track">答え合わせ ›</a></h2><dl class="qa">' + ['us', 'jp'].filter(function (m) { return c.forecast[m]; }).map(function (m) { return '<div><dt>' + MKT_NAME[m] + '</dt><dd><p>' + dirPill(c.forecast[m].dir) + '</p><p>' + fcReason(c.forecast[m]) + '</p>' + fcNote(c.forecast[m]) + '</dd></div>'; }).join('') + '</dl>' + (AN.track ? trackMini(AN.track) : '') + '</section>';
     if (c) {
       h += '<section><h2>' + ico('compass') + '見通し(深掘り分析)</h2><div class="dash"><div class="span-6"><h3 class="mini-h">数日〜2週間</h3><p>' + esc(c.outlook_short) + '</p><h3 class="mini-h">1〜3か月</h3><p>' + esc(c.outlook_mid) + '</p></div>' +
         '<div class="span-6">' + (c.change && c.change.length ? '<h3 class="mini-h">見解が変わる条件</h3><ul>' + c.change.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' : '') +
@@ -1091,6 +1091,7 @@
     return '<p class="sub">過去の同じ形の相場(' + esc(p.shape || '') + '、' + p.n + '回)の5営業日後: 上昇 ' + p['上昇'] + '% ・ 下落 ' + p['下落'] + '% ・ もみ合い ' + p['もみ合い'] + '%' +
       (f.ai_dir && f.ai_dir !== f.dir ? '。AIの見立て「' + esc(f.ai_dir) + '」を統計で補正しました' : '') + '</p>';
   }
+  function fcReason(f) { return (f.ai_dir && f.ai_dir !== f.dir ? '<span class="sub">AIの見立て「' + esc(f.ai_dir) + '」の根拠: </span>' : '') + esc(f.reason || ''); }
   function aiDirNote(x) { return x.ai_dir && x.ai_dir !== x.dir ? '<span class="sub">(AIの見立ては「' + esc(x.ai_dir) + '」→統計で補正)</span>' : ''; }
   function trackMini(s) {
     if (!s) return '';
@@ -1134,7 +1135,7 @@
     if (s.lessons && s.lessons.length) h += '<section><h2>' + ico('book') + '次の分析に渡している教訓</h2><ul class="lessons">' + s.lessons.map(function (l) { return '<li><span class="pill ' + (l.hit ? 'up' : 'down') + '">' + (l.hit ? '的中' : '外れ') + '</span> ' + esc(l.lesson) + ' <span class="sub">(' + esc(mdDate(l.date)) + ' ' + esc(MKT_NAME[l.market] || '') + ')</span></li>'; }).join('') + '</ul></section>';
     var pend = items.filter(function (x) { return x.status === 'pending'; }).reverse();
     if (pend.length) h += '<section><h2>' + ico('compass') + '判定待ちの予想<span class="h-r">' + pend.length + '件</span></h2><ul class="track-l">' + pend.map(function (x) {
-      return '<li><div class="tr-h"><b>' + esc(mdDate(x.base_date)) + ' ' + esc(MKT_NAME[x.market]) + '</b> 予想 ' + dirPill(x.dir) + aiDirNote(x) + '<span class="sub">確信度 ' + esc(x.confidence || '—') + ' ・ もみ合いの幅 ±' + (x.band == null ? '—' : x.band) + '%' + (x.remaining ? ' ・ あと' + x.remaining + '営業日' : '') + '</span></div>' + (x.reason ? '<p>' + esc(x.reason) + '</p>' : '') + '</li>';
+      return '<li><div class="tr-h"><b>' + esc(mdDate(x.base_date)) + ' ' + esc(MKT_NAME[x.market]) + '</b> 予想 ' + dirPill(x.dir) + aiDirNote(x) + '<span class="sub">確信度 ' + esc(x.confidence || '—') + ' ・ もみ合いの幅 ±' + (x.band == null ? '—' : x.band) + '%' + (x.remaining ? ' ・ あと' + x.remaining + '営業日' : '') + '</span></div>' + (x.reason ? '<p>' + fcReason(x) + '</p>' : '') + '</li>';
     }).join('') + '</ul></section>';
     var ev = items.filter(function (x) { return x.status === 'evaluated'; }).reverse();
     if (ev.length) h += '<section><h2>' + ico('redo') + '採点済み<span class="h-r">' + ev.length + '件</span></h2><ul class="track-l">' + ev.map(function (x) {
