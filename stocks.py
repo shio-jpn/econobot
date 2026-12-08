@@ -297,16 +297,25 @@ def _known(series, d, lag=LAG):
     return v
 
 
-def _split_in_shares(ts, splits, divs):
+def _split_in_shares(ts, splits, divs, start=None):
     """決算の株数が、すでに分割後の単位にそろっているか。Yahoo は銘柄によって違う(キーエンスはそろっていない、東京海上はそろっている)。
     配当の支払い総額 ÷ 1株あたりの配当(株価と同じ分割後の単位)で今の単位の株数を出し、どちらに近いかで決める。分からなければ None"""
     sh = sorted((ts.get("quarterlyOrdinarySharesNumber") or []) + (ts.get("annualOrdinarySharesNumber") or []))
-    if not splits or not divs or not sh:
+    if not splits or not sh:
         return None
     first = splits[0][0]
+    # 1. 分割の前後に株数の点があれば、そこで跳ねていない(2倍未満)ならそろっている(KLA は10分割の前後とも約13億株)
+    pre = [x for a, x in sh if a < first]
+    post = [x for a, x in sh if a >= splits[-1][0]]
+    if pre and post:
+        return post[0] / pre[-1] < 2
+    if not divs:
+        return None
     for a, paid in sorted(ts.get("annualCashDividendsPaid") or [], reverse=True):
         if a >= first:
             continue
+        if not start or _days(start, a) < 455:
+            return None   # 日足(配当の記録)がその年度の分を覆っていない
         dps = sum(x for d, x in divs if 90 <= _days(d, a) < 455)   # その年度に支払われた配当の権利落ち日(支払いの2〜3か月前)
         n = _known(sh, a, 0)
         if not dps or not n or not paid:
@@ -320,7 +329,10 @@ def _split_in_shares(ts, splits, divs):
     return None
 
 
-def derive_ts(ts, rows, cur=None, splits=None, divs=None):
+SHARE_CLASS = {"BRK-B": 1500}   # 決算の株数がA株の単位(B株1500株 = A株1株)
+
+
+def derive_ts(ts, rows, cur=None, splits=None, divs=None, sym=None):
     """2026-12-08: Yahoo の時系列から PER・PBR・PSR・PEG・時価総額・EPS・売上が全銘柄で返らなくなり、
     判断が EV/EBITDA だけ(1要因)で「割安」「割高」の両端に偏っていた。残っている純利益・株数・自己資本と株価から計算し直す。
     PER = 株価 × 株数 ÷ 直近4四半期の純利益、PBR = 株価 × 株数 ÷ 自己資本。過去の倍率は2年の日足の各月末で、その時に分かっていた数字で計算。
@@ -336,14 +348,18 @@ def derive_ts(ts, rows, cur=None, splits=None, divs=None):
     if cur and cc and cc != {cur}:
         out["_adr"] = True
         return out
-    done = _split_in_shares(ts, splits, divs)
+    done = _split_in_shares(ts, splits, divs, rows[0][0])
+    sh0 = sorted((ts.get("quarterlyOrdinarySharesNumber") or []) + (ts.get("annualOrdinarySharesNumber") or []))
+    if done is None and sh0 and any(d > sh0[0][0] for d, _ in (splits or [])):
+        out["_split_unknown"] = True   # 株数の単位が分からない時は、桁を誤るより計算しない
+        return out
 
     def adj(a, x):   # asOf より後の分割の分だけ株数を増やす(株価の単位にそろえる)
         for d, k in ([] if done else (splits or [])):
             if d > a:
                 x *= k
         return x
-    sh = sorted([a, adj(a, x)] for a, x in (ts.get("quarterlyOrdinarySharesNumber") or []) + (ts.get("annualOrdinarySharesNumber") or []))
+    sh = sorted([a, adj(a, x) * SHARE_CLASS.get(sym, 1)] for a, x in (ts.get("quarterlyOrdinarySharesNumber") or []) + (ts.get("annualOrdinarySharesNumber") or []))
     if len(sh) >= 3:   # ほかの点から桁違いに離れた株数は誤ったデータとして除く(ルネサスの直近が1/12になっていた)
         med = sorted(x for _, x in sh)[len(sh) // 2]
         sh = [p for p in sh if 0.5 <= p[1] / med <= 2]
@@ -1063,7 +1079,7 @@ def build(universe=UNIVERSE, chart=fetch_chart, ts=fetch_ts, sleep=0.3, now=None
             meta, rows = chart(sym, "2y")
             if len(rows) < 60:
                 raise ValueError("日足が少ない")
-            t = derive_ts(ts(sym), rows, meta.get("currency"), meta.get("splits"), meta.get("divs"))
+            t = derive_ts(ts(sym), rows, meta.get("currency"), meta.get("splits"), meta.get("divs"), sym)
             got[sym] = (ja, sector, mkt, meta, rows, indicators(rows, bench.get(mkt)), valuation(t))
             qd[sym] = [x[0] for x in (t.get("quarterlyDilutedEPS") or t.get("quarterlyTotalRevenue") or t.get("quarterlyNetIncome") or [])]
         except Exception as e:
