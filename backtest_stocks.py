@@ -70,7 +70,7 @@ def run(universe=S.UNIVERSE, sleep=0.15):
         try:
             meta, rows = S.fetch_chart(sym, "10y")
             raw = S.fetch_ts(sym)
-            ts = S.derive_ts(raw, rows, meta.get("currency"), meta.get("splits"), meta.get("divs"))   # 2026-12-08: 倍率が返らない時は自分で計算する
+            ts = S.derive_ts(raw, rows, meta.get("currency"), meta.get("splits"), meta.get("divs"), sym)   # 2026-12-08: 倍率が返らない時は自分で計算する
             if not raw.get("trailingPeRatio"):   # 判断した日は決算の日付(月末の倍率の点ではなく)
                 ts["_obs"] = sorted({a for a, _ in (raw.get("quarterlyNetIncome") or []) + (raw.get("annualNetIncome") or [])})
             data[sym] = (ja, sector, mkt, rows, ts)

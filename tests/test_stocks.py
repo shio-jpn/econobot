@@ -181,9 +181,11 @@ class DeriveTest(unittest.TestCase):
 
     def _rows(self, last=210.0):
         out = []
-        for m in range(1, 13):
-            for d in (5, 25):
-                out.append([f"2026-{m:02d}-{d:02d}", 0, 0, 0, 200.0, 0])
+        for y in (2025, 2026):
+            for m in range(1, 13):
+                for d in (5, 25):
+                    if y == 2025 or m < 12:
+                        out.append([f"{y}-{m:02d}-{d:02d}", 0, 0, 0, 200.0, 0])
         out.append(["2026-12-07", 0, 0, 0, last, 0])
         return out
 
@@ -199,17 +201,30 @@ class DeriveTest(unittest.TestCase):
         self.assertAlmostEqual(v["eps_yoy"], 20.0)     # 1株 6 → 5 の前年比
 
     def test_split_adjusts_shares(self):
-        t = S.derive_ts(self._raw(), self._rows(42.0), "USD", splits=[["2026-11-18", 5.0]])
-        v = S.valuation(t)
+        r = self._raw()
+        r["annualCashDividendsPaid"] = [["2026-06-30", -20.0]]
+        divs = [["2025-06-01", 1.0], ["2025-12-01", 1.0]]          # 1株2(分割後の単位) → 株数10。決算の株数2は分割前
+        v = S.valuation(S.derive_ts(r, self._rows(42.0), "USD", [["2026-11-18", 5.0]], divs))
         self.assertAlmostEqual(v["mcap"], 420.0)       # 株数 2 → 10、株価 42
         self.assertAlmostEqual(v["pe"], 10.0)
+
+    def test_split_unknown_not_computed(self):
+        v = S.valuation(S.derive_ts(self._raw(), self._rows(42.0), "USD", [["2026-11-18", 5.0]]))
+        self.assertIsNone(v["pe"])
+
+    def test_split_straddled_by_share_points(self):
+        r = self._raw()
+        r["quarterlyOrdinarySharesNumber"] = [["2025-09-30", 10.0], ["2026-09-30", 10.0]]
+        r["annualOrdinarySharesNumber"] = [["2024-12-31", 10.0]]
+        v = S.valuation(S.derive_ts(r, self._rows(42.0), "USD", [["2026-06-12", 5.0]]))
+        self.assertAlmostEqual(v["mcap"], 420.0)       # 分割の前後で株数が跳ねていない → そろっている
 
     def test_split_already_in_shares_detected_by_dividends(self):
         r = self._raw()
         r["quarterlyOrdinarySharesNumber"] = [["2025-09-30", 10.0], ["2026-09-30", 10.0]]   # すでに分割後の単位
         r["annualOrdinarySharesNumber"] = [["2024-12-31", 10.0]]
-        r["annualCashDividendsPaid"] = [["2025-12-31", -20.0]]
-        divs = [["2025-03-01", 1.0], ["2025-09-01", 1.0]]                                    # 1株2 → 株数10
+        r["annualCashDividendsPaid"] = [["2026-06-30", -20.0]]
+        divs = [["2025-06-01", 1.0], ["2025-12-01", 1.0]]                                    # 1株2 → 株数10
         v = S.valuation(S.derive_ts(r, self._rows(42.0), "USD", [["2026-11-18", 5.0]], divs))
         self.assertAlmostEqual(v["mcap"], 420.0)       # 5倍にしない
 
