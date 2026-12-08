@@ -1,17 +1,229 @@
 {
- "n": 0,
- "from": null,
- "to": null,
+ "n": 2692,
+ "from": "2023-05-15",
+ "to": "2026-11-16",
  "lag_days": 45,
  "horizons": [
   20,
   60
  ],
- "labels": {},
- "factors": {},
- "score_ic": {
-  "ex20": null,
-  "ex60": null
+ "labels": {
+  "割安": {
+   "ex20": {
+    "n": 407,
+    "avg": 1.11,
+    "med": 0.37,
+    "hit": 53
+   },
+   "ex60": {
+    "n": 390,
+    "avg": 2.05,
+    "med": 0.98,
+    "hit": 52
+   }
+  },
+  "やや割安": {
+   "ex20": {
+    "n": 425,
+    "avg": 1.48,
+    "med": 0.37,
+    "hit": 52
+   },
+   "ex60": {
+    "n": 420,
+    "avg": 4.64,
+    "med": 3.01,
+    "hit": 57
+   }
+  },
+  "妥当": {
+   "ex20": {
+    "n": 544,
+    "avg": 0.61,
+    "med": 0.03,
+    "hit": 30
+   },
+   "ex60": {
+    "n": 538,
+    "avg": 1.68,
+    "med": 1.23,
+    "hit": 16
+   }
+  },
+  "やや割高": {
+   "ex20": {
+    "n": 452,
+    "avg": 0.86,
+    "med": -0.65,
+    "hit": 54
+   },
+   "ex60": {
+    "n": 445,
+    "avg": 2.56,
+    "med": 1.05,
+    "hit": 48
+   }
+  },
+  "割高": {
+   "ex20": {
+    "n": 502,
+    "avg": -0.59,
+    "med": -1.0,
+    "hit": 54
+   },
+   "ex60": {
+    "n": 494,
+    "avg": -1.51,
+    "med": -3.03,
+    "hit": 58
+   }
+  }
  },
- "updated": "2026-12-03T12:08+09:00"
+ "factors": {
+  "ev": {
+   "ex20": {
+    "n": 1725,
+    "ic": 0.036,
+    "cheap_avg": 0.82,
+    "cheap_n": 706,
+    "rich_avg": 0.24,
+    "rich_n": 680,
+    "spread": 0.58
+   },
+   "ex60": {
+    "n": 1683,
+    "ic": 0.029,
+    "cheap_avg": 2.6,
+    "cheap_n": 684,
+    "rich_avg": 0.93,
+    "rich_n": 667,
+    "spread": 1.67
+   }
+  },
+  "growth": {
+   "ex20": {
+    "n": 1463,
+    "ic": 0.025,
+    "cheap_avg": 0.63,
+    "cheap_n": 571,
+    "rich_avg": 0.69,
+    "rich_n": 785,
+    "spread": -0.06
+   },
+   "ex60": {
+    "n": 1447,
+    "ic": 0.046,
+    "cheap_avg": 2.28,
+    "cheap_n": 563,
+    "rich_avg": 1.29,
+    "rich_n": 779,
+    "spread": 0.98
+   }
+  },
+  "pb": {
+   "ex20": {
+    "n": 1147,
+    "ic": 0.032,
+    "cheap_avg": 0.97,
+    "cheap_n": 522,
+    "rich_avg": 0.29,
+    "rich_n": 498,
+    "spread": 0.68
+   },
+   "ex60": {
+    "n": 1111,
+    "ic": 0.017,
+    "cheap_avg": 2.02,
+    "cheap_n": 500,
+    "rich_avg": -0.31,
+    "rich_n": 486,
+    "spread": 2.32
+   }
+  },
+  "pb_hist": {
+   "ex20": {
+    "n": 802,
+    "ic": 0.179,
+    "cheap_avg": 1.78,
+    "cheap_n": 389,
+    "rich_avg": -1.44,
+    "rich_n": 250,
+    "spread": 3.21
+   },
+   "ex60": {
+    "n": 766,
+    "ic": 0.263,
+    "cheap_avg": 6.12,
+    "cheap_n": 371,
+    "rich_avg": -3.85,
+    "rich_n": 235,
+    "spread": 9.97
+   }
+  },
+  "pe_hist": {
+   "ex20": {
+    "n": 2189,
+    "ic": 0.076,
+    "cheap_avg": 1.14,
+    "cheap_n": 819,
+    "rich_avg": -0.0,
+    "rich_n": 1011,
+    "spread": 1.14
+   },
+   "ex60": {
+    "n": 2152,
+    "ic": 0.043,
+    "cheap_avg": 2.82,
+    "cheap_n": 801,
+    "rich_avg": 0.79,
+    "rich_n": 998,
+    "spread": 2.03
+   }
+  },
+  "pe_sector": {
+   "ex20": {
+    "n": 2093,
+    "ic": 0.05,
+    "cheap_avg": 1.13,
+    "cheap_n": 902,
+    "rich_avg": 0.24,
+    "rich_n": 890,
+    "spread": 0.89
+   },
+   "ex60": {
+    "n": 2056,
+    "ic": 0.063,
+    "cheap_avg": 2.96,
+    "cheap_n": 881,
+    "rich_avg": 0.63,
+    "rich_n": 879,
+    "spread": 2.32
+   }
+  },
+  "ps_hist": {
+   "ex20": {
+    "n": 1208,
+    "ic": -0.007,
+    "cheap_avg": 0.81,
+    "cheap_n": 464,
+    "rich_avg": 0.69,
+    "rich_n": 513,
+    "spread": 0.13
+   },
+   "ex60": {
+    "n": 1165,
+    "ic": 0.047,
+    "cheap_avg": 3.01,
+    "cheap_n": 444,
+    "rich_avg": 0.03,
+    "rich_n": 496,
+    "spread": 2.98
+   }
+  }
+ },
+ "score_ic": {
+  "ex20": 0.067,
+  "ex60": 0.071
+ },
+ "updated": "2026-12-08T13:41+09:00"
 }
