@@ -234,6 +234,29 @@ class DeriveTest(unittest.TestCase):
         v = S.valuation(S.derive_ts(r, self._rows()))
         self.assertAlmostEqual(v["mcap"], 420.0)
 
+    def test_new_factors_pb_hist_and_growth(self):
+        r = self._raw()
+        r["quarterlyCommonStockEquity"] = [["2024-12-31", 100.0], ["2025-03-31", 100.0], ["2025-06-30", 100.0], ["2025-09-30", 100.0], ["2026-09-30", 100.0]]
+        t = S.derive_ts(r, self._rows(150.0))   # 株価が下がり、PBRは自分の過去で低い位置
+        v = S.valuation(t)
+        self.assertIsNotNone(v["pb_pct"])
+        self.assertIsNotNone(v["ni_growth"])
+        jd = S.judge(v, S.indicators(rows()), {}, "半導体")
+        keys = {p["key"]: p for p in jd["parts"]}
+        self.assertIn("pb_hist", keys)
+        self.assertIn("growth", keys)
+        self.assertGreater(keys["pb_hist"]["score"], 0)
+
+    def test_falling_profit_penalized(self):
+        r = self._raw()
+        r["trailingNetIncome"] = [["2026-09-30", 20.0]]
+        r["annualNetIncome"] = [["2025-09-30", 40.0]]
+        v = S.valuation(S.derive_ts(r, self._rows()))
+        self.assertLess(v["ni_growth"], -15)
+        jd = S.judge(v, S.indicators(rows()), {}, "半導体")
+        g = next(p for p in jd["parts"] if p["key"] == "growth")
+        self.assertEqual(g["score"], -1)
+
     def test_adr_currency_mismatch_not_computed(self):
         v = S.valuation(S.derive_ts(self._raw("TWD"), self._rows(), "USD"))
         self.assertIsNone(v["pe"])

@@ -697,8 +697,8 @@ def judge(v, ind, sec, sector, short=None, div=None):
     if v["pe"] and sec.get("pe"):
         r = v["pe"] / sec["pe"]
         s = _band(r, [0.7, 0.9, 1.11, 1.4], [2, 1, 0, -1, -2])
-        # 検証(2026-11-29): 3か月後の差ほぼ0 → 重みを下げた
-        add("pe_sector", "業種と比べたPER", s, 1.0, f"業種({sector})の中央値 {f1(sec['pe'])}倍に対し {f1(v['pe'])}倍({f1(r * 100, 0)}%)。"
+        # 検証(2026-11-29): 3か月後の差ほぼ0 → 重みを下げた。2026-12-08 の検証(2024〜2026年)では米日・各年とも割安側が上回った → 1.5
+        add("pe_sector", "業種と比べたPER", s, 1.5, f"業種({sector})の中央値 {f1(sec['pe'])}倍に対し {f1(v['pe'])}倍({f1(r * 100, 0)}%)。"
             + ("業種の中で割安です。" if s > 0 else "業種の中で割高です。" if s < 0 else "業種並みです。"))
     # 3. 成長を割り引いた見方(PEG、予想PERと実績PERの差、EPSの伸び)
     if v["peg"] and 0 < v["peg"] <= 10:   # 10を超えるPEGは成長率の分母が小さすぎて意味を持たない(データの歪み)
@@ -736,18 +736,21 @@ def judge(v, ind, sec, sector, short=None, div=None):
     pos = lambda p: "最も低い水準" if p == 0 else "最も高い水準" if p >= 100 else f"下から{p}%の位置"   # noqa: E731
     if v.get("pb_pct") is not None and v["pb"]:
         s = _band(v["pb_pct"], [20, 40, 61, 81], [2, 1, 0, -1, -2])
-        add("pb_hist", "自分の過去のPBR", s, 2 if fin else 1.5, f"PBR {f1(v['pb'], 2)}倍は、自分の過去2年の中で{pos(v['pb_pct'])}です。")
+        # 検証(2026-12-08): 3か月後の差 +10%と大きいが、自己資本の記録が2026年分しか無く1つの時期だけなので、重みは控えめにする
+        add("pb_hist", "自分の過去のPBR", s, 1.0, f"PBR {f1(v['pb'], 2)}倍は、自分の過去2年の中で{pos(v['pb_pct'])}です。")
     if not fin and v.get("ev_pct") is not None:
         s = _band(v["ev_pct"], [20, 40, 61, 81], [2, 1, 0, -1, -2])
-        add("ev_hist", "自分の過去のEV/EBITDA", s, 1, f"EV/EBITDA {f1(v['ev_ebitda'])}倍は、自分の過去の記録の中で{pos(v['ev_pct'])}です。")
+        # 検証(2026-12-08): 割安側が3か月後に約2%下回った(逆向き)ため、点数に入れず参考にする
+        parts.append({"key": "ev_hist", "name": "自分の過去のEV/EBITDA(参考・点数に入れない)", "score": None, "w": 0,
+                      "text": f"EV/EBITDA {f1(v['ev_ebitda'])}倍は、自分の過去の記録の中で{pos(v['ev_pct'])}です。過去の検証では、この比べ方で先の株価を当てる力は見られませんでした。"})
     g = v.get("ni_growth")
     if not v["peg"] and v["pe"] and g is not None:
         if 0 < g <= 100:
             pg = v["pe"] / g
             s = _band(pg, [1, 1.5, 2, 3], [2, 1, 0, -1, -2])
-            add("growth", "利益の伸びを割り引いたPER", s, 1.5, f"純利益は1年で{g:+.0f}%。PER {f1(v['pe'])}倍をこの伸びで割ると{f1(pg, 2)}(1未満は伸びに比べて割安、2を超えると割高と読まれます)。")
+            add("growth", "利益の伸びを割り引いたPER", s, 1.0, f"純利益は1年で{g:+.0f}%。PER {f1(v['pe'])}倍をこの伸びで割ると{f1(pg, 2)}(1未満は伸びに比べて割安、2を超えると割高と読まれます)。")
         elif g < -15:
-            add("growth", "利益の伸びを割り引いたPER", -1, 1.5, f"純利益は1年で{g:+.0f}%と減っています。利益が減っている時のPERの低さは、割り引いて見る必要があります。")
+            add("growth", "利益の伸びを割り引いたPER", -1, 1.0, f"純利益は1年で{g:+.0f}%と減っています。利益が減っている時のPERの低さは、割り引いて見る必要があります。")
         elif g > 100:
             parts.append({"key": "growth", "name": "利益の伸び(参考・点数に入れない)", "score": None, "w": 0,
                           "text": f"純利益は1年で{g:+.0f}%。一時的な要因を含む可能性が大きいため、点数には入れません。"})
