@@ -552,7 +552,8 @@
     el.innerHTML = '<div class="card"><div class="row"><span class="tag">' + esc(p.theme) + '</span><span class="muted small grow">素材 ' + (idx + 1) + '/' + PASSAGES.length + '</span>' +
       '<button class="icon" id="prev">‹</button><button class="icon" id="next">›</button></div>' +
       '<h2 style="margin-top:8px">' + esc(p.t) + '</h2>' +
-      '<div class="row"><button id="play" class="primary">▶ 聞く</button><button id="slow">▶ ゆっくり</button><label class="small row" style="gap:4px"><input type="checkbox" id="hideT"> 文字を隠す</label><label class="small row" style="gap:4px"><input type="checkbox" id="showJa"> 訳</label></div>' +
+      '<div class="row"><button id="play" class="primary">▶ 聞く</button><button id="slow" aria-pressed="false">🐢 ゆっくり</button><button id="rew" class="icon" aria-label="最初から" title="最初から">⟲</button></div>' +
+      '<div class="row" style="margin-top:6px"><label class="small row" style="gap:4px"><input type="checkbox" id="hideT"> 文字を隠す</label><label class="small row" style="gap:4px"><input type="checkbox" id="showJa"> 訳</label><span class="muted small grow" style="text-align:right">文をタップすると、そこから再生</span></div>' +
       '<p class="passage" id="ptext">' + sents.map(function (s, i) { return '<span class="s" data-i="' + i + '">' + esc(s) + '</span>'; }).join('') + '</p>' +
       '<p class="muted hide" id="ja">' + esc(p.ja) + '</p>' +
       '<h3>今日、口で覚える3つの表現</h3><ul class="tight">' + p.chunks.map(function (c) { return '<li><a href="javascript:void 0" data-say="' + esc(c) + '">' + esc(c) + '</a></li>'; }).join('') + '</ul>' +
@@ -568,21 +569,29 @@
       '<label class="small row" style="gap:4px;margin-top:6px"><input type="checkbox" id="dlook"> 英文を見ながら（書き写し）</label>' +
       '<p class="passage hide" id="dsrc"></p><textarea id="dtext" placeholder="聞こえた英文を入力" style="min-height:80px;margin-top:8px"></textarea>' +
       '<div class="danswer"><button id="dmic">🎤 言って確かめる</button><span class="grow"></span><button class="primary" id="dchk" disabled>✓ 答え合わせ</button></div><div id="dres" style="margin-top:10px"></div></div>';
-    var cur = null;
-    function playFrom(i, rate) {
+    /* 再生は自由に止めて、続きから・好きな文から始められる。pos = 次に読む文 */
+    var cur = null, pos = 0, slow = false;
+    function pbtn() {
+      $('#play').textContent = cur ? '■ 止める' : pos > 0 ? '▶ 続きから（' + (pos + 1) + '文目）' : '▶ 聞く';
+      $('#slow').classList.toggle('on', slow); $('#slow').setAttribute('aria-pressed', slow);
+    }
+    function stopPlay() { if (cur) { cur._stop = true; cur = null; stopAudio(); } pbtn(); }
+    function playFrom(i) {
       if (cur) cur._stop = true; stopAudio();
-      var lines = sents.slice(i); cur = lines;
-      speakLines(lines, rate, function (k) { if (cur === lines) mark(i + k); }, function () { if (cur === lines) mark(-1); });
+      if (i >= sents.length) i = 0;
+      var lines = sents.slice(i); cur = lines; pos = i; pbtn();
+      speakLines(lines, slow ? 0.7 : undefined, function (k) { if (cur === lines) { pos = i + k; mark(pos); } }, function () { if (cur === lines) { cur = null; pos = 0; mark(-1); pbtn(); } });
     }
     function mark(i) { el.querySelectorAll('#ptext .s').forEach(function (s) { s.classList.toggle('on', +s.dataset.i === i); }); }
-    $('#play').onclick = function () { playFrom(0); };
-    $('#slow').onclick = function () { playFrom(0, 0.7); };
-    el.querySelectorAll('#ptext .s').forEach(function (s) { s.onclick = function () { if (cur) cur._stop = true; cur = null; mark(+s.dataset.i); speak(sents[+s.dataset.i]); }; });
+    $('#play').onclick = function () { if (cur) stopPlay(); else playFrom(pos); };
+    $('#slow').onclick = function () { slow = !slow; if (cur) playFrom(pos); else pbtn(); };   // 再生中なら、今の文から速さを変えて読み直す
+    $('#rew').onclick = function () { pos = 0; mark(-1); if (cur) playFrom(0); else pbtn(); };
+    el.querySelectorAll('#ptext .s').forEach(function (s) { s.onclick = function () { mark(+s.dataset.i); playFrom(+s.dataset.i); }; });
     $('#hideT').onchange = function () { $('#ptext').classList.toggle('blur', this.checked); };
     $('#showJa').onchange = function () { $('#ja').classList.toggle('hide', !this.checked); };
     $('#prev').onclick = function () { S._pi = (idx + PASSAGES.length - 1) % PASSAGES.length; route(); };
     $('#next').onclick = function () { S._pi = (idx + 1) % PASSAGES.length; route(); };
-    el.querySelectorAll('[data-say]').forEach(function (a) { a.onclick = function () { speak(a.dataset.say); }; });
+    el.querySelectorAll('[data-say]').forEach(function (a) { a.onclick = function () { stopPlay(); speak(a.dataset.say); }; });
     $('#addChunks').onclick = function () { var n = addMine(p.chunks.map(function (c) { return { en: c, ja: '(素材「' + p.t + '」より) ' + c }; })); toast(n + '件を単語帳に入れました'); };
     S._popStep = null;
     el.querySelectorAll('[data-step]').forEach(function (t) { t.onclick = function () {
@@ -592,13 +601,13 @@
     }; });
     function dsrc() { return sents[+$('#dsel').value].trim(); }
     $('#dsel').onchange = function () { $('#dtext').value = ''; $('#dres').innerHTML = ''; $('#dsrc').textContent = dsrc(); $('#dchk').disabled = true; };
-    function dgo(k) { var n = +$('#dsel').value + k; if (n < 0 || n >= sents.length) return; $('#dsel').value = n; $('#dsel').onchange(); speak(dsrc()); }
+    function dgo(k) { var n = +$('#dsel').value + k; if (n < 0 || n >= sents.length) return; stopPlay(); $('#dsel').value = n; $('#dsel').onchange(); speak(dsrc()); }
     $('#dprev').onclick = function () { dgo(-1); }; $('#dnext').onclick = function () { dgo(1); };
     $('#dtext').oninput = function () { $('#dchk').disabled = !this.value.trim(); };
     $('#dsrc').textContent = dsrc();
     $('#dlook').onchange = function () { $('#dsrc').classList.toggle('hide', !this.checked); };
-    $('#dplay').onclick = function () { speak(dsrc()); };
-    $('#dslow').onclick = function () { speak(dsrc(), 0.7); };
+    $('#dplay').onclick = function () { stopPlay(); speak(dsrc()); };
+    $('#dslow').onclick = function () { stopPlay(); speak(dsrc(), 0.7); };
     function check(text) {
       var m = C.diffWords(dsrc(), text);
       $('#dres').innerHTML = '<div class="diff">' + m.words.map(function (x) { return '<span class="' + (x.ok ? 'ok' : 'ng') + '">' + esc(x.w) + '</span>'; }).join('') + '</div><p class="muted small">一致 ' + m.score + '%。' + (m.score === 100 ? '完全に一致しました！' : '赤い語が、聞き取れていない（言えていない）所です。その部分だけを何度も聞いて、まねしてみましょう。') + '</p>' +
