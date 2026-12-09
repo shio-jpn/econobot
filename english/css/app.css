@@ -176,3 +176,4 @@ nav.tabs a.fab.on{outline:3px solid var(--accent);background:linear-gradient(145
 .flash .big{font-size:32px}
 @media (max-width:380px){nav.tabs a{min-width:42px;padding:0 4px}nav.tabs .in{gap:6px}nav.tabs a.fab{width:54px;height:54px}}
 .donebanner.dfin{font-size:17px}.donebanner.dfin .small{font-weight:400;color:var(--sub)}
+#slow.on{background:var(--accent-soft);color:var(--accent);box-shadow:inset 0 0 0 2px var(--accent)}
