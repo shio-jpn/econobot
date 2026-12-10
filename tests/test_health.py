@@ -62,6 +62,21 @@ class HealthTest(unittest.TestCase):
         d["analysis"]["ai"]["reuse_reason"] = "429 RESOURCE_EXHAUSTED"
         self.assertEqual(H.build(d, NOW)["status"], "注意")
 
+    def test_morning_detects_yesterdays_analysis(self):
+        """朝の分析に失敗し、前日夕方の分が残った(30時間以内)。朝の実行の開始より前なら古いとする"""
+        d = good_docs()
+        d["analysis"]["updated"] = "2026-12-09T17:30+09:00"
+        since = datetime(2026, 12, 10, 7, 0, tzinfo=H.JST)
+        self.assertEqual(H.build(d, NOW)["status"], "正常")          # 夕方の点検なら問題なし
+        self.assertEqual(H.build(d, NOW, since)["status"], "異常")   # 朝の点検では今朝の分が無い
+
+    def test_morning_wants_todays_stock_judgments(self):
+        d = good_docs()
+        d["stocks"]["updated"] = "2026-12-09T07:58+09:00"
+        since = datetime(2026, 12, 10, 7, 0, tzinfo=H.JST)
+        h = H.build(d, NOW, since)
+        self.assertTrue(any("今朝の判断がまだ" in x["text"] for x in h["items"]))
+
     def test_stalled_track_warned(self):
         d = good_docs()
         d["track"]["items"].append({"status": "pending", "base_date": "2026-11-20"})

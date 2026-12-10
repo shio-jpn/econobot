@@ -3631,12 +3631,14 @@ def _add_outlook(doc, out, official, prev, now):
 def publish_news_json(out, now=None):
     """news.json を書き出す。失敗しても投稿・ほかの更新は止めない"""
     try:
-        prev = None
+        # 2026-12-10: 前回の分(指標の見立ての答え合わせ event_log などを引き継ぐ)を読めない時は書かない。
+        # 読めないまま書くと、これまでの答え合わせが消える。ファイルが無い(初回)は空から始める
         try:
             _, body = _gh_get_file(NEWS_PATH)
-            prev = json.loads((body or b"{}").decode("utf-8"))
-        except Exception:
-            prev = None
+            prev = json.loads(body.decode("utf-8")) if body else None
+        except Exception as e:
+            print(f"  [WARN] 前回のニュース(news.json)を読めないため、今回は書き出さない(答え合わせの記録を消さない): {type(e).__name__}")
+            return False
         doc = build_news_json(out, fetch_official(now), prev, now)
         _gh_put_file(NEWS_PATH, json.dumps(doc, ensure_ascii=False, separators=(",", ":"), default=str).encode("utf-8"),
                      f"📰 学習アプリのニュース: {doc['updated'][:16]}")
@@ -3714,7 +3716,9 @@ def _deep_dive_backup():
         return
     try:
         import deep_dive
-        deep_dive.ensure_fresh()
+        if deep_dive.ensure_fresh():
+            import health
+            health.run(_gh_get_file, _gh_put_file)   # 作り直した後の状態で点検をやり直す(朝の異常が残らないように)
     except Exception as e:
         print(f"  [WARN] 深掘り分析の作り直しに失敗: {e}")
 
@@ -3821,7 +3825,7 @@ def main():
 
         # 2026-12-10: 出来上がったデータの中身を点検する(成功でも空・偏り・古い、を見つける)。異常は失敗の知らせに出す
         import health
-        h = health.run(_gh_get_file, _gh_put_file)
+        h = health.run(_gh_get_file, _gh_put_file, since=started)   # 今朝の実行より前の分析・ニュースは「古い」とする
         if h and h["status"] == "異常":
             notify_failure(stage="データの点検(処理は成功したが中身に異常)",
                            error=" / ".join(f"{x['area']}: {x['text']}" for x in h["items"] if x["level"] == "異常"))

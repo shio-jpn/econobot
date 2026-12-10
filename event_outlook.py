@@ -64,9 +64,13 @@ def parse_boj(html_text):
     parts = re.split(r"(\d{4})年\s*表", t)
     for i in range(1, len(parts) - 1, 2):
         y = int(parts[i])
-        for m, d1, d2 in re.findall(r"(\d{1,2})月\s*(\d{1,2})日\s*[（(].[）)]\s*・\s*(\d{1,2})日\s*[（(].[）)]", parts[i + 1]):
+        # 月をまたぐ会合(例「4月30日（水）・5月1日（木）」)も読む(2026-12-10 の点検で、2つ目の月を読めず落ちていた)
+        for m, d1, m2, d2 in re.findall(r"(\d{1,2})月\s*(\d{1,2})日\s*[（(].[）)]\s*・\s*(?:(\d{1,2})月\s*)?(\d{1,2})日\s*[（(].[）)]", parts[i + 1]):
+            mo = int(m2) if m2 else int(m) + (1 if int(d2) < int(d1) else 0)
+            yy = y + (1 if mo > 12 else 0)
+            mo = mo - 12 if mo > 12 else mo
             try:
-                day = date(y, int(m), int(d2))
+                day = date(yy, mo, int(d2))
             except ValueError:
                 continue
             if int(d2) == int(d1) + 1 or int(d2) == 1:

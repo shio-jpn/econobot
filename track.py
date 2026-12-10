@@ -36,14 +36,25 @@ def empty():
 
 
 def load(get_file):
-    """GitHubの learn/data/track.json を読む。無ければ空"""
+    """GitHubの learn/data/track.json を読む。ファイルが無ければ空から始める。
+    読めない(通信の失敗・壊れた中身)時は None を返し、呼ぶ側は保存しない(2026-12-10: 一時的な失敗で空から始めて保存すると、
+    これまでの答え合わせが全部消えるため)"""
     try:
         _, b = get_file(TRACK_PATH)
-        t = json.loads(b.decode("utf-8")) if b else None
-        return t if isinstance(t, dict) and isinstance(t.get("items"), list) else empty()
     except Exception as e:
-        print(f"  [WARN] 答え合わせの記録を読めない(空から始める): {type(e).__name__}")
+        print(f"  [WARN] 答え合わせの記録を読めない(今回は採点も保存もしない): {type(e).__name__}")
+        return None
+    if not b:
         return empty()
+    try:
+        t = json.loads(b.decode("utf-8"))
+    except Exception as e:
+        print(f"  [WARN] 答え合わせの記録が壊れている(上書きしない): {type(e).__name__}")
+        return None
+    if isinstance(t, dict) and isinstance(t.get("items"), list):
+        return t
+    print("  [WARN] 答え合わせの記録の形が違う(上書きしない)")
+    return None
 
 
 def daily_sd(rows, n=60):
@@ -119,6 +130,10 @@ def evaluate(track, closes, rows, names, groups):
             continue
         base, end = r[i][1], r[i + HORIZON][1]
         ret5 = (end / base - 1) * 100
+        if it.get("band") is None:   # 保存の時に幅を出せなかった(終値が短かった)時は、基準日までの終値で出し直す(2026-12-10 の点検)
+            it["band"] = band(daily_sd(r[:i + 1]))
+            if it["band"] is None:
+                continue
         it.update({"status": "evaluated", "eval_date": r[i + HORIZON][0], "ret1": _r((r[i + 1][1] / base - 1) * 100),
                    "ret5": _r(ret5), "end_close": _r(end), "actual": classify(ret5, it.get("band"))})
         it["hit"] = it["actual"] == it["dir"]

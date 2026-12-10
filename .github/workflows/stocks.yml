@@ -24,8 +24,18 @@ jobs:
         with:
           python-version: '3.11'
       - name: 前回の判断の記録を取り出す(答え合わせに使う。無ければ今日から)
+        # 2026-12-10: 一時的な失敗で取り出せないまま進むと、記録が今日の分だけで上書きされて消える。3回試し、ブランチがあるのに取れなければ止める
         run: |
-          git fetch -q --depth=1 origin stock-data && git show FETCH_HEAD:hist.json > prev-hist.json || echo "前回の記録なし"
+          for i in 1 2 3; do
+            if git fetch -q --depth=1 origin stock-data && git show FETCH_HEAD:hist.json > prev-hist.json; then break; fi
+            rm -f prev-hist.json; sleep 10
+          done
+          if [ ! -s prev-hist.json ]; then
+            if git ls-remote --exit-code origin stock-data >/dev/null 2>&1; then
+              echo "::error::stock-data はあるのに hist.json を取り出せない(判断の記録を消さないよう止める)"; exit 1
+            fi
+            echo "前回の記録なし(初回)"
+          fi
       - name: 銘柄の判断を作る
         run: python -u stocks.py stock-out prev-hist.json
       - name: 履歴の無いブランチ stock-data に置く

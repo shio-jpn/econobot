@@ -34,14 +34,24 @@ def empty():
 
 
 def load(get_file):
+    """分析の記録を読む。ファイルが無ければ空から始める。読めない・壊れている時は None(呼ぶ側は保存しない。
+    2026-12-10: 一時的な失敗で空から始めて保存すると、これまでの記録が全部消えるため)"""
     try:
         _, body = get_file(MEM_PATH)
-        d = json.loads((body or b"{}").decode("utf-8"))
-        if isinstance(d, dict) and isinstance(d.get("records"), list):
-            return d
     except Exception as e:
-        print(f"  [WARN] 分析の記録を読めない(新しく始める): {type(e).__name__}: {e}")
-    return empty()
+        print(f"  [WARN] 分析の記録を読めない(今回は積まない): {type(e).__name__}: {e}")
+        return None
+    if not body:
+        return empty()
+    try:
+        d = json.loads(body.decode("utf-8"))
+    except Exception as e:
+        print(f"  [WARN] 分析の記録が壊れている(上書きしない): {type(e).__name__}")
+        return None
+    if isinstance(d, dict) and isinstance(d.get("records"), list):
+        return d
+    print("  [WARN] 分析の記録の形が違う(上書きしない)")
+    return None
 
 
 def _r(x, d=2):
