@@ -141,19 +141,43 @@
   }
   if (synth) { pickVoice(); synth.onvoiceschanged = pickVoice; }
   function claudeVoice() { return !!CAP.tts && !ttsDenied && S.settings.voiceSrc !== 'device' && Date.now() > ttsCool; }
-  function stopAudio() { if (synth) synth.cancel(); if (CAP.tts) CAP.tts.stop().catch(function () {}); }
+  function stopAudio() { sayToken++; lastCancel = Date.now(); if (synth) synth.cancel(); if (CAP.tts) CAP.tts.stop().catch(function () {}); }
   try { localStorage.removeItem('hantoshi-eigo-apikey'); } catch (e) {}   // 取りやめた API 添削のキーが残っていれば消す
   function clampRate(r) { return Math.max(0.7, Math.min(1.5, r || +S.settings.rate || 0.9)); }
+  /* 読み始めが切れる対策。
+     1) 前の読み上げを止めた直後に読むと、Android の Chrome では頭が欠けやすいので、止めた時だけ少し待つ。
+     2) しばらく音が出ていないと、イヤホン(特に Bluetooth)やスピーカーが眠っていて頭が欠ける。
+        聞こえないほど小さい音を0.3秒流して出力を起こしてから読む */
+  var AC = null, lastAudio = 0, sayToken = 0, lastCancel = 0;
+  function wakeAudio() {
+    return new Promise(function (res) {
+      if (Date.now() - lastAudio < 1500) return res();   // 直前まで音が出ていれば、出力は起きている
+      try {
+        var A = window.AudioContext || window.webkitAudioContext; if (!A) return res();
+        AC = AC || new A(); if (AC.state === 'suspended') AC.resume();
+        var o = AC.createOscillator(), g = AC.createGain();
+        g.gain.value = 0.0008; o.frequency.value = 30; o.connect(g); g.connect(AC.destination);
+        o.start(); o.stop(AC.currentTime + 0.35); setTimeout(res, 300);
+      } catch (e) { res(); }
+    });
+  }
+  document.addEventListener('pointerdown', function () {   // 音の出力は、画面に触れた時でないと使えない端末があるため、最初に触れた時に用意しておく
+    try { var A = window.AudioContext || window.webkitAudioContext; if (A) { AC = AC || new A(); if (AC.state === 'suspended') AC.resume(); } } catch (e) {}
+  }, { once: true, passive: true });
   function deviceSay(text, lang, rate) {
     return new Promise(function (res) {
       var en = lang === 'en', v = en ? voice : (synth ? synth.getVoices().find(function (x) { return /^ja/i.test(x.lang); }) : null);
       if (!synth || (en && !v)) { if (en && !deviceSay.warned) { deviceSay.warned = true; toast('この端末には英語の音声がありません。「計画 › 設定 › 読み上げ」をご覧ください'); } return res(); }
-      synth.cancel();
-      var u = new SpeechSynthesisUtterance(text); u.lang = en ? (S.settings.accent === 'gb' ? 'en-GB' : 'en-US') : 'ja-JP'; if (v) u.voice = v;
-      u.rate = en ? (rate || +S.settings.rate || 0.9) : 1.1;
-      var done = false, fin = function () { if (!done) { done = true; res(); } };
-      u.onend = fin; u.onerror = fin; setTimeout(fin, 4000 + text.length * 250);   // onend が来ない端末の保険
-      synth.speak(u);
+      var my = ++sayToken, busy = synth.speaking || synth.pending || Date.now() - lastCancel < 200;   // 止めた直後も「止めた時」として扱う
+      if (synth.speaking || synth.pending) { synth.cancel(); lastCancel = Date.now(); }
+      var done = false, fin = function () { if (!done) { done = true; lastAudio = Date.now(); res(); } };
+      Promise.all([wakeAudio(), new Promise(function (r) { setTimeout(r, busy ? 200 : 0); })]).then(function () {
+        if (my !== sayToken) return fin();   // 待っている間に、別の読み上げが始まった
+        var u = new SpeechSynthesisUtterance(text); u.lang = en ? (S.settings.accent === 'gb' ? 'en-GB' : 'en-US') : 'ja-JP'; if (v) u.voice = v;
+        u.rate = en ? (rate || +S.settings.rate || 0.9) : 1.1;
+        u.onend = fin; u.onerror = fin; setTimeout(fin, 4000 + text.length * 250);   // onend が来ない端末の保険
+        lastAudio = Date.now(); synth.speak(u);
+      });
     });
   }
   // 1つの文・語を読む。言い終わったら resolve(止められた時も resolve。reject しない)
@@ -162,7 +186,8 @@
     text = en ? String(text).replace(/~/g, 'something').replace(/…/g, '') : String(text).replace(/[〜~]/g, '…');
     if (train() && S.settings.mute) return Promise.resolve();
     if (claudeVoice()) {
-      return CAP.tts.speak(text, { language: en ? 'en' : 'ja', voice: S.settings.cvoice || 'buttery', rate: en ? clampRate(rate) : 1.05 }).then(function () {}, function (e) {
+      return wakeAudio().then(function () { return CAP.tts.speak(text, { language: en ? 'en' : 'ja', voice: S.settings.cvoice || 'buttery', rate: en ? clampRate(rate) : 1.05 }); }).then(function () { lastAudio = Date.now(); }, function (e) {
+        lastAudio = Date.now();
         var c = e && e.code;
         if (c === 'stopped') return;
         if (c === 'not_granted') { ttsDenied = true; toast('Claude の声がオフになっています（このページの権限）。端末の声で読み上げます'); return S.settings.voiceSrc === 'device' ? deviceSay(text, lang, rate) : undefined; }
@@ -181,8 +206,8 @@
     if (train() && S.settings.mute) { toast('音を出さない設定です（電車モード）'); return; }
     if (claudeVoice()) {
       var off = CAP.tts.onLine(function (e) { onLine(+e.id); });
-      CAP.tts.speak(lines.map(function (t, i) { return { text: t.trim(), id: String(i), language: 'en' }; }), { voice: S.settings.cvoice || 'buttery', rate: clampRate(rate) })
-        .then(function () { off(); onDone(); }, function (e) { off(); if (e && e.code === 'stopped') return onDone(); seq(0); });
+      wakeAudio().then(function () { return CAP.tts.speak(lines.map(function (t, i) { return { text: t.trim(), id: String(i), language: 'en' }; }), { voice: S.settings.cvoice || 'buttery', rate: clampRate(rate) }); })
+        .then(function () { off(); lastAudio = Date.now(); onDone(); }, function (e) { off(); if (e && e.code === 'stopped') return onDone(); seq(0); });
       return;
     }
     function seq(i) { if (i >= lines.length) return onDone(); onLine(i); deviceSay(lines[i], 'en', rate).then(function () { if (lines._stop) return; seq(i + 1); }); }
