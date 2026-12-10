@@ -1,0 +1,34 @@
+# 2026-12-10: 変更のたびに試験を自動で走らせる(Pythonの試験とアプリの確認)。データの自動更新では走らせない
+name: 試験
+
+on:
+  pull_request:
+    paths: ['**.py', 'learn/js/**', 'learn/tests/**', 'learn/index.html', 'learn/sw.js', '.github/workflows/**']
+  push:
+    branches: [main]
+    paths: ['**.py', 'learn/js/**', 'learn/tests/**', 'learn/index.html', 'learn/sw.js', '.github/workflows/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '20'
+      - name: Pythonの試験
+        run: python -m unittest discover -s tests
+      - name: アプリの確認
+        run: node learn/tests/check.js
