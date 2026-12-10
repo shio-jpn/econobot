@@ -36,14 +36,25 @@ def empty():
 
 
 def load(get_file):
-    """GitHubの learn/data/track.json を読む。無ければ空"""
+    """GitHubの learn/data/track.json を読む。ファイルが無ければ空から始める。
+    読めない(通信の失敗・壊れた中身)時は None を返し、呼ぶ側は保存しない(2026-12-10: 一時的な失敗で空から始めて保存すると、
+    これまでの答え合わせが全部消えるため)"""
     try:
         _, b = get_file(TRACK_PATH)
-        t = json.loads(b.decode("utf-8")) if b else None
-        return t if isinstance(t, dict) and isinstance(t.get("items"), list) else empty()
     except Exception as e:
-        print(f"  [WARN] 答え合わせの記録を読めない(空から始める): {type(e).__name__}")
+        print(f"  [WARN] 答え合わせの記録を読めない(今回は採点も保存もしない): {type(e).__name__}")
+        return None
+    if not b:
         return empty()
+    try:
+        t = json.loads(b.decode("utf-8"))
+    except Exception as e:
+        print(f"  [WARN] 答え合わせの記録が壊れている(上書きしない): {type(e).__name__}")
+        return None
+    if isinstance(t, dict) and isinstance(t.get("items"), list):
+        return t
+    print("  [WARN] 答え合わせの記録の形が違う(上書きしない)")
+    return None
 
 
 def daily_sd(rows, n=60):

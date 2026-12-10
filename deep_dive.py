@@ -1818,12 +1818,17 @@ def add_history(res, prev):
     return res
 
 
+PREV_READ_FAILED = [False]   # 前回の分析を読めなかったか(ファイルが無いのとは別)
+
+
 def _read_prev():
     try:
         _, b = _eb()._gh_get_file(ANALYSIS_PATH)
+        PREV_READ_FAILED[0] = False
         return json.loads(b.decode("utf-8")) if b else None
     except Exception as e:
-        print(f"  [WARN] 前回の深掘り分析を読めない(履歴なしで続ける): {e}")
+        print(f"  [WARN] 前回の深掘り分析を読めない(書き出しの前にもう一度読む): {e}")
+        PREV_READ_FAILED[0] = True
         return None
 
 
@@ -1836,6 +1841,8 @@ def track_before(fetched):
     try:
         eb = _eb()
         tr = T.load(eb._gh_get_file)
+        if tr is None:   # 読めない時は採点も保存もしない(記録を空で上書きしない)
+            return None, {}, {}
         cl = fetched.get("close") or {}
         closes = {m: cl.get(sym) or [] for m, (sym, _) in T.MKTS.items()}
         names = {s: n for s, n, _ in all_symbols()}
@@ -1884,6 +1891,8 @@ def memory_before(fetched):
     MEMORY_CONTEXT = ""
     try:
         mem = M.load(_eb()._gh_get_file)
+        if mem is None:   # 読めない時は積まない(記録を空で上書きしない)
+            return None
         upto = ((fetched or {}).get("quality") or {}).get("expected_us")
         MEMORY_CONTEXT = M.context(mem, upto)
         print(f"  分析の記録: {len(mem['records'])}件を読んだ")
@@ -1930,6 +1939,11 @@ def publish_analysis(out=None, market=None, fetch=None, prev=None, saved_news=No
         return False
     if skip_ai:
         res["ai"]["errors"] = ["同じ米国の取引日の見解が既にあるため、AIは動かさない(Geminiの1日の枠を翌朝の分析に残す)"]
+    if prev is None and PREV_READ_FAILED[0]:
+        # 2026-12-10: 最初に読めなかった時は、書き出しの前にもう一度読む。読めないまま書くと、見立ての履歴(history)が今日の分だけになって消える
+        prev = _read_prev()
+        if PREV_READ_FAILED[0]:
+            print("  [WARN] 前回の深掘り分析をまた読めない。見立ての履歴は今日の分だけになる")
     reuse_ai(res, prev)
     add_history(res, prev)
     track_after(tr, res, closes, bnds)

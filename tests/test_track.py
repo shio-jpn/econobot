@@ -203,3 +203,23 @@ class BandMissingTest(unittest.TestCase):
         self.assertEqual(it["status"], "evaluated")
         self.assertIsNotNone(it["band"])
         self.assertIn(it["actual"], T.DIRS)
+
+
+class LoadSafetyTest(unittest.TestCase):
+    """2026-12-10: 一時的に読めない時に空から始めて保存すると、記録が全部消える"""
+    def test_track_load(self):
+        def boom(p):
+            raise TimeoutError("x")
+        self.assertIsNone(T.load(boom))
+        self.assertIsNone(T.load(lambda p: (None, b"{broken")))
+        self.assertEqual(T.load(lambda p: (None, None))["items"], [])        # ファイルが無い(初回)は空から
+        self.assertEqual(len(T.load(lambda p: (None, b'{"items":[{"id":1}]}'))["items"]), 1)
+
+    def test_memory_load(self):
+        import memory as M
+
+        def boom(p):
+            raise TimeoutError("x")
+        self.assertIsNone(M.load(boom))
+        self.assertIsNone(M.load(lambda p: (None, b"[1,2]")))
+        self.assertEqual(M.load(lambda p: (None, None))["records"], [])
