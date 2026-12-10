@@ -191,3 +191,15 @@ class PriorTest(unittest.TestCase):
         s = T.summary(tr)
         self.assertEqual((s["ai_only"]["hit"], s["prior_only"]["hit"]), (0, 1))
         self.assertIn("過去25年", T.prior_lines({"us": r, "jp": []}))
+
+
+class BandMissingTest(unittest.TestCase):
+    def test_band_recomputed_when_saved_without(self):
+        import math as _m
+        r = series([1000 + 20 * _m.sin(i) for i in range(40)])
+        tr = {"items": [{"id": "us:x", "market": "us", "base_date": r[30][0], "dir": "上昇", "band": None, "status": "pending"}]}
+        T.evaluate(tr, {"us": r, "jp": []}, {}, {}, {})
+        it = tr["items"][0]
+        self.assertEqual(it["status"], "evaluated")
+        self.assertIsNotNone(it["band"])
+        self.assertIn(it["actual"], T.DIRS)

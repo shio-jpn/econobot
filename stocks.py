@@ -1172,7 +1172,7 @@ def build(universe=UNIVERSE, chart=fetch_chart, ts=fetch_ts, sleep=0.3, now=None
 def quality(stocks):
     """データの質(2026-12-10、health.py が読む): PERを出せた個別株の割合と、判断に使えた要因の数の中央値。
     12/1〜12/7 は業績データが欠けて PER が全銘柄で出ず、要因が1つだけになっていたのに、処理は成功で終わっていた"""
-    ind = [d for d in stocks.values() if "pe" in (d.get("val") or {})]
+    ind = [d for d in stocks.values() if "pe" in (d.get("val") or {}) and not d.get("etf")]
     if not ind:
         return {"n": 0, "pe_share": None, "factors_med": None}
     nf = sorted(sum(1 for p in (d.get("judge") or {}).get("parts", []) if p.get("w")) for d in ind)
@@ -1226,6 +1226,10 @@ def main():
     print(f"✅ 銘柄の判断: 個別株 {len(stocks) - ne}/{len(UNIVERSE)}・ETF {ne}/{len(ETFS)} {lab}({time.time() - t0:.0f}秒)")
     if len([x for x in index if not x.get("etf")]) < len(UNIVERSE) * 0.6:
         raise SystemExit("取れた銘柄が少なすぎるため、置き換えない")
+    q = quality(stocks)
+    if q["pe_share"] is not None and q["pe_share"] < 0.3:
+        # 2026-12-10: 業績データがほぼ全部欠けた日は、1要因だけの判断で前日の良いデータを上書きしない(12/1〜12/7 の故障)。ワークフローは失敗として残る
+        raise SystemExit(f"PERを出せた個別株が{q['pe_share']:.0%}しかなく、業績データが欠けているため置き換えない")
 
 
 if __name__ == "__main__":

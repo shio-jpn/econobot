@@ -240,5 +240,14 @@ class LogTest(unittest.TestCase):
             self.assertEqual(O.fetch_consensus(), [])
 
 
+
+class BojCrossMonthTest(unittest.TestCase):
+    def test_meeting_across_months(self):
+        import event_outlook as EO
+        html = "<p>2027年 表</p><td>4月30日（金）・5月1日（土）</td><td>6月16日（水）・17日（木）</td><p>2028年 表</p>"
+        self.assertEqual(EO.parse_boj(html), ["2027-05-01", "2027-06-17"])
+        html2 = "<p>2027年 表</p><td>12月31日（金）・1日（土）</td><p>2028年 表</p>"
+        self.assertEqual(EO.parse_boj(html2), ["2028-01-01"])
+
 if __name__ == "__main__":
     unittest.main()

@@ -119,6 +119,10 @@ def evaluate(track, closes, rows, names, groups):
             continue
         base, end = r[i][1], r[i + HORIZON][1]
         ret5 = (end / base - 1) * 100
+        if it.get("band") is None:   # 保存の時に幅を出せなかった(終値が短かった)時は、基準日までの終値で出し直す(2026-12-10 の点検)
+            it["band"] = band(daily_sd(r[:i + 1]))
+            if it["band"] is None:
+                continue
         it.update({"status": "evaluated", "eval_date": r[i + HORIZON][0], "ret1": _r((r[i + 1][1] / base - 1) * 100),
                    "ret5": _r(ret5), "end_close": _r(end), "actual": classify(ret5, it.get("band"))})
         it["hit"] = it["actual"] == it["dir"]

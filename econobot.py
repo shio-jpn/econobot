@@ -3714,7 +3714,9 @@ def _deep_dive_backup():
         return
     try:
         import deep_dive
-        deep_dive.ensure_fresh()
+        if deep_dive.ensure_fresh():
+            import health
+            health.run(_gh_get_file, _gh_put_file)   # 作り直した後の状態で点検をやり直す(朝の異常が残らないように)
     except Exception as e:
         print(f"  [WARN] 深掘り分析の作り直しに失敗: {e}")
 
@@ -3821,7 +3823,7 @@ def main():
 
         # 2026-12-10: 出来上がったデータの中身を点検する(成功でも空・偏り・古い、を見つける)。異常は失敗の知らせに出す
         import health
-        h = health.run(_gh_get_file, _gh_put_file)
+        h = health.run(_gh_get_file, _gh_put_file, since=started)   # 今朝の実行より前の分析・ニュースは「古い」とする
         if h and h["status"] == "異常":
             notify_failure(stage="データの点検(処理は成功したが中身に異常)",
                            error=" / ".join(f"{x['area']}: {x['text']}" for x in h["items"] if x["level"] == "異常"))

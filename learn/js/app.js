@@ -355,6 +355,7 @@
   function refreshData() {
     if (document.hidden) return;
     loadNews(true);
+    loadHealth();
     Promise.all([K.mkt.load(true), K.mkt.loadAnalysis(true), K.mkt.loadTrack(true)]).then(function (r) {
       var m = r[0], a = r[1], changed = false;
       if (r[2] && (!TRK || JSON.stringify(r[2].summary) !== JSON.stringify(TRK.summary) || r[2].items.length !== TRK.items.length)) { TRK = r[2]; trkReady = true; changed = true; }
@@ -378,7 +379,15 @@
   var TRK = null, trkReady = false;
   K.mkt.loadTrack().then(function (d) { TRK = d; trkReady = true; if (curName === 'track') route(); });
   var HEALTH = null;
-  K.mkt.loadHealth().then(function (d) { HEALTH = d; if (d && d.status !== '正常' && curName === 'track') route(); });
+  function loadHealth() {   // market.js が古い版(loadHealth が無い)でも、アプリ全体を止めない
+    if (!K.mkt.loadHealth) return;
+    K.mkt.loadHealth().then(function (d) {
+      var ch = (d && d.checked) !== (HEALTH && HEALTH.checked);
+      HEALTH = d;
+      if (ch && curName === 'track') route();
+    }).catch(function () {});
+  }
+  loadHealth();
   /* 2026-12-10: データの点検で異常・注意がある時だけ、記録の画面の先頭に出す(処理は成功しても中身が欠けている時に気づけるように) */
   function healthHTML() {
     if (!HEALTH || HEALTH.status === '正常') return '';

@@ -7,12 +7,13 @@
 設計は learn/IMPROVE_PROMPT.md
 """
 import json
+import os
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
 JST = timezone(timedelta(hours=9))
 HEALTH_PATH = "learn/data/health.json"
-STOCK_INDEX_URL = "https://raw.githubusercontent.com/shio-jpn/econobot/stock-data/index.json"
+STOCK_INDEX_URL = f"https://raw.githubusercontent.com/{os.environ.get('GITHUB_REPOSITORY') or 'shio-jpn/econobot'}/stock-data/index.json"
 AI_STEPS_MIN = 10          # 深掘り分析のAIの段の数(需給の読み方まで)
 STOCK_N_MIN = 270          # 銘柄の判断の件数の下限(個別株とETF)
 
@@ -48,13 +49,22 @@ class Report:
         self.add(area, "異常", text)
 
 
-def check_analysis(a, now, r, max_age_h=30):
+def _stale(updated, now, max_age_h, since):
+    """古いか。since(今朝の実行の開始)があれば、それより前の更新は古い(朝の分析に失敗し、前日夕方の分が残った時に気づく)"""
+    d = _ts(updated)
+    if d is None:
+        return True
+    if since is not None and d < since - timedelta(minutes=10):
+        return True
+    return (now - d).total_seconds() / 3600 > max_age_h
+
+
+def check_analysis(a, now, r, max_age_h=30, since=None):
     area = "深掘り分析"
     if not isinstance(a, dict) or not a:
         return r.bad(area, "analysis.json を読めない")
-    age = _age_h(a.get("updated"), now)
-    if age is None or age > max_age_h:
-        r.bad(area, f"更新が古い({a.get('updated')})")
+    if _stale(a.get("updated"), now, max_age_h, since):
+        r.bad(area, f"更新が古い({a.get('updated')})" + ("。今朝の分析が書き出されていない" if since else ""))
     q = a.get("quality") or {}
     if q.get("complete") is False:
         r.warn(area, "市場データが揃っていない(quality.complete が偽)")
@@ -81,12 +91,11 @@ def check_analysis(a, now, r, max_age_h=30):
         r.ok(area, f"{a.get('updated')} 更新・AIの段 {len(ai.get('steps') or [])}")
 
 
-def check_news(n, now, r, max_age_h=30):
+def check_news(n, now, r, max_age_h=30, since=None):
     area = "ニュース"
     if not isinstance(n, dict) or not n:
         return r.bad(area, "news.json を読めない")
-    age = _age_h(n.get("updated"), now)
-    if age is None or age > max_age_h:
+    if _stale(n.get("updated"), now, max_age_h, since):
         r.bad(area, f"更新が古い({n.get('updated')})")
     econ = n.get("econ") or {}
     if not (econ.get("headline") or econ.get("key_points")):
@@ -99,7 +108,7 @@ def check_news(n, now, r, max_age_h=30):
         r.ok(area, f"{n.get('updated')} 更新・指標の見立て {len(n.get('outlook') or [])}件")
 
 
-def check_stocks(ix, now, r, max_age_h=30):
+def check_stocks(ix, now, r, max_age_h=30, morning=False):
     """銘柄の判断(stock-data の index.json)。12/1〜12/7 の故障: 判断の分布が両端だけ(「やや」が0)、PERを出せた銘柄が0"""
     area = "銘柄の判断"
     if not isinstance(ix, dict) or not ix:
@@ -107,6 +116,8 @@ def check_stocks(ix, now, r, max_age_h=30):
     age = _age_h(ix.get("updated"), now)
     if age is None or age > max_age_h:
         r.bad(area, f"更新が古い({ix.get('updated')})")
+    elif morning and str(ix.get("updated", ""))[:10] != now.strftime("%Y-%m-%d"):
+        r.warn(area, f"今朝の判断がまだ届いていない({ix.get('updated')} のもの。7:40の実行が遅れているか失敗した)")
     st = [x for x in ix.get("stocks") or [] if not x.get("etf")]
     if (ix.get("n") or 0) < STOCK_N_MIN:
         r.bad(area, f"件数が{ix.get('n')}(下限 {STOCK_N_MIN})")
@@ -150,13 +161,14 @@ def check_track(tr, now, r):
     r.ok(area, f"採点済み {(s.get('all') or {}).get('n', 0)}件・判定待ち {s.get('pending', 0)}件")
 
 
-def build(docs, now=None):
-    """docs = {"analysis":…, "news":…, "stocks":…, "backtest":…, "track":…}(読めなかったものは None)"""
+def build(docs, now=None, since=None):
+    """docs = {"analysis":…, "news":…, "stocks":…, "backtest":…, "track":…}(読めなかったものは None)。
+    since: 朝の実行の開始の時刻(その時は、それより前の分析・ニュースを古いとし、今朝の銘柄の判断も求める)"""
     now = now or datetime.now(JST)
     r = Report()
-    check_analysis(docs.get("analysis"), now, r)
-    check_news(docs.get("news"), now, r)
-    check_stocks(docs.get("stocks"), now, r)
+    check_analysis(docs.get("analysis"), now, r, since=since)
+    check_news(docs.get("news"), now, r, since=since)
+    check_stocks(docs.get("stocks"), now, r, morning=since is not None)
     check_backtest(docs.get("backtest"), r)
     check_track(docs.get("track"), now, r)
     lv = [x["level"] for x in r.items]
@@ -188,10 +200,10 @@ def collect(get_file, fetch=_fetch_json):
     return docs
 
 
-def run(get_file, put_file, now=None, fetch=_fetch_json):
+def run(get_file, put_file, now=None, fetch=_fetch_json, since=None):
     """点検して health.json を書く。結果を返す(呼ぶ側が異常の知らせを決める)。失敗しても例外を出さない"""
     try:
-        h = build(collect(get_file, fetch), now)
+        h = build(collect(get_file, fetch), now, since)
         for x in h["items"]:
             if x["level"] != "正常":
                 print(f"  [点検 {x['level']}] {x['area']}: {x['text']}")
