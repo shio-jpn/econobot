@@ -1596,7 +1596,7 @@
       .then(function (d) { SBT = d; if (curName === 'stock' && d) { var y = window.scrollY; route(); window.scrollTo(0, y); } return d; });
     return sbtP;
   }
-  var FACTOR_NAME = { pe_hist: '自分の過去のPER', ps_hist: '自分の過去のPSR(EV/売上)', peg: 'PEG', pb: '業種と比べたPBR', fcf: 'FCF利回り', ev: '業種と比べたEV/EBITDA', pe_sector: '業種と比べたPER', fwd: '利益の伸びの見込み', pb_hist: '自分の過去のPBR', ev_hist: '自分の過去のEV/EBITDA', growth: '利益の伸びを割り引いたPER' };
+  var FACTOR_NAME = { pe_hist: '自分の過去のPER', ps_hist: '自分の過去のPSR(EV/売上)', peg: 'PEG', pb: '業種と比べたPBR', fcf: 'FCF利回り', ev: '業種と比べたEV/EBITDA', pe_sector: '業種と比べたPER', fwd: '利益の伸びの見込み', pb_hist: '自分の過去のPBR', ev_hist: '自分の過去のEV/EBITDA', growth: '利益の伸びを割り引いたPER', opa: '稼ぐ力(営業利益÷総資産)', accr: '利益の質(利益と現金の差)' };
   function backtestHTML() {
     loadBacktest();
     var b = SBT; if (!b || !b.labels) return '';
