@@ -1169,6 +1169,20 @@ def build(universe=UNIVERSE, chart=fetch_chart, ts=fetch_ts, sleep=0.3, now=None
     return stocks, sorted(index, key=lambda x: (x["mkt"], x["sym"]))
 
 
+def quality(stocks):
+    """データの質(2026-12-10、health.py が読む): PERを出せた個別株の割合と、判断に使えた要因の数の中央値。
+    12/1〜12/7 は業績データが欠けて PER が全銘柄で出ず、要因が1つだけになっていたのに、処理は成功で終わっていた"""
+    ind = [d for d in stocks.values() if "pe" in (d.get("val") or {})]
+    if not ind:
+        return {"n": 0, "pe_share": None, "factors_med": None}
+    nf = sorted(sum(1 for p in (d.get("judge") or {}).get("parts", []) if p.get("w")) for d in ind)
+    q = {"n": len(ind), "pe_share": round(sum(1 for d in ind if d["val"].get("pe") is not None) / len(ind), 3),
+         "factors_med": nf[len(nf) // 2]}
+    if q["pe_share"] < 0.5 or q["factors_med"] < 4:
+        print(f"  [WARN] 業績データが欠けている疑い: PERを出せた割合 {q['pe_share']}・要因の数の中央値 {q['factors_med']}")
+    return q
+
+
 def write(out_dir, stocks, index, now=None, hist=None, track=None):
     now = now or datetime.now(JST)
     os.makedirs(out_dir, exist_ok=True)
@@ -1181,7 +1195,7 @@ def write(out_dir, stocks, index, now=None, hist=None, track=None):
             json.dump(d, f, ensure_ascii=False, separators=(",", ":"))
     with open(os.path.join(out_dir, "index.json"), "w", encoding="utf-8") as f:
         json.dump({"updated": now.strftime("%Y-%m-%dT%H:%M+09:00"), "n": len(index), "stocks": index, "track": track,
-                   "options": market_options(stocks, now)}, f, ensure_ascii=False, separators=(",", ":"))
+                   "options": market_options(stocks, now), "quality": quality(stocks)}, f, ensure_ascii=False, separators=(",", ":"))
 
 
 def main():

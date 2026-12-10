@@ -40,6 +40,12 @@
     return tLoading;
   };
 
+  /* データの点検(health.py が毎回の実行の最後に作る) */
+  M.loadHealth = function () {
+    if (typeof fetch !== 'function') return Promise.resolve(null);
+    return getJSON('data/health.json').then(function (d) { return d && Array.isArray(d.items) ? d : null; });
+  };
+
   function avg(a, from, to) { var s = 0; for (var i = from; i < to; i++) s += a[i]; return s / (to - from); }
   function smaAt(v, n) { return v.length >= n ? avg(v, v.length - n, v.length) : null; }
   function rsiLast(v, n) {

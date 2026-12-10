@@ -377,6 +377,15 @@
   if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('visibilitychange', function () { if (!document.hidden) refreshData(); });
   var TRK = null, trkReady = false;
   K.mkt.loadTrack().then(function (d) { TRK = d; trkReady = true; if (curName === 'track') route(); });
+  var HEALTH = null;
+  K.mkt.loadHealth().then(function (d) { HEALTH = d; if (d && d.status !== '正常' && curName === 'track') route(); });
+  /* 2026-12-10: データの点検で異常・注意がある時だけ、記録の画面の先頭に出す(処理は成功しても中身が欠けている時に気づけるように) */
+  function healthHTML() {
+    if (!HEALTH || HEALTH.status === '正常') return '';
+    var xs = HEALTH.items.filter(function (x) { return x.level !== '正常'; });
+    return '<section class="notice"><h2>' + ico('shield') + 'データの点検: ' + esc(HEALTH.status) + '<span class="h-r sub">' + esc((HEALTH.checked || '').replace('T', ' ').slice(5, 16)) + '</span></h2><ul>' +
+      xs.map(function (x) { return '<li><b>' + esc(x.area) + '</b>(' + esc(x.level) + '): ' + esc(x.text) + '</li>'; }).join('') + '</ul></section>';
+  }
   function mkStats(id) { var s = MK && MK.series[id]; return s ? K.mkt.stats(s.rows, s.kind) : null; }
   function fmtLevel(st, kind) { if (!st) return '—'; if (st.kind === 'gauge') return st.last.toFixed(2); if (st.rate) return st.last.toFixed(2) + '%'; return st.last >= 1000 ? st.last.toLocaleString('en-US', { maximumFractionDigits: 0 }) : st.last.toFixed(2); }
   function fmtChg(st, k) { if (!st || st[k] == null) return '—'; if (st.kind === 'gauge') return sgn(st[k], 2); return st.rate ? sgn(st[k] * 100, 0, 'bp') : sgn(st[k], 2, '%'); }
@@ -1123,6 +1132,7 @@
   }
   function viewTrack() {
     var h = '<div class="page-head"><h1>記録と答え合わせ</h1><p class="page-q">これまでの分析から何が続き、何が変わり、予想は当たったか</p><p class="lead">毎回の分析の要点を1取引日1件で積み上げ、記録全体から「続いている構造」「テーマの移り変わり」「主導役の持続」「前回からの変化」を分析します。チーフが出した次の5営業日の予想は終値で採点し、理由を考察します。どちらも次の分析に渡し、続いている流れが構造的か一時的かを判断させています。</p></div>';
+    h += healthHTML();
     if (anReady) h += memoryHTML();
     if (!trkReady) return h + '<section><p class="sub">読み込み中…</p></section>';
     var items = (TRK && TRK.items) || [], s = (TRK && TRK.summary) || {};

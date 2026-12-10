@@ -257,6 +257,13 @@ class DeriveTest(unittest.TestCase):
         g = next(p for p in jd["parts"] if p["key"] == "growth")
         self.assertEqual(g["score"], -1)
 
+    def test_quality_flags_missing_fundamentals(self):
+        good = {"A": {"val": {"pe": 10}, "judge": {"parts": [{"w": 1}] * 7}}, "B": {"val": {"pe": 20}, "judge": {"parts": [{"w": 1}] * 6}}}
+        q = S.quality(good)
+        self.assertEqual((q["pe_share"], q["factors_med"]), (1.0, 7))
+        bad = {"A": {"val": {"pe": None}, "judge": {"parts": [{"w": 1}]}}, "B": {"val": {"pe": None}, "judge": {"parts": [{"w": 1}]}}}
+        self.assertEqual(S.quality(bad)["pe_share"], 0.0)
+
     def test_adr_currency_mismatch_not_computed(self):
         v = S.valuation(S.derive_ts(self._raw("TWD"), self._rows(), "USD"))
         self.assertIsNone(v["pe"])
