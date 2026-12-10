@@ -223,3 +223,55 @@ class LoadSafetyTest(unittest.TestCase):
         self.assertIsNone(M.load(boom))
         self.assertIsNone(M.load(lambda p: (None, b"[1,2]")))
         self.assertEqual(M.load(lambda p: (None, None))["records"], [])
+
+
+class RangeTest(unittest.TestCase):
+    """2026-12-10 値幅の予想(方向は25年で「いつも上昇」を超えられないが、動く大きさは当たる)"""
+    def _closes(self, n=80, vix=None):
+        import math
+        vals = [100 * (1 + 0.01 * math.sin(i)) for i in range(n)]
+        c = {"us": series(vals), "jp": series(vals)}
+        if vix is not None:
+            c["vix"] = series([vix] * n)
+        return c
+
+    def test_range_with_and_without_vix(self):
+        c = self._closes(vix=16)
+        r = T.vol_range("us", c)
+        self.assertEqual(r["how"], "mix")
+        self.assertLess(r["p68"], r["p90"])
+        self.assertLess(r["lo"], c["us"][-1][1])
+        self.assertGreater(r["hi"], c["us"][-1][1])
+        r2 = T.vol_range("us", self._closes())
+        self.assertEqual(r2["how"], "sd")
+        self.assertIsNone(T.vol_range("us", {"us": series([100] * 5)}))
+
+    def test_vix_after_base_day_is_not_used(self):
+        c = self._closes(vix=16)
+        c["vix"][-1] = (c["vix"][-1][0], 80)        # 同じ日
+        c["vix"].append(("2099-01-01", 500))        # 基準日より後(使わない)
+        self.assertEqual(T._vix_at(c, c["us"][-1][0]), 80)
+
+    def test_range_scored_and_summarized(self):
+        c = self._closes(n=90, vix=16)
+        base = c["us"][-6][0]
+        tr = T.empty()
+        it = {"id": "us:" + base, "market": "us", "base_date": base, "dir": "上昇", "band": 0.5, "status": "pending",
+              "range": {"p68": 0.1, "p90": 100}}
+        tr["items"].append(it)
+        T.evaluate(tr, c, {}, {}, {})
+        self.assertEqual(it["status"], "evaluated")
+        self.assertIn("range_hit", it)
+        self.assertTrue(it["range90_hit"])
+        s = T.summary(tr)
+        self.assertEqual(s["range90"]["n"], 1)
+        self.assertIn("us", s["bench"])
+
+    def test_adjust_attaches_range_and_numbers(self):
+        c = self._closes(n=220, vix=16)
+        res = {"ai": {"ok": True, "chief": {"confidence": "中", "forecast": {"us": {"dir": "下落", "reason": "x"}}}}}
+        T.adjust(res, c)
+        f = res["ai"]["chief"]["forecast"]["us"]
+        self.assertIn("range", f)
+        self.assertIn(f["range"]["p68"], T.numbers({"us": 0.7}, c))
+        self.assertIn("値幅の目安", T.prior_lines(c))

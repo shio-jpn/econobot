@@ -1845,6 +1845,7 @@ def track_before(fetched):
             return None, {}, {}
         cl = fetched.get("close") or {}
         closes = {m: cl.get(sym) or [] for m, (sym, _) in T.MKTS.items()}
+        closes["vix"] = cl.get("^VIX") or []   # 値幅の予想に使う(2026-12-10)
         names = {s: n for s, n, _ in all_symbols()}
         groups = {}
         for s, _, g in all_symbols():
@@ -1860,7 +1861,7 @@ def track_before(fetched):
         pl = T.prior_lines(closes)
         if pl:
             TRACK_CONTEXT += "\n" + pl
-        TRACK_PCT.update(T.numbers(bnds))
+        TRACK_PCT.update(T.numbers(bnds, closes))
         s = tr["summary"]["all"]
         print(f"  答え合わせ: 採点 {n}件・考察 {k}件・これまで {s['hit']}/{s['n']} 的中・判定待ち {tr['summary']['pending']}件")
         return tr, closes, bnds
