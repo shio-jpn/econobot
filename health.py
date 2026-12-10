@@ -1,0 +1,203 @@
+"""出来上がったデータの点検(2026-12-10)。処理は「成功」でも中身が空・偏っている・古い、を見つける
+
+直近の静かな故障: 業績データが欠けて割安・割高の判断が1要因だけになった(12/1〜12/7)、月1回の検証が0件で上書きされた(12/3〜12/8)。
+どちらもエラーは出ず、数日気づかなかった。毎回の実行の最後に規則で中身を点検し、learn/data/health.json に残す。AIは使わない。
+
+重さ: "異常"(データが使えない・誤っている。朝の実行なら Slack の失敗の知らせにも出す)、"注意"(質が落ちている)
+設計は learn/IMPROVE_PROMPT.md
+"""
+import json
+import urllib.request
+from datetime import datetime, timedelta, timezone
+
+JST = timezone(timedelta(hours=9))
+HEALTH_PATH = "learn/data/health.json"
+STOCK_INDEX_URL = "https://raw.githubusercontent.com/shio-jpn/econobot/stock-data/index.json"
+AI_STEPS_MIN = 10          # 深掘り分析のAIの段の数(需給の読み方まで)
+STOCK_N_MIN = 270          # 銘柄の判断の件数の下限(個別株とETF)
+
+
+def _ts(s):
+    """'2026-12-10T08:00+09:00' → datetime(JST)。読めなければ None"""
+    try:
+        d = datetime.fromisoformat(str(s))
+        return d if d.tzinfo else d.replace(tzinfo=JST)
+    except Exception:
+        return None
+
+
+def _age_h(s, now):
+    d = _ts(s)
+    return None if d is None else (now - d).total_seconds() / 3600
+
+
+class Report:
+    def __init__(self):
+        self.items = []
+
+    def add(self, area, level, text):
+        self.items.append({"area": area, "level": level, "text": text})
+
+    def ok(self, area, text):
+        self.add(area, "正常", text)
+
+    def warn(self, area, text):
+        self.add(area, "注意", text)
+
+    def bad(self, area, text):
+        self.add(area, "異常", text)
+
+
+def check_analysis(a, now, r, max_age_h=30):
+    area = "深掘り分析"
+    if not isinstance(a, dict) or not a:
+        return r.bad(area, "analysis.json を読めない")
+    age = _age_h(a.get("updated"), now)
+    if age is None or age > max_age_h:
+        r.bad(area, f"更新が古い({a.get('updated')})")
+    q = a.get("quality") or {}
+    if q.get("complete") is False:
+        r.warn(area, "市場データが揃っていない(quality.complete が偽)")
+    ai = a.get("ai") or {}
+    if not ai.get("ok"):
+        r.warn(area, "AIの見解が無い(規則とデータだけで表示)")
+    elif ai.get("reused_from") and "翌朝" not in (ai.get("reuse_reason") or ""):   # 夕方は朝の見解を使うのが正常
+        r.warn(area, f"AIに失敗し、{str(ai.get('reused_from'))[:16]} の見解を使い回している({str(ai.get('reuse_reason'))[:80]})")
+    else:
+        n = len(ai.get("steps") or [])
+        if n < AI_STEPS_MIN:
+            r.warn(area, f"AIの段が{n}つだけ(ふだんは{AI_STEPS_MIN})")
+        if ai.get("errors"):
+            r.warn(area, "AIの失敗: " + " / ".join(str(x) for x in ai["errors"])[:200])
+        if ai.get("empty"):
+            r.warn(area, "AIが空で返した欄: " + "、".join(str(x) for x in ai["empty"])[:200])
+        d = ai.get("dropped") or []
+        if len(d) >= 5:
+            r.warn(area, f"照合で捨てた文が{len(d)}件(数字の誤りが多い)")
+        c = ai.get("chief") or {}
+        if not (c.get("headline") and (c.get("root_cause") or {}).get("summary")):
+            r.bad(area, "見出しか根本の原因が空")
+    if not any(x["area"] == area and x["level"] != "正常" for x in r.items):
+        r.ok(area, f"{a.get('updated')} 更新・AIの段 {len(ai.get('steps') or [])}")
+
+
+def check_news(n, now, r, max_age_h=30):
+    area = "ニュース"
+    if not isinstance(n, dict) or not n:
+        return r.bad(area, "news.json を読めない")
+    age = _age_h(n.get("updated"), now)
+    if age is None or age > max_age_h:
+        r.bad(area, f"更新が古い({n.get('updated')})")
+    econ = n.get("econ") or {}
+    if not (econ.get("headline") or econ.get("key_points")):
+        r.warn(area, "経済ニュースの要約が空(見出しだけ)")
+    for o in n.get("outlook") or []:
+        if not o.get("date") or not (o.get("what") or o.get("name")):
+            r.bad(area, "指標の見立てに日付か名前の無い項目がある")
+            break
+    if not any(x["area"] == area and x["level"] != "正常" for x in r.items):
+        r.ok(area, f"{n.get('updated')} 更新・指標の見立て {len(n.get('outlook') or [])}件")
+
+
+def check_stocks(ix, now, r, max_age_h=30):
+    """銘柄の判断(stock-data の index.json)。12/1〜12/7 の故障: 判断の分布が両端だけ(「やや」が0)、PERを出せた銘柄が0"""
+    area = "銘柄の判断"
+    if not isinstance(ix, dict) or not ix:
+        return r.bad(area, "stock-data の index.json を読めない")
+    age = _age_h(ix.get("updated"), now)
+    if age is None or age > max_age_h:
+        r.bad(area, f"更新が古い({ix.get('updated')})")
+    st = [x for x in ix.get("stocks") or [] if not x.get("etf")]
+    if (ix.get("n") or 0) < STOCK_N_MIN:
+        r.bad(area, f"件数が{ix.get('n')}(下限 {STOCK_N_MIN})")
+    lab = {}
+    for x in st:
+        lab[x.get("label")] = lab.get(x.get("label"), 0) + 1
+    judged = sum(v for k, v in lab.items() if k)
+    if st:
+        if judged < len(st) * 0.7:
+            r.bad(area, f"判断できた個別株が{judged}/{len(st)}(業績データの欠けの疑い)")
+        mid = lab.get("やや割安", 0) + lab.get("やや割高", 0) + lab.get("妥当", 0)
+        if judged >= 50 and mid < judged * 0.25:
+            r.bad(area, f"判断が両端に偏っている(やや割安・妥当・やや割高 {mid}/{judged})。要因が欠けて1つの指標だけで判断している疑い")
+    q = ix.get("quality") or {}
+    if q.get("pe_share") is not None and q["pe_share"] < 0.5:
+        r.bad(area, f"PERを出せた個別株が{round(q['pe_share'] * 100)}%(業績データの欠け)")
+    if q.get("factors_med") is not None and q["factors_med"] < 4:
+        r.warn(area, f"判断に使えた要因の数の中央値が{q['factors_med']}(ふだんは7〜8)")
+    if not any(x["area"] == area and x["level"] != "正常" for x in r.items):
+        r.ok(area, f"{ix.get('updated')} 更新・{ix.get('n')}件・判断の分布 " + "・".join(f"{k} {v}" for k, v in lab.items() if k))
+
+
+def check_backtest(bt, r):
+    area = "判断の検証"
+    if not isinstance(bt, dict) or not bt.get("n"):
+        return r.bad(area, "銘柄の判断の検証が0件(stock_backtest.json)。アプリの検証の画面が空になる")
+    if not bt.get("factors"):
+        return r.warn(area, "要因ごとの検証が空")
+    r.ok(area, f"{bt['n']}件({bt.get('from')}〜{bt.get('to')})")
+
+
+def check_track(tr, now, r):
+    """答え合わせ: 5営業日たった予想が採点されずに残っていれば、採点が止まっている"""
+    area = "答え合わせ"
+    items = (tr or {}).get("items") or []
+    stale = [x for x in items if x.get("status") == "pending" and x.get("base_date")
+             and (now.date() - datetime.strptime(x["base_date"], "%Y-%m-%d").date()).days > 12]
+    if stale:
+        return r.warn(area, f"12日以上前の予想が{len(stale)}件、採点されずに残っている(採点が止まっている疑い)")
+    s = (tr or {}).get("summary") or {}
+    r.ok(area, f"採点済み {(s.get('all') or {}).get('n', 0)}件・判定待ち {s.get('pending', 0)}件")
+
+
+def build(docs, now=None):
+    """docs = {"analysis":…, "news":…, "stocks":…, "backtest":…, "track":…}(読めなかったものは None)"""
+    now = now or datetime.now(JST)
+    r = Report()
+    check_analysis(docs.get("analysis"), now, r)
+    check_news(docs.get("news"), now, r)
+    check_stocks(docs.get("stocks"), now, r)
+    check_backtest(docs.get("backtest"), r)
+    check_track(docs.get("track"), now, r)
+    lv = [x["level"] for x in r.items]
+    status = "異常" if "異常" in lv else "注意" if "注意" in lv else "正常"
+    return {"checked": now.strftime("%Y-%m-%dT%H:%M+09:00"), "status": status, "items": r.items}
+
+
+def _fetch_json(url):
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "econobot-health/1.0"}), timeout=30) as f:
+        return json.loads(f.read().decode("utf-8"))
+
+
+def collect(get_file, fetch=_fetch_json):
+    """GitHub の main から各データを、stock-data の index.json は公開のURLから読む。読めないものは None"""
+    docs = {}
+    for k, p in (("analysis", "learn/data/analysis.json"), ("news", "learn/data/news.json"),
+                 ("backtest", "learn/data/stock_backtest.json"), ("track", "learn/data/track.json")):
+        try:
+            _, b = get_file(p)
+            docs[k] = json.loads(b.decode("utf-8")) if b else None
+        except Exception as e:
+            print(f"  [WARN] 点検: {p} を読めない({type(e).__name__})")
+            docs[k] = None
+    try:
+        docs["stocks"] = fetch(STOCK_INDEX_URL)
+    except Exception as e:
+        print(f"  [WARN] 点検: 銘柄の判断を読めない({type(e).__name__})")
+        docs["stocks"] = None
+    return docs
+
+
+def run(get_file, put_file, now=None, fetch=_fetch_json):
+    """点検して health.json を書く。結果を返す(呼ぶ側が異常の知らせを決める)。失敗しても例外を出さない"""
+    try:
+        h = build(collect(get_file, fetch), now)
+        for x in h["items"]:
+            if x["level"] != "正常":
+                print(f"  [点検 {x['level']}] {x['area']}: {x['text']}")
+        print(f"  点検: {h['status']}(異常 {sum(1 for x in h['items'] if x['level'] == '異常')}・注意 {sum(1 for x in h['items'] if x['level'] == '注意')})")
+        put_file(HEALTH_PATH, json.dumps(h, ensure_ascii=False, indent=1).encode("utf-8"), f"🩺 データの点検: {h['status']}")
+        return h
+    except Exception as e:
+        print(f"  [WARN] データの点検に失敗: {type(e).__name__}: {e}")
+        return None

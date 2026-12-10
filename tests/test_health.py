@@ -1,0 +1,82 @@
+"""データの点検(health.py)の試験。12/1〜12/7 と 12/3〜12/8 の静かな故障を見つけられるか"""
+import json
+import os
+import sys
+import unittest
+from datetime import datetime
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import health as H  # noqa: E402
+
+NOW = datetime(2026, 12, 10, 8, 30, tzinfo=H.JST)
+
+
+def good_docs():
+    st = [{"sym": f"S{i}", "label": lab} for i, lab in enumerate(["割安"] * 60 + ["やや割安"] * 70 + ["妥当"] * 70 + ["やや割高"] * 40 + ["割高"] * 30 + [None] * 5)]
+    return {
+        "analysis": {"updated": "2026-12-10T08:00+09:00", "quality": {"complete": True},
+                     "ai": {"ok": True, "steps": list(range(10)), "errors": [], "empty": [], "dropped": [],
+                            "chief": {"headline": "見出し", "root_cause": {"summary": "原因"}}}},
+        "news": {"updated": "2026-12-10T08:00+09:00", "econ": {"headline": "h"}, "outlook": [{"date": "2026-12-10", "what": "CPI"}]},
+        "stocks": {"updated": "2026-12-10T07:58+09:00", "n": 447, "stocks": st, "quality": {"pe_share": 0.9, "factors_med": 7}},
+        "backtest": {"n": 2692, "from": "2023-05-15", "to": "2026-11-16", "factors": {"pe_hist": {}}},
+        "track": {"items": [{"status": "pending", "base_date": "2026-12-08"}], "summary": {"all": {"n": 9}, "pending": 1}},
+    }
+
+
+class HealthTest(unittest.TestCase):
+    def test_all_good(self):
+        h = H.build(good_docs(), NOW)
+        self.assertEqual(h["status"], "正常", h["items"])
+
+    def test_one_factor_judgments_detected(self):
+        """12/7: 割安136・割高140・妥当89・「やや」0、PERは全銘柄で無し"""
+        d = good_docs()
+        d["stocks"]["stocks"] = [{"label": l} for l in ["割安"] * 136 + ["割高"] * 140 + ["妥当"] * 20 + [None] * 82]
+        d["stocks"]["quality"] = {"pe_share": 0.0, "factors_med": 1}
+        h = H.build(d, NOW)
+        self.assertEqual(h["status"], "異常")
+        txt = " ".join(x["text"] for x in h["items"])
+        self.assertIn("両端に偏っている", txt)
+        self.assertIn("PERを出せた個別株が0%", txt)
+
+    def test_empty_backtest_detected(self):
+        d = good_docs()
+        d["backtest"] = {"n": 0, "factors": {}}
+        self.assertEqual(H.build(d, NOW)["status"], "異常")
+
+    def test_stale_and_missing(self):
+        d = good_docs()
+        d["analysis"]["updated"] = "2026-12-08T08:00+09:00"
+        d["stocks"] = None
+        h = H.build(d, NOW)
+        self.assertEqual(h["status"], "異常")
+        self.assertTrue(any("更新が古い" in x["text"] for x in h["items"]))
+        self.assertTrue(any("読めない" in x["text"] for x in h["items"]))
+
+    def test_ai_reuse_evening_is_normal_but_failure_reuse_is_warned(self):
+        d = good_docs()
+        d["analysis"]["ai"]["reused_from"] = "2026-12-10T08:00+09:00"
+        d["analysis"]["ai"]["reuse_reason"] = "同じ米国の取引日の見解が既にあるため、AIは動かさない(Geminiの1日の枠を翌朝の分析に残す)"
+        self.assertEqual(H.build(d, NOW)["status"], "正常")
+        d["analysis"]["ai"]["reuse_reason"] = "429 RESOURCE_EXHAUSTED"
+        self.assertEqual(H.build(d, NOW)["status"], "注意")
+
+    def test_stalled_track_warned(self):
+        d = good_docs()
+        d["track"]["items"].append({"status": "pending", "base_date": "2026-11-20"})
+        self.assertEqual(H.build(d, NOW)["status"], "注意")
+
+    def test_run_writes_file_and_never_raises(self):
+        docs = good_docs()
+        files = {"learn/data/analysis.json": docs["analysis"], "learn/data/news.json": docs["news"],
+                 "learn/data/stock_backtest.json": docs["backtest"], "learn/data/track.json": docs["track"]}
+        put = {}
+        h = H.run(lambda p: (None, json.dumps(files[p]).encode()), lambda p, b, m: put.update({p: b}), NOW, fetch=lambda u: docs["stocks"])
+        self.assertEqual(h["status"], "正常")
+        self.assertIn(H.HEALTH_PATH, put)
+        self.assertIsNone(H.run(lambda p: (None, b""), lambda p, b, m: 1 / 0, NOW, fetch=lambda u: None))
+
+
+if __name__ == "__main__":
+    unittest.main()

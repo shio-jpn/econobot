@@ -3666,6 +3666,8 @@ def learn_only():
     ok = deep_dive.publish_analysis(out, learn_data or None)
     if not ok:
         raise RuntimeError("深掘り分析を書き出せませんでした")
+    import health
+    health.run(_gh_get_file, _gh_put_file)   # 夕方は記録だけ(知らせは朝にまとめる)
     print("✅ 学習アプリのデータを更新しました")
 
 
@@ -3816,6 +3818,13 @@ def main():
             deep_dive.publish_analysis(out, learn_data or None)
         except Exception as e:  # 同じく、配信には影響させない
             print(f"  [WARN] 深掘り分析の更新に失敗: {e}")
+
+        # 2026-12-10: 出来上がったデータの中身を点検する(成功でも空・偏り・古い、を見つける)。異常は失敗の知らせに出す
+        import health
+        h = health.run(_gh_get_file, _gh_put_file)
+        if h and h["status"] == "異常":
+            notify_failure(stage="データの点検(処理は成功したが中身に異常)",
+                           error=" / ".join(f"{x['area']}: {x['text']}" for x in h["items"] if x["level"] == "異常"))
 
         if out["ai_errors"]:
             # 公開・投稿は済ませたうえで、AIの失敗は別のメッセージで知らせる
