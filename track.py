@@ -137,6 +137,10 @@ def evaluate(track, closes, rows, names, groups):
         it.update({"status": "evaluated", "eval_date": r[i + HORIZON][0], "ret1": _r((r[i + 1][1] / base - 1) * 100),
                    "ret5": _r(ret5), "end_close": _r(end), "actual": classify(ret5, it.get("band"))})
         it["hit"] = it["actual"] == it["dir"]
+        rg = it.get("range") or {}
+        if rg.get("p68") is not None:   # 値幅の予想: 5営業日後の騰落が予想した幅に入ったか
+            it["range_hit"] = abs(ret5) <= rg["p68"]
+            it["range90_hit"] = abs(ret5) <= rg["p90"]
         if it.get("ai_dir"):
             it["ai_hit"] = it["actual"] == it["ai_dir"]
         pr = it.get("prior") or {}
@@ -167,6 +171,13 @@ PRIOR = {
     "jp": {"down/above": (50, 37, 13, 336), "down/below": (52, 32, 16, 424), "mid/above": (42, 36, 22, 2650),
            "mid/below": (45, 33, 22, 1445), "up/above": (47, 32, 21, 773), "up/below": (42, 38, 20, 221)},
 }
+# 2026-12-10 25年の前向きの検証(毎年その年より前だけで学んで当てる、2008〜2026年)。方向はどんな指標(VIX・金利・ドル円・
+# 200日平均からの距離・他の市場・曜日・月末)を組み合わせても「いつも上昇」を超えなかった。動く大きさ(値幅)は当たる
+BENCH = {"us": {"dir": 45.4, "always_up": 46.7, "range68": 68.3, "range90": 89.4, "miss5": 22.5},
+         "jp": {"dir": 42.8, "always_up": 43.5, "range68": 69.4, "range90": 89.5, "miss5": 25.8}}
+# 値幅の予想: ふだんの値動き = (直近60日の1日のばらつき + VIX÷√252) ÷ 2。その √5 倍 × 係数が、約7割・約9割が入る幅。
+# 係数は 2001〜2026年の実際の5営業日の騰落から(VIX が無い時は60日のばらつきだけの係数)
+RANGE_K = {"us": {"mix": (0.809, 1.355), "sd": (0.923, 1.604)}, "jp": {"mix": (0.997, 1.706), "sd": (0.96, 1.712)}}
 AI_BONUS = {"高": 15, "中": 10, "低": 5}   # AIの見立てに足す点(%ポイント)。統計の差を覆すには強い確信が要る
 SHAPE_WORD = {"down": "直前5日に大きく下げた", "mid": "直前5日の動きはふだんの範囲", "up": "直前5日に大きく上げた"}
 
@@ -195,6 +206,33 @@ def prior(market, closes):
     return {"上昇": u, "下落": d, "もみ合い": f, "n": n, "shape": sh["text"], "key": sh["key"]}
 
 
+def _vix_at(closes, day):
+    """day 以前で最新の VIX(日本は朝に動くので、その時点で分かっている米国の前の日の値になる)"""
+    v = None
+    for d, x in closes.get("vix") or []:
+        if d > day:
+            break
+        if x:
+            v = x
+    return v
+
+
+def vol_range(market, closes):
+    """次の5営業日の値幅の予想。{"p68": ±%, "p90": ±%, "lo","hi","lo90","hi90": 指数の値, "how": 計算のしかた}。データが足りなければ None"""
+    r = closes.get(market) or []
+    sd = daily_sd(r)
+    if not sd or not r:
+        return None
+    vx = _vix_at(closes, r[-1][0])
+    how = "mix" if vx else "sd"
+    s = (sd + vx / math.sqrt(252)) / 2 if vx else sd
+    k68, k90 = RANGE_K[market][how]
+    w68, w90 = k68 * s * math.sqrt(HORIZON), k90 * s * math.sqrt(HORIZON)
+    c = r[-1][1]
+    return {"p68": _r(w68), "p90": _r(w90), "lo": _r(c * (1 - w68 / 100), 0), "hi": _r(c * (1 + w68 / 100), 0),
+            "lo90": _r(c * (1 - w90 / 100), 0), "hi90": _r(c * (1 + w90 / 100), 0), "how": how}
+
+
 def blend(ai_dir, conf, pr):
     """AIの見立てと統計を合わせた最終の予想。統計の割合にAIの方向へ確信度に応じた点を足し、いちばん高いものを選ぶ"""
     if not pr:
@@ -210,10 +248,14 @@ def prior_lines(closes):
         p = prior(m, closes)
         if p:
             out.append(f"- {nm}: 今は「{p['shape']}」。過去の同じ形 {p['n']}回で、5営業日後は上昇 {p['上昇']}%・下落 {p['下落']}%・もみ合い {p['もみ合い']}%")
+        v = vol_range(m, closes)
+        if v:
+            out.append(f"  {nm}の次の5営業日の値幅の目安: 約7割の確率で ±{v['p68']}%以内、約9割で ±{v['p90']}%以内(ふだんの値動きとVIXから)")
     if not out:
         return ""
     return ("■過去25年の同じ形の相場での5営業日後(統計。予想の出発点にする)\n" + "\n".join(out) +
             "\n使い方: もみ合いはどの形でも最も少ない(約2割)。直前5日の動きがそのまま続くと答える予想は20年で約35%しか当たっていない。"
+            "25年の検証では、どんな指標を組み合わせても方向の的中は約45%が上限だった。動く大きさ(値幅)は当たる。"
             "大きく下げた後は戻ることが多い。上昇以外を答えるのは、統計の差を覆す強い材料がある時だけにする。"
             "最終の予想は、あなたの方向と確信度をこの統計と合わせてプログラムが決める")
 
@@ -227,6 +269,9 @@ def adjust(res, closes):
         if not isinstance(f, dict) or f.get("dir") not in DIRS or f.get("ai_dir"):
             continue
         pr = prior(m, closes)
+        rg = vol_range(m, closes)
+        if rg:
+            f["range"] = rg
         f["ai_dir"] = f["dir"]
         if pr:
             f["prior"] = {k: pr[k] for k in DIRS + ("n", "shape")}
@@ -302,7 +347,7 @@ def record(track, res, closes, bnds):
         if old and old.get("status") != "pending":
             continue
         it = {"id": key, "market": m, "base_date": d, "base_close": _r(r[-1][1]), "made": res.get("updated", ""),
-              "dir": f["dir"], "ai_dir": f.get("ai_dir", f["dir"]), "prior": f.get("prior"), "reason": f.get("reason", ""), "confidence": c.get("confidence", ""), "band": bnds.get(m),
+              "dir": f["dir"], "ai_dir": f.get("ai_dir", f["dir"]), "prior": f.get("prior"), "range": f.get("range") or vol_range(m, closes), "reason": f.get("reason", ""), "confidence": c.get("confidence", ""), "band": bnds.get(m),
               "headline": c.get("headline", ""), "root": (c.get("root_cause") or {}).get("summary", ""), "status": "pending"}
         if old:
             old.clear()
@@ -355,6 +400,11 @@ def summary(track):
         xs = [x for x in ev if f in x]
         h = sum(1 for x in xs if x[f])
         out[k] = {"n": len(xs), "hit": h, "pct": round(100 * h / len(xs)) if xs else None}
+    for k, f in (("range", "range_hit"), ("range90", "range90_hit")):
+        xs = [x for x in ev if f in x]
+        h = sum(1 for x in xs if x[f])
+        out[k] = {"n": len(xs), "hit": h, "pct": round(100 * h / len(xs)) if xs else None}
+    out["bench"] = BENCH
     out["kinds"] = kinds
     seen, lessons = set(), []
     for x in sorted(ev, key=lambda x: x["eval_date"], reverse=True):
@@ -404,6 +454,11 @@ def context(track, bnds):
     return "\n".join(lines)
 
 
-def numbers(bnds):
-    """チーフの文中で使ってよい数字(もみ合いの幅)"""
-    return {abs(v) for v in bnds.values() if isinstance(v, (int, float))}
+def numbers(bnds, closes=None):
+    """チーフの文中で使ってよい数字(もみ合いの幅と値幅の目安)"""
+    out = {abs(v) for v in bnds.values() if isinstance(v, (int, float))}
+    for m in MKTS:
+        v = vol_range(m, closes or {})
+        if v:
+            out |= {v["p68"], v["p90"]}
+    return out
