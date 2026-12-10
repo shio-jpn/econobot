@@ -42,7 +42,18 @@ test('間隔反復: 忘れたら学び直し、間隔とeaseが下がる', funct
 test('簡単: 新規なら4日、学び直しなら間隔を少し戻す', function () {
   assert.strictEqual(C.review(C.newCard('a', 'r', t0), 4, t0).ivl, 4);
   var re = { state: 'relearning', ivl: 6, ease: 2.3, step: 0, reps: 3, lapses: 1, due: t0 };
-  assert.strictEqual(C.review(re, 4, t0).ivl, 9);
+  assert.strictEqual(C.review(re, 4, t0).ivl, 7);   // 1回間違えているので ×0.8
+});
+test('間違えた回数が多い語ほど、次の復習までが短い', function () {
+  assert.strictEqual(C.missFactor(0), 1); assert(C.missFactor(1) < 1); assert(C.missFactor(3) < C.missFactor(1)); assert.strictEqual(C.missFactor(20), 0.4);
+  var base = { id: 'x', state: 'review', ivl: 10, ease: 2.5, due: t0, reps: 6, step: 0 };
+  var i0 = C.review(Object.assign({}, base, { lapses: 0 }), 3, t0).ivl, i2 = C.review(Object.assign({}, base, { lapses: 2 }), 3, t0).ivl, i5 = C.review(Object.assign({}, base, { lapses: 5 }), 3, t0).ivl;
+  assert(i0 > i2 && i2 > i5 && i5 >= 11, [i0, i2, i5]);   // 短くはなるが、「できた」なら前より伸びる
+  var n = C.newCard('w:b:r', 'r', t0);
+  n = C.review(n, 1, t0); assert.strictEqual(n.lapses, 0);          // 初めて見た語の「もう一度」は数えない
+  n = C.review(n, 1, t0); assert.strictEqual(n.lapses, 1);          // 一度見たのに思い出せない
+  n = C.review(n, 1, t0); assert.strictEqual(n.lapses, 2); assert(n.ease < 2.5);
+  assert(C.review(n, 4, t0).ivl < 4);                               // 何度も間違えた語は「簡単」でも4日より短い
 });
 test('完全習得は両方向で21日以上', function () {
   var r = { state: 'review', ivl: 30 }, p = { state: 'review', ivl: 10 };
