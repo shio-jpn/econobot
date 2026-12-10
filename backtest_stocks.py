@@ -88,6 +88,12 @@ def run(universe=S.UNIVERSE, sleep=0.15):
     vals = {}
     for sig, d0, sym in obs:
         vals[(sym, d0)] = val_at(data[sym][4], d0)
+    # 2026-12-10: 稼ぐ力・利益の質の順位は、同じ市場・同じ四半期の銘柄の中で出す(その時に分かっていた数字だけ)
+    grp = {}
+    for (sym, d0), v in vals.items():
+        grp.setdefault((data[sym][2], d0[:4], (int(d0[5:7]) - 1) // 3), []).append((data[sym][2], data[sym][1], v))
+    for xs in grp.values():
+        S.quality_rank(xs)
     out = []
     for sig, d0, sym in obs:
         ja, sector, mkt, rows, ts = data[sym]

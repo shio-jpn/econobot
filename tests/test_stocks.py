@@ -257,6 +257,30 @@ class DeriveTest(unittest.TestCase):
         g = next(p for p in jd["parts"] if p["key"] == "growth")
         self.assertEqual(g["score"], -1)
 
+    def test_quality_factors_opa_accr(self):
+        """2026-12-10 稼ぐ力・利益の質: 同じ市場の中での順位で点数にする。金融と年度違いは除く"""
+        ts = {"annualOperatingIncome": [["2025-12-31", 10.0]], "quarterlyTotalAssets": [["2026-09-30", 100.0]],
+              "annualNetIncome": [["2025-12-31", 8.0]], "annualOperatingCashFlow": [["2025-12-31", 12.0]]}
+        self.assertAlmostEqual(S._opa(ts), 10.0)
+        self.assertAlmostEqual(S._accr(ts), -4.0)
+        bad = dict(ts, annualOperatingCashFlow=[["2024-12-31", 12.0]])
+        self.assertIsNone(S._accr(bad))
+        vals = [("us", "半導体", {"opa": float(i), "accr": float(-i)}) for i in range(25)] + [("us", "金融", {"opa": 99.0, "accr": -99.0})]
+        S.quality_rank(vals)
+        self.assertEqual(vals[24][2]["opa_p"], 100)
+        self.assertEqual(vals[24][2]["accr_p"], 100)   # 小さい(現金が利益を上回る)ほど良い
+        self.assertEqual(vals[0][2]["opa_p"], 0)
+        self.assertIsNone(vals[25][2]["opa_p"])
+        few = [("jp", "x", {"opa": 1.0, "accr": 1.0})]
+        S.quality_rank(few)
+        self.assertIsNone(few[0][2]["opa_p"])
+        v = S.valuation(S.derive_ts(self._raw(), self._rows()))
+        v.update({"opa": 12.0, "opa_p": 90, "accr": 5.0, "accr_p": 10})
+        jd = S.judge(v, S.indicators(rows()), {}, "半導体")
+        keys = {p["key"]: p for p in jd["parts"]}
+        self.assertEqual(keys["opa"]["score"], 2)
+        self.assertEqual(keys["accr"]["score"], -2)
+
     def test_quality_flags_missing_fundamentals(self):
         good = {"A": {"val": {"pe": 10}, "judge": {"parts": [{"w": 1}] * 7}}, "B": {"val": {"pe": 20}, "judge": {"parts": [{"w": 1}] * 6}}}
         q = S.quality(good)

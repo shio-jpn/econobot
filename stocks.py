@@ -213,7 +213,9 @@ TS_TYPES = ["trailingPeRatio", "trailingForwardPeRatio", "trailingPegRatio", "tr
             "quarterlyDilutedEPS", "quarterlyTotalRevenue", "annualTotalRevenue", "annualNetIncome", "annualFreeCashFlow",
             # 2026-12-08: 上の倍率・EPS・売上が返らなくなったため、自分で倍率を計算する材料
             "quarterlyNetIncome", "trailingNetIncome", "quarterlyOrdinarySharesNumber", "annualOrdinarySharesNumber",
-            "quarterlyCommonStockEquity", "annualCommonStockEquity", "annualCashDividendsPaid"]
+            "quarterlyCommonStockEquity", "annualCommonStockEquity", "annualCashDividendsPaid",
+            # 2026-12-10: 稼ぐ力(営業利益÷総資産)と利益の質(純利益と営業キャッシュフローの差÷総資産)
+            "annualOperatingIncome", "quarterlyTotalAssets", "annualTotalAssets", "annualOperatingCashFlow"]
 FIN_SECTORS = {"金融", "銀行・金融"}
 
 
@@ -638,6 +640,43 @@ def ni_growth(ni):
     return (ni[-1][1] / back[-1][1] - 1) * 100 if back and back[-1][1] > 0 else None
 
 
+def _assets(ts):
+    xs = sorted((ts.get("quarterlyTotalAssets") or []) + (ts.get("annualTotalAssets") or []))
+    return xs[-1][1] if xs and xs[-1][1] and xs[-1][1] > 0 else None
+
+
+def _opa(ts):
+    """稼ぐ力: 直近の年の営業利益 ÷ 総資産(%)"""
+    oi, ta = _last(sorted(ts.get("annualOperatingIncome") or [])), _assets(ts)
+    return oi / ta * 100 if oi is not None and ta else None
+
+
+def _accr(ts):
+    """利益の質(会計発生高): (直近の年の純利益 − 営業キャッシュフロー) ÷ 総資産(%)。小さいほど利益が現金の裏付けを持つ"""
+    ni, cf = sorted(ts.get("annualNetIncome") or []), sorted(ts.get("annualOperatingCashFlow") or [])
+    ta = _assets(ts)
+    if not ni or not cf or not ta or ni[-1][0] != cf[-1][0]:   # 同じ年度どうしで比べる
+        return None
+    return (ni[-1][1] - cf[-1][1]) / ta * 100
+
+
+def quality_rank(vals, min_n=20):
+    """稼ぐ力・利益の質を、同じ市場の銘柄の中での順位(0〜100、大きいほど良い)にして vals に書き込む。
+    vals は [(市場, 業種, valuation の dict)]。金融は総資産の意味が違うので除く"""
+    for key, sign in (("opa", 1), ("accr", -1)):
+        g = {}
+        for mkt, sector, v in vals:
+            v[key + "_p"] = None
+            if sector not in FIN_SECTORS and v.get(key) is not None:
+                g.setdefault(mkt, []).append(v)
+        for xs in g.values():
+            if len(xs) < min_n:
+                continue
+            xs.sort(key=lambda v: v[key] * sign)
+            for i, v in enumerate(xs):
+                v[key + "_p"] = round(100 * i / (len(xs) - 1))
+
+
 def valuation(ts):
     pe_h = [x[1] for x in ts.get("trailingPeRatio", []) if x[1] is not None]
     ps_h = [x[1] for x in ts.get("trailingPsRatio", [])]
@@ -660,6 +699,7 @@ def valuation(ts):
         "pb_pct": pct_rank([x[1] for x in ts.get("trailingPbRatio", [])], _last(ts.get("trailingPbRatio"))),
         "ev_pct": pct_rank([x[1] for x in ts.get("trailingEnterprisesValueEBITDARatio", [])], _last(ts.get("trailingEnterprisesValueEBITDARatio")))
         if len(ts.get("trailingEnterprisesValueEBITDARatio") or []) >= 6 else None,
+        "opa": _opa(ts), "accr": _accr(ts),
         "ps_ev": bool(ts.get("_ps_ev")), "derived": bool(ts.get("_derived")), "adr": bool(ts.get("_adr")),
         "pe_hist": [x for x in ts.get("trailingPeRatio", []) if x[1] is not None][-24:],
     }
@@ -754,6 +794,17 @@ def judge(v, ind, sec, sector, short=None, div=None):
         elif g > 100:
             parts.append({"key": "growth", "name": "利益の伸び(参考・点数に入れない)", "score": None, "w": 0,
                           "text": f"純利益は1年で{g:+.0f}%。一時的な要因を含む可能性が大きいため、点数には入れません。"})
+    # 10〜11(2026-12-10): 稼ぐ力と利益の質。同じ市場の銘柄の中での順位。2023〜2026年の検証で、足すと60営業日後を当てる力
+    # (順位相関)が 0.078 → 0.090 に上がり、米国・日本・直近の期間のどれでも上がった。安いのに利益の質が悪い銘柄は伸びにくい
+    if v.get("opa_p") is not None:
+        s = _band(v["opa_p"], [20, 40, 60, 80], [-2, -1, 0, 1, 2])
+        add("opa", "稼ぐ力(営業利益÷総資産)", s, 1.0, f"総資産に対する営業利益は{f1(v['opa'])}%で、同じ市場の銘柄の中で上から{100 - v['opa_p']}%の位置です。"
+            + ("資産をよく利益に変えている会社は、同じ値段なら割安と読みます。" if s > 0 else "資産に比べて稼ぐ力が弱く、安さが続く理由になり得ます。" if s < 0 else "平均的な稼ぐ力です。"))
+    if v.get("accr_p") is not None:
+        s = _band(v["accr_p"], [20, 40, 60, 80], [-2, -1, 0, 1, 2])
+        add("accr", "利益の質(利益と現金の差)", s, 1.0, f"純利益と営業キャッシュフローの差は総資産の{f1(v['accr'])}%"
+            + ("(現金が利益を上回る)" if v["accr"] < 0 else "(利益が現金を上回る)") + f"で、同じ市場の銘柄の中で質の良い方から{100 - v['accr_p']}%の位置です。"
+            + ("利益が現金で裏付けられています。" if s > 0 else "利益に現金の裏付けが薄く、先で利益が減りやすい形です。" if s < 0 else "平均的な質です。"))
     sp = [p for p in parts if p.get("score") is not None and p.get("w")]   # 参考(点数に入れない)の項目は除く
     tw = sum(p["w"] for p in sp)
     score = sum(p["score"] * p["w"] for p in sp) / tw if tw else None
@@ -1130,6 +1181,7 @@ def build(universe=UNIVERSE, chart=fetch_chart, ts=fetch_ts, sleep=0.3, now=None
                 xs = [g[6][k] for g in got.values() if g[1] == sector and g[6][k] and g[6][k] > 0]
             out[k] = median(xs) if len(xs) >= 3 else None
         return out
+    quality_rank([(g[2], g[1], g[6]) for g in got.values()])
     stocks, index = {}, []
     for sym, (ja, sector, mkt, meta, rows, ind, val) in got.items():
         sec = sec_med(sector, mkt)
