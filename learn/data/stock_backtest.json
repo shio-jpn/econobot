@@ -10,114 +10,154 @@
  "labels": {
   "割安": {
    "ex20": {
-    "n": 407,
-    "avg": 1.11,
-    "med": 0.37,
-    "hit": 53
+    "n": 307,
+    "avg": 1.16,
+    "med": 0.46,
+    "hit": 54
    },
    "ex60": {
-    "n": 390,
-    "avg": 2.05,
-    "med": 0.98,
-    "hit": 52
+    "n": 301,
+    "avg": 2.64,
+    "med": 1.86,
+    "hit": 55
    }
   },
   "やや割安": {
    "ex20": {
-    "n": 425,
-    "avg": 1.48,
-    "med": 0.37,
-    "hit": 52
+    "n": 486,
+    "avg": 1.62,
+    "med": 0.54,
+    "hit": 53
    },
    "ex60": {
-    "n": 420,
-    "avg": 4.64,
-    "med": 3.01,
-    "hit": 57
+    "n": 481,
+    "avg": 3.1,
+    "med": 2.43,
+    "hit": 55
    }
   },
   "妥当": {
    "ex20": {
-    "n": 544,
-    "avg": 0.61,
-    "med": 0.03,
-    "hit": 30
+    "n": 645,
+    "avg": 0.69,
+    "med": -0.29,
+    "hit": 31
    },
    "ex60": {
-    "n": 538,
-    "avg": 1.68,
-    "med": 1.23,
-    "hit": 16
+    "n": 643,
+    "avg": 3.08,
+    "med": 1.65,
+    "hit": 15
    }
   },
   "やや割高": {
    "ex20": {
-    "n": 452,
-    "avg": 0.86,
-    "med": -0.65,
+    "n": 544,
+    "avg": 0.51,
+    "med": -0.75,
     "hit": 54
    },
    "ex60": {
-    "n": 445,
-    "avg": 2.56,
-    "med": 1.05,
-    "hit": 48
+    "n": 543,
+    "avg": 1.34,
+    "med": 0.43,
+    "hit": 50
    }
   },
   "割高": {
    "ex20": {
-    "n": 502,
-    "avg": -0.59,
-    "med": -1.0,
-    "hit": 54
+    "n": 363,
+    "avg": -0.99,
+    "med": -1.2,
+    "hit": 55
    },
    "ex60": {
-    "n": 494,
-    "avg": -1.51,
-    "med": -3.03,
-    "hit": 58
+    "n": 363,
+    "avg": -2.18,
+    "med": -3.48,
+    "hit": 59
    }
   }
  },
  "factors": {
-  "ev": {
+  "accr": {
    "ex20": {
-    "n": 1725,
-    "ic": 0.036,
-    "cheap_avg": 0.82,
-    "cheap_n": 706,
-    "rich_avg": 0.24,
-    "rich_n": 680,
-    "spread": 0.58
+    "n": 2008,
+    "ic": 0.024,
+    "cheap_avg": 1.06,
+    "cheap_n": 810,
+    "rich_avg": -0.17,
+    "rich_n": 801,
+    "spread": 1.22
    },
    "ex60": {
-    "n": 1683,
-    "ic": 0.029,
-    "cheap_avg": 2.6,
-    "cheap_n": 684,
-    "rich_avg": 0.93,
-    "rich_n": 667,
-    "spread": 1.67
+    "n": 1995,
+    "ic": 0.038,
+    "cheap_avg": 3.1,
+    "cheap_n": 803,
+    "rich_avg": 0.59,
+    "rich_n": 798,
+    "spread": 2.52
+   }
+  },
+  "ev": {
+   "ex20": {
+    "n": 1726,
+    "ic": 0.035,
+    "cheap_avg": 0.82,
+    "cheap_n": 706,
+    "rich_avg": 0.25,
+    "rich_n": 681,
+    "spread": 0.57
+   },
+   "ex60": {
+    "n": 1712,
+    "ic": 0.026,
+    "cheap_avg": 2.52,
+    "cheap_n": 698,
+    "rich_avg": 1.1,
+    "rich_n": 676,
+    "spread": 1.42
    }
   },
   "growth": {
    "ex20": {
-    "n": 1463,
+    "n": 1464,
     "ic": 0.025,
     "cheap_avg": 0.63,
     "cheap_n": 571,
-    "rich_avg": 0.69,
-    "rich_n": 785,
-    "spread": -0.06
+    "rich_avg": 0.73,
+    "rich_n": 786,
+    "spread": -0.11
    },
    "ex60": {
-    "n": 1447,
-    "ic": 0.046,
-    "cheap_avg": 2.28,
-    "cheap_n": 563,
-    "rich_avg": 1.29,
-    "rich_n": 779,
-    "spread": 0.98
+    "n": 1455,
+    "ic": 0.044,
+    "cheap_avg": 2.21,
+    "cheap_n": 568,
+    "rich_avg": 1.31,
+    "rich_n": 781,
+    "spread": 0.89
+   }
+  },
+  "opa": {
+   "ex20": {
+    "n": 2049,
+    "ic": -0.018,
+    "cheap_avg": 0.38,
+    "cheap_n": 846,
+    "rich_avg": 1.04,
+    "rich_n": 794,
+    "spread": -0.66
+   },
+   "ex60": {
+    "n": 2035,
+    "ic": 0.008,
+    "cheap_avg": 1.96,
+    "cheap_n": 839,
+    "rich_avg": 2.57,
+    "rich_n": 792,
+    "spread": -0.62
    }
   },
   "pb": {
@@ -131,13 +171,13 @@
     "spread": 0.68
    },
    "ex60": {
-    "n": 1111,
-    "ic": 0.017,
-    "cheap_avg": 2.02,
-    "cheap_n": 500,
-    "rich_avg": -0.31,
-    "rich_n": 486,
-    "spread": 2.32
+    "n": 1135,
+    "ic": 0.014,
+    "cheap_avg": 1.99,
+    "cheap_n": 515,
+    "rich_avg": -0.23,
+    "rich_n": 495,
+    "spread": 2.22
    }
   },
   "pb_hist": {
@@ -151,79 +191,79 @@
     "spread": 3.21
    },
    "ex60": {
-    "n": 766,
-    "ic": 0.263,
-    "cheap_avg": 6.12,
-    "cheap_n": 371,
-    "rich_avg": -3.85,
-    "rich_n": 235,
-    "spread": 9.97
+    "n": 790,
+    "ic": 0.27,
+    "cheap_avg": 6.34,
+    "cheap_n": 381,
+    "rich_avg": -4.01,
+    "rich_n": 247,
+    "spread": 10.35
    }
   },
   "pe_hist": {
    "ex20": {
-    "n": 2189,
+    "n": 2190,
     "ic": 0.076,
     "cheap_avg": 1.14,
     "cheap_n": 819,
-    "rich_avg": -0.0,
-    "rich_n": 1011,
-    "spread": 1.14
+    "rich_avg": 0.03,
+    "rich_n": 1012,
+    "spread": 1.11
    },
    "ex60": {
-    "n": 2152,
-    "ic": 0.043,
-    "cheap_avg": 2.82,
-    "cheap_n": 801,
-    "rich_avg": 0.79,
-    "rich_n": 998,
-    "spread": 2.03
+    "n": 2177,
+    "ic": 0.042,
+    "cheap_avg": 2.79,
+    "cheap_n": 808,
+    "rich_avg": 0.8,
+    "rich_n": 1011,
+    "spread": 1.99
    }
   },
   "pe_sector": {
    "ex20": {
-    "n": 2093,
-    "ic": 0.05,
-    "cheap_avg": 1.13,
-    "cheap_n": 902,
+    "n": 2094,
+    "ic": 0.051,
+    "cheap_avg": 1.14,
+    "cheap_n": 903,
     "rich_avg": 0.24,
     "rich_n": 890,
-    "spread": 0.89
+    "spread": 0.9
    },
    "ex60": {
-    "n": 2056,
-    "ic": 0.063,
+    "n": 2081,
+    "ic": 0.058,
     "cheap_avg": 2.96,
-    "cheap_n": 881,
-    "rich_avg": 0.63,
-    "rich_n": 879,
-    "spread": 2.32
+    "cheap_n": 894,
+    "rich_avg": 0.72,
+    "rich_n": 886,
+    "spread": 2.24
    }
   },
   "ps_hist": {
    "ex20": {
-    "n": 1208,
-    "ic": -0.007,
-    "cheap_avg": 0.81,
-    "cheap_n": 464,
-    "rich_avg": 0.69,
-    "rich_n": 513,
-    "spread": 0.13
+    "n": 1221,
+    "ic": -0.005,
+    "cheap_avg": 0.84,
+    "cheap_n": 468,
+    "rich_avg": 0.65,
+    "rich_n": 518,
+    "spread": 0.19
    },
    "ex60": {
-    "n": 1165,
-    "ic": 0.047,
-    "cheap_avg": 3.01,
-    "cheap_n": 444,
+    "n": 1207,
+    "ic": 0.049,
+    "cheap_avg": 3.02,
+    "cheap_n": 462,
     "rich_avg": 0.03,
-    "rich_n": 496,
-    "spread": 2.98
+    "rich_n": 515,
+    "spread": 2.99
    }
   }
  },
  "score_ic": {
-  "ex20": 0.067,
-  "ex60": 0.071
+  "ex20": 0.074,
+  "ex60": 0.079
  },
- "updated": "2026-12-08T13:41+09:00"
+ "updated": "2026-12-11T00:57+09:00"
 }
