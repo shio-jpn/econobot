@@ -413,6 +413,7 @@
     el.innerHTML = head +
       '<div class="card flash">' +
       '<div>' + (isNew ? '<span class="tag">新しい語</span>' : c.state === 'review' ? '<span class="tag">復習</span>' : '<span class="tag warn">' + (c.state === 'relearning' ? '学び直し' : '学習中') + '</span>') +
+      (c.lapses ? '<span class="tag warn" title="間違えた回数が多い語ほど、次に出るまでの間隔を短くしています">✕' + c.lapses + '回 → 間隔 ×' + C.missFactor(c.lapses).toFixed(1) + '</span>' : '') +
       '<span class="tag">' + (cloze ? '穴埋め（使える？）' : isP ? '日→英（言える？）' : '英→日（わかる？）') + '</span><span class="muted small">' + esc(stageName(w.stage)) + '</span></div>' +
       front +
       (isP ? '<input type="text" id="ans" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="' + (train() ? '口パクで言ってから、つづりを入力してください' : '英語を入力（または口で言ってから「答え」を押す）') + '" style="margin-top:14px;text-align:center">' : '') +
@@ -471,7 +472,7 @@
       '<p class="muted small">' + filt.length + '語</p><table><tr><th>英語</th><th>意味</th><th>状態</th></tr>' +
       filt.slice(0, 400).map(function (r) {
         return '<tr><td><a href="javascript:void 0" data-say="' + esc(r.w.en) + '">' + esc(r.w.en) + '</a></td><td>' + esc(r.w.ja) + '</td><td class="small">' +
-          ['未', '学習中', '定着中', '完全習得'][r.lv] + (r.r && r.r.state === 'review' ? '<br><span class="muted">' + Math.round(r.r.ivl) + '日' + (r.p && r.p.state === 'review' ? '/' + Math.round(r.p.ivl) + '日' : '') + '</span>' : '') + '</td></tr>';
+          ['未', '学習中', '定着中', '完全習得'][r.lv] + (((r.r && r.r.lapses) || 0) + ((r.p && r.p.lapses) || 0) ? ' <span class="small" style="color:var(--warn)">✕' + (((r.r && r.r.lapses) || 0) + ((r.p && r.p.lapses) || 0)) + '</span>' : '') + (r.r && r.r.state === 'review' ? '<br><span class="muted">' + Math.round(r.r.ivl) + '日' + (r.p && r.p.state === 'review' ? '/' + Math.round(r.p.ivl) + '日' : '') + '</span>' : '') + '</td></tr>';
       }).join('') + '</table>' + (filt.length > 400 ? '<p class="muted small">最初の400語を表示しています</p>' : '') + '</div>';
     $('#f').onchange = function () { S._f = this.value; wordList(el); };
     el.querySelectorAll('[data-say]').forEach(function (a) { a.onclick = function () { speak(a.dataset.say); }; });
