@@ -340,7 +340,7 @@
   }
   K.mkt.load().then(function (d) { MK = d; mkReady = true; patchMK(); renderStrip(); if (curName === 'home' || curName === 'market' || curName === 'drill' || curName === 'outlook') route(); });
   var AN = null, anReady = false;
-  K.mkt.loadAnalysis().then(function (d) { AN = d; anReady = true; patchMK(); renderStrip(); if (['why', 'data', 'plan', 'outlook', 'home', 'track', 'market'].indexOf(curName) >= 0) route(); });
+  K.mkt.loadAnalysis().then(function (d) { AN = d; anReady = true; patchMK(); renderStrip(); if (['why', 'data', 'plan', 'outlook', 'home', 'track', 'market', 'news'].indexOf(curName) >= 0) route(); });
   /* 開いたままのページにも毎日のデータ更新を取り込む: 5分ごとと、画面に戻った時に読み直し、
      更新時刻(updated)が変わっていれば電光掲示板と今の画面を描き直す */
   var DATA_PAGES = { home: 1, market: 1, why: 1, data: 1, plan: 1, outlook: 1, track: 1, news: 1 };
@@ -1047,7 +1047,8 @@
     if (!k || !k.verdict) return '';
     var bad = k.verdict === 'データと食い違い', weak = k.verdict === '根拠が薄い' || k.verdict === 'ニュースだけ';
     return '<p class="sub check-v"><span class="pill ' + (bad ? 'down' : weak ? 'flat' : 'up') + '">裏取り: ' + esc(k.verdict) + '</span>' +
-      (k.notes && k.notes.length ? ' ' + k.notes.map(esc).join(' / ') : weak ? ' データで確かめられていない要因です。割り引いて読んでください。' : '') + '</p>';
+      (k.notes && k.notes.length ? ' ' + k.notes.map(esc).join(' / ') : weak ? ' データで確かめられていない要因です。割り引いて読んでください。' : '') + '</p>' +
+      (k.basis ? '<p class="sub check-v">報道と値動きの照合: ' + esc(k.basis) + '</p>' : '');
   }
   function mktInner(m) {
     if (!m) return '';
@@ -1793,6 +1794,16 @@
     return '<li>' + (x.title ? '<strong>' + esc(x.title) + '</strong>' : '') + '<p>' + esc(x.text) + '</p>' +
       (x.why ? '<p class="sub"><b>なぜ:</b> ' + esc(x.why) + '</p>' : '') + (x.effect ? '<p class="sub"><b>影響:</b> ' + esc(x.effect) + '</p>' : '') + srcLinks(x.sources) + '</li>';
   }
+  // 「なぜ動いたか」の分析の結論(集めた記事と値動きを突き合わせて、何が本当の原因だったか)。ニュースの更新から1日以内のものだけ
+  function whyConclusion(N) {
+    var c = AN && AN.ai && AN.ai.ok && AN.ai.chief, rc = c && c.root_cause && c.root_cause.summary;
+    if (!rc || !AN.updated || !N.updated) return '';
+    if (Math.abs(new Date(N.updated) - new Date(AN.updated)) > 86400000) return '';
+    var lead = AN.ai.attribution && AN.ai.attribution.themes && AN.ai.attribution.themes[0];
+    return '<p><b>分析の結論(報道と値動きの照合より):</b> ' + esc(firstS(rc)) + '</p>' +
+      (lead ? '<p class="sub">いちばん裏付けのあるテーマ: ' + esc(lead.name) + '(総括記事 ' + lead.wraps + '/' + lead.wraps_total + '本・記事 ' + lead.articles + '本' + (lead.data && lead.data.length ? '・値動き ' + esc(lead.data.slice(0, 2).join('、')) : '') + ')</p>' : '') +
+      '<p class="sub"><a href="#why">なぜ動いたか(詳しい分析) ›</a></p>';
+  }
   function viewNews() {
     // 中身は EconoBot(株式に関わる経済ニュースを複数の報道機関から日本語で要約)。見た目はアプリのほかの画面と同じ。
     // 指数などの数値は載せない(数値は上の看板・データの画面にある。2026-11-30 Shio)
@@ -1814,7 +1825,7 @@
     // 1. 今日の要点
     if (e) {
       h += '<section class="brief"><h2>' + ico('doc') + '今日の要点<span class="h-r sub">' + esc(agoText(e.summary_at || N.updated)) + '</span></h2>' + (e.headline ? '<p class="why-head">' + esc(e.headline) + '</p>' : '') +
-        (M.move ? '<p><b>相場の動きの理由(報道より):</b> ' + esc(M.move.text) + '</p>' + srcLinks(M.move.sources) : '') +
+        (M.move ? '<p><b>相場の動きの理由(報道より):</b> ' + esc(M.move.text) + '</p>' + srcLinks(M.move.sources) : '') + whyConclusion(N) +
         '<ol class="nw-kp">' + (e.key_points || []).map(function (k) {
           var L = CAT_LINK[k.category];
           return '<li><span class="pill flat">' + esc(k.category || 'その他') + '</span> <b>' + esc(k.text) + '</b>' + (k.detail ? '<p class="kp-detail">' + esc(k.detail) + '</p>' : '') + (k.why ? '<p class="sub">' + (k.detail ? '<b>なぜ・影響:</b> ' : '') + esc(k.why) + '</p>' : '') + srcLinks(k.sources) + (L ? '<p class="sub"><a href="#' + L[0] + '">' + L[1] + ' ›</a></p>' : '') + '</li>';

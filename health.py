@@ -90,6 +90,8 @@ def check_analysis(a, now, r, max_age_h=30, since=None):
         cv = ai.get("coverage") or {}
         if cv.get("missed_after"):   # 2026-12-11: 改訂の後も重要な出来事に触れていない
             r.warn(area, f"重要な出来事{len(cv['missed_after'])}件を分析が扱っていない: " + " / ".join(cv["missed_after"][:2])[:200])
+        if cv.get("lead_after"):   # 報道と値動きの両方で最も裏付けのあるテーマが、改訂の後も主因に無い
+            r.warn(area, f"最も裏付けのあるテーマ「{cv['lead_after']}」が主因に入っていない")
         if cv.get("targets") and not cv.get("hunted") and not ai.get("reused_from"):
             r.warn(area, f"大きく動いた{len(cv['targets'])}件の理由のニュースを1本も取れなかった(検索の失敗)")
         c = ai.get("chief") or {}

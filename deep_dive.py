@@ -1216,6 +1216,7 @@ def _dedupe(arts):
 
 NEWS_MAX = 45          # AIに渡す記事の上限(重要度の高い順。市場の総括記事は別枠)
 NEWS_KEYS = []         # 直近の news_block が選んだ「重要な出来事」[{n, nums, title, names}](改訂の判定に使う)
+NEWS_NUMBERED = []     # 直近の news_block の番号と記事 [(番号, 記事)](原因の照合に使う)
 
 
 def _art_line(n, a, width=220, tags=""):
@@ -1251,12 +1252,21 @@ def news_block(out, saved=None, wraps=None, hunted=None, targets=None):
     outが無い時(取り直し)は保存した行を使い、値動きから探した記事と市場の総括記事を続きの番号で足す"""
     import news_rank as R
     NEWS_KEYS.clear()
+    NEWS_NUMBERED.clear()
     hunted, targets = list(hunted or []), list(targets or [])
     if not out:
         if not saved:
             return "(ニュースは取得できませんでした)", []
         lines = list(saved)
         n0 = max([int(m.group(1)) for m in (re.match(r"N(\d+) ", x) for x in lines) if m] or [0])
+        wrap = False
+        for x in lines:   # 保存した行から、番号と記事を戻す(原因の照合に使う)
+            wrap = wrap or x.startswith("■市場の総括")
+            m = re.match(r"N(\d+) \(([^,]*), [^)]*\)(?: \[([^\]]*)\])? (.*)$", x)
+            if m:
+                t, _, d = m.group(4).partition(" — ")
+                NEWS_NUMBERED.append((int(m.group(1)), {"title": t, "description": d, "source": m.group(2),
+                                                         "topic": "市場の総括" if wrap else None}))
         seen = {_title_key({"title": re.sub(r"^N\d+ \([^)]*\)(?: \[[^\]]*\])? ", "", x).split(" — ")[0]}) for x in lines}
         extra = [a for a in R.rank(_dedupe(hunted), targets) if _title_key(a) not in seen]
         n = n0
@@ -1268,6 +1278,7 @@ def news_block(out, saved=None, wraps=None, hunted=None, targets=None):
                     break
                 n += 1
                 lines.append(_art_line(n, a, 300, _tags(a)))
+                NEWS_NUMBERED.append((n, a))
         if wraps:
             lines.append("■市場の総括記事(その日の値動きの理由。主因の裏取りに使う)")
             for a in _dedupe(wraps):
@@ -1275,6 +1286,7 @@ def news_block(out, saved=None, wraps=None, hunted=None, targets=None):
                     continue
                 n += 1
                 lines.append(_art_line(n, a, 300))
+                NEWS_NUMBERED.append((n, dict(a, topic="市場の総括")))
         return "\n".join(lines), lines
     econ, major = out.get("econ") or {}, out.get("major") or {}
     lines, texts = [], []
@@ -1317,7 +1329,8 @@ def news_block(out, saved=None, wraps=None, hunted=None, targets=None):
             n += 1
             lines.append(_art_line(n, a, 300))
             texts.append(f"{a.get('title', '')} — {(a.get('description') or '')[:300]}")
-            numbered.append((n, a))
+            numbered.append((n, dict(a, topic="市場の総括")))
+    NEWS_NUMBERED.extend(numbered)
     common = {x.lower() for t in targets for x in t.get("names") or []}
     for i, a in enumerate(keys, 1):
         NEWS_KEYS.append({"n": i, "nums": R.story_nums(a, numbered, targets), "title": a.get("title", ""),
@@ -1340,6 +1353,9 @@ COMMON = """あなたは米国株と日本株の両方を扱う、実績のあ�
 - 『重要な出来事』は、その日の値動きと関係があるかを必ず確かめる。関係があれば、主因やきっかけに具体的な名前(会社名・計画・政策・指標)で書き、
   「AI投資への不透明感」のような抽象的な言葉だけで済ませない(例: 「AIデータセンターの建設停止で資金繰りへの不安が広がった」)。関係が無いと判断したら、なぜ関係が無いかを書く
 - 『大きく動いた銘柄・業種・市場』は、なぜ動いたかを記事で確かめる。記事が無いものは推測と書く
+- 『原因の照合』は、集めた記事(特に市場の総括記事)が挙げた理由と、実際の値動きを、テーマごとに突き合わせた表。何が本当に原因だったかは、
+  この表を出発点に決める。報道が多くても値動きが合わないテーマ(例: 利上げ観測と書かれているのに利回りが動いていない)は重みを下げ、
+  報道と値動きの両方で裏付けのあるテーマを主因に置く。順位を変える時は、データで理由を書く
 - 断定的な売買の推奨はしない
 構造分析の原則(すべての原因・論点・業種・需給・作戦・見通しで使う):
 - 「リスク回避」「過熱感」「懸念」「内部要因」「需給の悪化」のような名前で説明を止めない。名前を付けたら、必ず「なぜそれが起きたのか」をさらに問う
@@ -1560,17 +1576,29 @@ def _chief_prompt(data_txt, news_txt, passes, rules, issues=None, draft=None):
     return p + "\n\n■データ\n" + data_txt + "\n\n■ニュース\n" + news_txt
 
 
+ATT = {}   # 直近の run_ai の原因の照合(改訂の指摘を作るため)
+
+
 def miss_issues(miss):
-    """取りこぼした重要な出来事を、改訂の指摘の形にする"""
-    return [{"where": "主因・きっかけ", "problem": f"重要な出来事「{k['title'][:80]}」(N{k['n']})を検討していない",
-             "fix": "この出来事がその日の値動きと関係するかを確かめ、関係があれば主因かきっかけに具体的な名前で書き、根拠にその番号を入れる。"
-                    "関係が無ければ、なぜ関係が無いかを一言書き、根拠にその番号を入れる"} for k in miss]
+    """取りこぼした重要な出来事と、主因に無い「最も裏付けのあるテーマ」を、改訂の指摘の形にする"""
+    import attribution as A
+    out = []
+    for k in miss:
+        if k.get("lead"):
+            if ATT.get("att"):
+                out.append(A.lead_issue(ATT["att"], k["lead"]))
+            continue
+        out.append({"where": "主因・きっかけ", "problem": f"重要な出来事「{k['title'][:80]}」(N{k['n']})を検討していない",
+                    "fix": "この出来事がその日の値動きと関係するかを確かめ、関係があれば主因かきっかけに具体的な名前で書き、根拠にその番号を入れる。"
+                           "関係が無ければ、なぜ関係が無いかを一言書き、根拠にその番号を入れる"})
+    return out
 
 
 def _review_prompt(data_txt, news_txt, draft, evid="", flags=None, miss=None):
     extra = ""
     if miss:
-        extra += "\n■分析が触れていない重要な出来事(必ず issues に入れる)\n" + "\n".join(f"- N{k['n']}: {k['title']}" for k in miss)
+        extra += "\n■分析が触れていない重要な出来事・テーマ(必ず issues に入れる)\n" + "\n".join(
+            f"- {i['problem']}" for i in miss_issues(miss))
     if evid:
         extra += ("\n■主因ごとの根拠(データは実際の動き、ニュースは本文)。一つずつ確かめる: ニュースの本文が本当にその主因を述べているか、"
                   "データの向きが主因の向き(上昇要因・下落要因)と合うか、ニュースだけに頼る主因で金利・為替などのデータが逆を示していないか。"
@@ -1866,6 +1894,19 @@ def run_ai(feat, sigs, rules, macro, out, contrib=None, movers=None, saved_news=
     news_txt, news_texts = news_block(out, saved_news, wraps, hunted, targets)
     keys = [dict(k) for k in NEWS_KEYS]
     coverage = {"targets": [t["label"] for t in targets], "hunted": len(hunted), "keys": [k["title"] for k in keys]}
+    import attribution as A
+    att = None
+    ATT.clear()
+    try:   # 2026-12-11: 原因の照合(集めた記事と値動きを、テーマごとに突き合わせる)。AIはこの表から主因の順位を決める
+        att = A.attribute(list(NEWS_NUMBERED), feat, contrib, targets, keys)
+        ATT["att"] = att
+        att_txt = A.text(att)
+        if att_txt:
+            news_txt += "\n" + att_txt
+            print("  原因の照合: " + " / ".join(f"{t['name']}({t['score']})" for t in att["themes"][:4]) +
+                  (f" → 最も裏付けのあるテーマ: {A.NAME[att['lead']]}" if att.get("lead") else ""))
+    except Exception as e:
+        print(f"  [WARN] 原因の照合に失敗: {type(e).__name__}: {e}")
     if keys:
         print("  重要な出来事: " + " / ".join(k["title"][:50] for k in keys))
     allowed = allowed_numbers(feat, sigs, macro, news_texts, contrib, movers, flow, strat, st)
@@ -1914,6 +1955,10 @@ def run_ai(feat, sigs, rules, macro, out, contrib=None, movers=None, saved_news=
         coverage["missed_before"] = len(miss)
         if miss:
             print(f"  取りこぼし: 重要な出来事 {len(miss)}件に触れていない → " + " / ".join(k["title"][:40] for k in miss))
+        lead = A.lead_missing(draft, att)
+        if lead:   # 報道と値動きの両方で最も裏付けのあるテーマが主因に無い → 取りこぼしと同じく改訂させる
+            miss = miss + [{"lead": lead}]
+            print(f"  原因の照合: 最も裏付けのある「{A.NAME[lead]}」が主因に無い → 改訂させる")
         if flags:
             print(f"  裏取り: データと食い違う方向の記述 {len(flags)}件 → " + " / ".join(f"{f['where']}: {f['claim']}" for f in flags[:4]))
         try:
@@ -1953,6 +1998,8 @@ def run_ai(feat, sigs, rules, macro, out, contrib=None, movers=None, saved_news=
         print(f"  [WARN] 深掘り分析: チーフの主因・根本の原因の段が空({', '.join(empty_parts(chief))})")
     result = {"ok": chief is not None, "passes": passes, "errors": errors, "steps": steps, "labels": labels,
               "news": news_txt.split("\n")[:150], "coverage": coverage}
+    if att:
+        result["attribution"] = att
     if chief is not None:
         result["chief"] = clean_chief(chief, allowed, known, dropped)
         result["chief"]["playbook"]["rule"] = list(RULE_LINES)   # 規則の判定はプログラムの文をそのまま出す
@@ -1963,6 +2010,14 @@ def run_ai(feat, sigs, rules, macro, out, contrib=None, movers=None, saved_news=
             verify_info.update({"after": len(after), "flags": after[:6]})
             left = R.missed(result["chief"], keys)
             coverage["missed_after"] = [k["title"] for k in left]
+            if att:
+                la = A.lead_missing(result["chief"], att)
+                coverage["lead_after"] = A.NAME[la] if la else None
+                for m in ("us", "jp"):   # 主因ごとに、合うテーマの報道と値動きの集計を添える(画面の「裏取り」)
+                    for c in (result["chief"].get(m) or {}).get("causes") or []:
+                        b = A.basis(c, att)
+                        if b and isinstance(c.get("check"), dict):
+                            c["check"]["basis"] = b
             if left:
                 print(f"  [WARN] 取りこぼし: 改訂の後も重要な出来事 {len(left)}件に触れていない")
             if after:
