@@ -141,7 +141,7 @@ TRUSTED_DOMAINS = [
     "ft.com", "cnbc.com", "nytimes.com", "washingtonpost.com", "npr.org",
     "marketwatch.com", "barrons.com", "economist.com",
     "federalreserve.gov", "bls.gov", "bea.gov", "treasury.gov", "whitehouse.gov",
-    "nikkei.com", "nhk.or.jp",   # 日本の報道(2026-11-30 Shio「BBC・ロイター通信・日本経済新聞などから」)
+    "nikkei.com", "nhk.or.jp", "bloomberg.co.jp",   # 日本の報道(bloomberg.co.jp はブルームバーグの日本語版。2026-12-11 値動きの理由の検索で使う)(2026-11-30 Shio「BBC・ロイター通信・日本経済新聞などから」)
 ]
 
 
@@ -225,6 +225,8 @@ def _rss_items(xml_bytes, source):
             if se is not None and se.get("url"):
                 a["src_url"] = se.get("url")
                 name = (se.text or "").strip()
+                if name:
+                    a["publisher"] = name   # 元の媒体の名前(値動きから探した記事の出典に使う)
                 if name and title.endswith(" - " + name):
                     a["title"] = title[: -len(" - " + name)].strip()
                 if a["description"].startswith(a["title"][:30]):
@@ -547,15 +549,17 @@ def _numbered(articles):
 
 
 def usable_econ_articles(articles):
-    """経済用にAIへ渡す記事(セール情報等を除いたもの)。番号はこの並びの1始まり"""
-    return [a for a in articles if a.get("title") and not _NOISE_RE.search(a["title"])]
+    """経済用にAIへ渡す記事(セール情報・生活相談のコラム等を除いたもの)。番号はこの並びの1始まり"""
+    import news_rank
+    return [a for a in articles if a.get("title") and not _NOISE_RE.search(a["title"]) and not news_rank.is_noise(a)]
 
 
 _DISCLOSURE_RE = re.compile(r"\[\d{3}[0-9A-Z]\][：:]|上場に伴う|のお知らせ$")   # 日経の適時開示(主要ニュースにも入れない)
 
 
 def usable_major_articles(articles):
-    return [a for a in articles if a.get("title") and not _DISCLOSURE_RE.search(a["title"])]
+    import news_rank
+    return [a for a in articles if a.get("title") and not _DISCLOSURE_RE.search(a["title"]) and not news_rank.is_noise(a)]
 
 
 _SRC_ARRAY = {"type": "ARRAY", "items": {"type": "INTEGER"}}

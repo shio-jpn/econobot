@@ -87,6 +87,11 @@ def check_analysis(a, now, r, max_age_h=30, since=None):
         vf = ai.get("verify") or {}
         if vf.get("after"):   # 2026-12-11: 改訂の後もデータと逆の方向の記述が残った
             r.warn(area, f"データと食い違う記述が{vf['after']}件残った: " + " / ".join(f"{x.get('where')}: {x.get('claim')}" for x in (vf.get("flags") or [])[:3])[:200])
+        cv = ai.get("coverage") or {}
+        if cv.get("missed_after"):   # 2026-12-11: 改訂の後も重要な出来事に触れていない
+            r.warn(area, f"重要な出来事{len(cv['missed_after'])}件を分析が扱っていない: " + " / ".join(cv["missed_after"][:2])[:200])
+        if cv.get("targets") and not cv.get("hunted") and not ai.get("reused_from"):
+            r.warn(area, f"大きく動いた{len(cv['targets'])}件の理由のニュースを1本も取れなかった(検索の失敗)")
         c = ai.get("chief") or {}
         if not (c.get("headline") and (c.get("root_cause") or {}).get("summary")):
             r.bad(area, "見出しか根本の原因が空")

@@ -1,0 +1,388 @@
+"""重要なニュースを逃さないための選別(2026-12-11 Shio「影響の大きい経済ニュースやトピックを逃さないように」)
+
+12/10 の米国株の急落は、エヌビディアが出資するNscaleがAIデータセンターの建設を止めたことがきっかけだったが、
+分析に渡した記事は「新しい順に14本」で、生活相談のコラムや重複が枠を埋め、この記事が入っていなかった。そこで:
+
+1. 値動きから探す: 大きく動いた銘柄・業種・金利などごとに、その日のニュースを個別に検索する(hunt_queries / fetch_hunt)
+2. 雑音を外す: 生活相談・人生相談のコラム、セール情報などは使わない(is_noise)
+3. 重要度で並べる: 値動きの大きい銘柄の名前・市場を動かす言葉・複数の媒体が報じたか、で点を付ける(score / rank)
+4. 同じ出来事をまとめる: 似た見出しは1つの出来事にまとめ、何社が報じたかを数える(cluster)
+5. 必ず検討させる: 点の高い出来事を「重要な出来事」として先頭に出し、分析で触れていなければ改訂させる(key_events / missed)
+"""
+import math
+import re
+import urllib.parse
+from datetime import datetime, timedelta, timezone
+
+# ---------- 雑音 ----------
+# 生活相談・人生相談のコラム(MarketWatch の「I'm 55, inherited ...」「My brother stole ...」など)、セール情報、スポーツ等
+_NOISE = re.compile(
+    r"\bI['’]m \d{2}\b|\bwe['’]re (?:in our )?\d{2}s?\b|\bmy (?:wife|husband|brother|sister|mother|mom|father|dad|son|daughter|"
+    r"kids?|boyfriend|girlfriend|partner|ex|parents?|stepmother|stepfather|in-laws?|fianc[eé]e?|family|friend|neighbor|boss)\b|"
+    r"\bshould (?:I|we) \b|\bdon['’]t let this happen\b|\bmoneyist\b|\bdear (?:quentin|abby)\b|\bhoroscope|\brecipe|"
+    r"\bbest (?:credit cards?|savings accounts?|cd rates|mortgage rates)\b|\bdeals?\b|\bprime day\b|\bcoupon|\bgift guide|"
+    r"\bon sale\b|\bnfl\b|\bnba\b|\bmlb\b|\bsuper bowl\b|\bwordle\b|\bcrossword\b|"
+    r"人生相談|お悩み|レシピ|占い|プレゼント|セール|\[\d{3}[0-9A-Z]\][：:]|のお知らせ$",
+    re.IGNORECASE,
+)
+
+
+def is_noise(a):
+    return bool(_NOISE.search(f"{a.get('title', '')} {a.get('description', '')[:160]}"))
+
+
+# ---------- 市場を動かす言葉 ----------
+# 強い(出来事そのもの): 政策・指標・企業の決定・事故・規制など
+_STRONG = re.compile(
+    r"rate hike|rate cut|hikes? rates|cuts? rates|fomc|\bfed\b|powell|warsh|inflation|\bcpi\b|\bpce\b|payrolls?|jobs report|jobless|"
+    r"tariffs?|sanctions?|export (?:ban|control|curbs?|restrictions?)|\bban(?:s|ned)?\b|war\b|invasion|missile|ceasefire|"
+    r"default|bankrupt|chapter 11|downgrade|upgrade|guidance|forecast|outlook|earnings|results|profit warning|"
+    r"halt(?:s|ed)?|pause[sd]?|suspend(?:s|ed)?|delay(?:s|ed)?|cancel(?:s|led|ed)?|scrap(?:s|ped)?|"
+    r"probe|investigation|antitrust|lawsuit|sues?|recall|layoffs?|job cuts|"
+    r"data cent(?:er|re)s?|financing|capex|spending|funding|debt|bond sale|"
+    r"opec|merger|acquire[sd]?|acquisition|takeover|buyback|stake|ipo\b|"
+    r"shutdown|election|resign(?:s|ed)?|ceo\b|"
+    r"利上げ|利下げ|日銀|植田|FRB|物価|消費者物価|雇用統計|関税|制裁|輸出規制|決算|業績|下方修正|上方修正|"
+    r"停止|中止|延期|凍結|規制|買収|合併|提携|破綻|格下げ|格上げ|増資|自社株買い|辞任|選挙|解散",
+    re.IGNORECASE,
+)
+# 弱い(市場の話であること)
+_MARKET = re.compile(
+    r"stocks?|shares|market|wall street|nasdaq|s&p|dow\b|yields?|treasur|dollar|\byen\b|oil|crude|gold|bitcoin|"
+    r"investors?|traders?|selloff|sell-off|rally|plunge|tumble|slump|surge|soar|"
+    r"株|日経平均|TOPIX|相場|円相場|円安|円高|利回り|国債|原油|金価格|急落|急騰|続落|反落|続伸|反発",
+    re.IGNORECASE,
+)
+_TIER1 = ("reuters", "bloomberg", "wall street journal", "wsj", "financial times", "ft", "日本経済新聞", "nikkei", "cnbc",
+          "associated press", "ap news", "barron")
+
+_SUFFIX = re.compile(r",?\s+(?:inc\.?|incorporated|corporation|corp\.?|co\.?|company|ltd\.?|limited|plc|holdings?|group|"
+                     r"technology|technologies|systems|n\.?v\.?|s\.?a\.?|ag|se|class [a-c]|\(the\))$", re.IGNORECASE)
+_GENERIC_FIRST = {"united", "american", "general", "first", "bank", "the", "applied", "international", "national", "global",
+                  "advanced", "royal", "new", "us", "u.s."}
+
+
+def short_names(name):
+    """会社名から検索・照合に使う呼び名(「NVIDIA Corporation」→ ["NVIDIA"]、「Applied Materials, Inc.」→ ["Applied Materials"])"""
+    n = (name or "").strip()
+    if not n:
+        return []
+    if re.search(r"[ぁ-んァ-ヶ一-龠]", n):   # 日本語の社名
+        out = [n]
+        base = re.sub(r"(グループ|ホールディングス|HD|製作所|自動車)$", "", n)
+        if base != n and len(base) >= 2:
+            out.append(base)
+        return out
+    prev = None
+    while prev != n:
+        prev, n = n, _SUFFIX.sub("", n).strip(" ,")
+    out = [n] if n else []
+    first = n.split()[0] if n.split() else ""
+    if " " in n and len(first) >= 4 and first.lower().strip(".,") not in _GENERIC_FIRST:
+        out.append(first)
+    return out
+
+
+# 米国の主力株の英語名(寄与度の表は日本語名のため)
+EN_NAMES = {"NVDA": "Nvidia", "MSFT": "Microsoft", "AAPL": "Apple", "AMZN": "Amazon", "GOOGL": "Alphabet",
+            "META": "Meta Platforms", "AVGO": "Broadcom", "TSLA": "Tesla", "BRK-B": "Berkshire Hathaway", "JPM": "JPMorgan"}
+
+# 業種ETFの検索語
+SECTOR_QUERY = {
+    "SMH": "semiconductor OR chip stocks", "XLK": "tech stocks", "XLC": "communication services OR media stocks",
+    "XLY": "consumer discretionary OR retail stocks", "XLF": "bank OR financial stocks", "XLI": "industrial stocks",
+    "XLE": "energy stocks OR oil", "XLB": "materials OR mining stocks", "XLV": "healthcare OR pharma stocks",
+    "XLP": "consumer staples stocks", "XLU": "utilities stocks", "XLRE": "real estate OR REIT stocks",
+}
+MACRO_QUERY = {
+    "^TNX": ("Treasury yields", "en"), "CL=F": ("oil prices", "en"), "DX-Y.NYB": ("dollar index", "en"),
+    "JPY=X": ("円相場", "ja"), "GC=F": ("gold prices", "en"), "BTC-USD": ("bitcoin", "en"), "^VIX": ("VIX volatility", "en"),
+}
+STOCK_MOVE = 3.0     # 個別株: これ以上動いたら理由を探す(%)
+SECTOR_Z = 1.0       # 業種: 1日の動きが普段の1σ(z1)以上
+MACRO_Z = 1.5        # 金利・原油など: 普段の1.5σ以上
+MAX_QUERIES = 12
+PER_QUERY = 4
+
+
+def _gnews(q, lang):
+    if lang == "ja":
+        return "https://news.google.com/rss/search?q=" + urllib.parse.quote(q + " when:1d") + "&hl=ja&gl=JP&ceid=JP:ja"
+    return "https://news.google.com/rss/search?q=" + urllib.parse.quote(q + " when:1d") + "&hl=en-US&gl=US&ceid=US:en"
+
+
+QUOTA = {"us_stock": 5, "jp_stock": 2, "us_sector": 2, "jp_sector": 1, "macro": 2}
+
+
+def movers_of(movers=None, contrib=None, feat=None, quota=None):
+    """理由を探す対象。[{key, kind, label, names, size, lang, query}]。種類ごとの上限(quota)の中で、市場への影響の大きい順。
+    個別株の大きさ = 値動き × 時価総額の大きさ(√)と、指数への寄与。小型株の急落より、超大型株の数%の方を先に調べる"""
+    feat, quota = feat or {}, quota or QUOTA
+    cand = {}
+
+    def add(key, kind, label, names, size, lang, query):
+        if not query:
+            return
+        old = cand.get(key)
+        if old:
+            old["size"] = max(old["size"], round(size, 2))
+            old["names"] = list(dict.fromkeys(old["names"] + [n for n in names if n]))
+            return
+        cand[key] = {"key": key, "kind": kind, "label": label, "names": list(dict.fromkeys(n for n in names if n)),
+                     "size": round(size, 2), "lang": lang, "query": query}
+
+    en = {m["sym"]: m.get("name") for m in movers or []}
+    caps = {m["sym"]: m.get("cap_b") for m in movers or []}
+    for it in ((contrib or {}).get("us") or {}).get("d1", {}).get("items") or []:
+        r, c = it.get("ret"), abs(it.get("contrib") or 0)
+        if isinstance(r, (int, float)) and (abs(r) >= STOCK_MOVE or c >= 0.15):
+            nm = EN_NAMES.get(it["sym"]) or (short_names(en.get(it["sym"]) or "") or [None])[0]
+            if nm:
+                add(it["sym"], "us_stock", f"{it.get('name', it['sym'])} {r:+.2f}%", short_names(nm) + [it.get("name"), it["sym"]],
+                    abs(r) + 40 * c, "en", f'"{nm}" (stock OR shares)')
+    for m in movers or []:
+        c = m.get("chg")
+        if isinstance(c, (int, float)) and abs(c) >= STOCK_MOVE:
+            nm = EN_NAMES.get(m["sym"]) or (short_names(m.get("name")) or [None])[0]
+            if nm:
+                add(m["sym"], "us_stock", f"{m.get('name', m['sym'])} {c:+.2f}%", short_names(nm) + [m["sym"]],
+                    abs(c) * math.sqrt(max(caps.get(m["sym"]) or 1, 1) / 100), "en", f'"{nm}" (stock OR shares)')
+    for it in ((contrib or {}).get("jp") or {}).get("d1", {}).get("items") or []:
+        r, c = it.get("ret"), abs(it.get("contrib") or 0)
+        if isinstance(r, (int, float)) and (abs(r) >= STOCK_MOVE or c >= 0.15):
+            nm = it.get("name") or ""
+            add(it["sym"], "jp_stock", f"{nm} {r:+.2f}%", short_names(nm), abs(r) + 40 * c, "ja", f"{nm} 株価")
+    for k, f in feat.items():
+        z, c = f.get("z1"), f.get("c1")
+        if not isinstance(z, (int, float)) or abs(z) < SECTOR_Z:
+            continue
+        if k in SECTOR_QUERY:
+            add(k, "us_sector", f"{f.get('name', k)}(米国) {c:+.2f}%", [], abs(z) * abs(c or 0), "en", SECTOR_QUERY[k])
+        elif re.match(r"16(1[7-9]|2\d|3[0-3])\.T$", k):
+            add(k, "jp_sector", f"{f.get('name', k)}(日本) {c:+.2f}%", [f.get("name")], abs(z) * abs(c or 0), "ja", f"{f.get('name')} 株")
+    for k, (q, lang) in MACRO_QUERY.items():
+        f = feat.get(k) or {}
+        z = f.get("z1")
+        if isinstance(z, (int, float)) and abs(z) >= MACRO_Z:
+            add(k, "macro", f"{f.get('name', k)} {f.get('c1', 0):+.2f}{f.get('unit') or ''}", [], abs(z), lang, q)
+    out = []
+    for kind, n in quota.items():
+        out += sorted((t for t in cand.values() if t["kind"] == kind), key=lambda x: -x["size"])[:n]
+    return out
+
+
+def hunt_queries(targets, limit=MAX_QUERIES):
+    """検索のURL。[(target, url)]"""
+    return [(t, _gnews(t["query"], t["lang"])) for t in targets[:limit]]
+
+
+def fetch_hunt(targets, get_items, trusted, hours=30, now=None, per=PER_QUERY, limit=MAX_QUERIES):
+    """大きく動いた対象ごとにニュースを探す。get_items(url, source) → 記事のリスト。信頼できる媒体だけ、新しい順にper本まで。
+    1つの検索が失敗しても続ける。戻り値: 記事のリスト(各記事に hunt=対象のラベル を付ける)"""
+    now = now or datetime.now(timezone.utc)
+    cutoff = (now.astimezone(timezone.utc) - timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    out = []
+    for t, url in hunt_queries(targets, limit):
+        try:
+            items = [a for a in get_items(url, t["label"]) if a.get("publishedAt", "") >= cutoff and trusted(a) and not is_noise(a)]
+            items.sort(key=lambda x: x.get("publishedAt", ""), reverse=True)
+            got = items[:per]
+            print(f"    [動いた理由: {t['label']}] {len(items)}件 → {len(got)}件")
+            for a in got:
+                a = dict(a)
+                a["hunt"] = t["label"]
+                a["source"] = a.get("publisher") or a.get("source")
+                out.append(a)
+        except Exception as e:
+            print(f"    [WARN] 動いた理由を探せない({t['label']}): {type(e).__name__}: {e}")
+    return out
+
+
+# ---------- 重要度 ----------
+def _text(a):
+    return f"{a.get('title', '')} {a.get('description', '')}"
+
+
+def entity_hits(a, targets):
+    """記事が触れている、動いた対象(ラベルのリスト)"""
+    t = _text(a)
+    hits = []
+    for tg in targets or []:
+        for n in tg.get("names") or []:
+            if not n or len(n) < 2:
+                continue
+            pat = re.escape(n) if re.search(r"[ぁ-んァ-ヶ一-龠]", n) else r"\b" + re.escape(n) + r"\b"
+            if re.search(pat, t, re.IGNORECASE):
+                hits.append(tg["label"])
+                break
+    return hits
+
+
+def score(a, targets=None, coverage=1):
+    if is_noise(a):
+        return -10.0
+    t = _text(a)
+    s = 0.0
+    s += min(len(_STRONG.findall(t)), 3) * 1.5
+    s += min(len(_MARKET.findall(t)), 3) * 0.7
+    hits = entity_hits(a, targets)
+    if hits:
+        size = {tg["label"]: tg["size"] for tg in targets or []}
+        s += 3 + min(max(size.get(h, 0) for h in hits), 10) * 0.3
+    if a.get("hunt"):
+        s += 1.5
+    s += (min(coverage, 5) - 1) * 1.5
+    src = str(a.get("source") or "").lower()
+    if any(x in src for x in _TIER1):
+        s += 0.8
+    if not _MARKET.search(t) and not _STRONG.search(t):
+        s -= 3
+    return round(s, 2)
+
+
+_STOP = {"the", "and", "for", "with", "from", "that", "this", "after", "amid", "over", "into", "its", "are", "was", "has",
+         "have", "will", "says", "said", "new", "how", "why", "what", "as", "on", "of", "in", "to", "a", "an", "is", "at", "by"}
+
+
+def _tokens(a):
+    t = re.sub(r"\s+-\s+[^-]+$", "", str(a.get("title") or "")).lower()
+    words = {w for w in re.findall(r"[a-z0-9$]{3,}", t) if w not in _STOP}
+    ja = re.sub(r"[^ぁ-んァ-ヶ一-龠ー]", "", t)
+    words |= {ja[i:i + 2] for i in range(len(ja) - 1)}
+    return words
+
+
+def _near(x, y):
+    """ほぼ同じ見出し(同じ記事の転載・言い回しの違い)"""
+    if not x or not y:
+        return False
+    j = len(x & y) / len(x | y)
+    return j >= 0.6 or (len(x & y) >= 4 and len(x & y) / min(len(x), len(y)) >= 0.8)
+
+
+def _proper(a):
+    """見出しの固有名詞(文頭以外の大文字で始まる語と、カタカナ語)を小文字で"""
+    return {w.lower() for w in distinct_words(a)}
+
+
+def dedupe_near(arts):
+    """ほぼ同じ見出しは1本にする(点の高い方を残すため、呼ぶ前に並べておく)"""
+    out, toks = [], []
+    for a in arts:
+        tk = _tokens(a)
+        if any(_near(tk, t) for t in toks):
+            continue
+        toks.append(tk)
+        out.append(a)
+    return out
+
+
+def coverage(arts, common=None):
+    """記事ごとに、同じ出来事を報じた媒体の数。同じ出来事 = 見出しの語の重なりが大きい、
+    または珍しい固有名詞(全体の2割以下の記事にしか出ない語。例「Nscale」)を共有する"""
+    toks = [_tokens(a) for a in arts]
+    props = [_proper(a) for a in arts]
+    df = {}
+    for p in props:
+        for w in p:
+            df[w] = df.get(w, 0) + 1
+    rare_max = max(3, int(len(arts) * 0.2))
+    common = {c.lower() for c in common or ()}
+    out = []
+    for i, a in enumerate(arts):
+        srcs = {str(a.get("source") or "")}
+        rare_i = {w for w in props[i] if df.get(w, 0) <= rare_max and w not in common}
+        for j, b in enumerate(arts):
+            if i == j:
+                continue
+            x, y = toks[i], toks[j]
+            sim = bool(x and y) and (len(x & y) / len(x | y) >= 0.35)
+            if sim or (rare_i & props[j]):
+                srcs.add(str(b.get("source") or ""))
+        out.append(len(srcs))
+    return out
+
+
+def rank(arts, targets=None):
+    """雑音を外し、ほぼ同じ記事を1本にし、重要度の高い順に並べる。各記事に score・coverage・hits を付ける"""
+    arts = [a for a in arts if a.get("title") and not is_noise(a)]
+    common = [n for t in targets or [] for n in t.get("names") or []]   # 動いた銘柄の名前は、別々の出来事でも共有するため除く
+    cov = coverage(arts, common)
+    scored = []
+    for a, c in zip(arts, cov):
+        b = dict(a)
+        b.update({"score": score(a, targets, c), "coverage": c, "hits": entity_hits(a, targets)})
+        scored.append(b)
+    scored.sort(key=lambda x: -x["score"])
+    return dedupe_near(scored)
+
+
+KEY_MIN = 5.0     # 「重要な出来事」に入れる点の下限
+KEY_MAX = 5
+
+
+def key_events(ranked, n=KEY_MAX, targets=None):
+    """必ず検討させる出来事: 点が高く、動いた対象に触れているか・複数の媒体が報じたか・値動きから探した記事。
+    同じ出来事(珍しい固有名詞を共有する)は1つだけ"""
+    common = {x.lower() for t in targets or [] for x in t.get("names") or []}
+    out, used = [], set()
+    for a in ranked:
+        if len(out) >= n:
+            break
+        if a["score"] < KEY_MIN or not (a.get("hits") or a.get("coverage", 1) >= 2 or a.get("hunt")):
+            continue
+        p = _proper(a) - common
+        if p & used:
+            continue
+        used |= p
+        out.append(a)
+    return out
+
+
+def story_nums(key, numbered, targets=None):
+    """重要な出来事と同じ出来事を報じた記事の番号(固有名詞の共有、または見出しの重なり)。numbered は [(番号, 記事)]"""
+    common = {x.lower() for t in targets or [] for x in t.get("names") or []}
+    p, tk = _proper(key) - common, _tokens(key)
+    out = []
+    for n, a in numbered:
+        q, tq = _proper(a) - common, _tokens(a)
+        if a is key or (p & q) or (tk and tq and len(tk & tq) / len(tk | tq) >= 0.35):
+            out.append(n)
+    return out
+
+
+def missed(chief, keys):
+    """チーフの結論が触れていない重要な出来事。keys は [{"n": 番号, "title", "names": [...]}]。
+    触れている = 根拠にその番号がある、または本文にその出来事の固有の言葉(社名・見出しの特徴語)がある"""
+    import json
+    body = json.dumps(chief or {}, ensure_ascii=False)
+    refs = {int(x) for x in re.findall(r"\bN(\d+)\b", body)}
+    out = []
+    for k in keys:
+        if set(k.get("nums") or [k.get("n")]) & refs:
+            continue
+        words = [w for w in k.get("names") or [] if w and len(w) >= 3]
+        if any(re.search(re.escape(w), body, re.IGNORECASE) for w in words):
+            continue
+        out.append(k)
+    return out
+
+
+_GENERIC_CAPS = {"stocks", "stock", "shares", "wall", "street", "fed", "ai", "us", "u.s", "dow", "nasdaq", "s&p", "markets", "market",
+                 "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november",
+                 "december", "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec", "monday", "tuesday",
+                 "wednesday", "thursday", "friday", "saturday", "sunday", "today", "news", "live", "update", "updates", "breaking",
+                 "here", "this", "these", "why", "how", "what", "when", "where", "who", "will", "can", "could", "should", "would",
+                 "is", "are", "the", "a", "an", "as", "in", "on", "after", "before", "more", "most", "new", "big", "top", "first",
+                 "global", "world", "economy", "investors", "traders", "bank", "banks", "china", "japan", "europe", "european",
+                 "american", "trump", "biden", "white", "house", "federal", "reserve", "treasury", "dollar", "oil", "gold"}
+
+
+def distinct_words(a):
+    """見出しの固有の言葉(大文字で始まる語、カタカナ語。一般的な語・月・曜日は除く)。同じ出来事の判定と、チーフが触れたかの照合に使う"""
+    t = re.sub(r"\s+-\s+[^-]+$", "", str(a.get("title") or ""))
+    caps = [w.strip(".,:;'’\"()!?") for w in t.split()]
+    caps = [re.sub(r"['’]s$", "", w) for w in caps]
+    caps = [w for w in caps if re.match(r"^[A-Z][A-Za-z0-9&]{2,}$", w) and w.lower() not in _GENERIC_CAPS and w.lower() not in _STOP]
+    kata = [w for w in re.findall(r"[ァ-ヶー]{3,}", t) if w not in ("ニュース", "マーケット")]
+    return list(dict.fromkeys(caps + kata))[:5]

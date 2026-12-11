@@ -106,3 +106,14 @@ class VerifyHealthTest(unittest.TestCase):
                     "verify": {"before": 2, "after": 1, "flags": [{"where": "見出し", "claim": "日経平均が下落"}]}}}
         H.check_analysis(a, H.datetime(2026, 12, 11, 8, 30, tzinfo=H.JST), r)
         self.assertTrue(any("食い違う" in x["text"] for x in r.items))
+
+    def test_missed_key_event_and_failed_hunt_are_warned(self):
+        import health as H
+        r = H.Report()
+        a = {"updated": "2026-12-11T08:00+09:00", "quality": {"complete": True},
+             "ai": {"ok": True, "steps": list(range(10)), "chief": {"headline": "x", "root_cause": {"summary": "y"}},
+                    "coverage": {"targets": ["エヌビディア -5.46%"], "hunted": 0, "missed_after": ["Nscale halts construction"]}}}
+        H.check_analysis(a, H.datetime(2026, 12, 11, 8, 30, tzinfo=H.JST), r)
+        txt = " ".join(x["text"] for x in r.items)
+        self.assertIn("Nscale", txt)
+        self.assertIn("1本も取れなかった", txt)

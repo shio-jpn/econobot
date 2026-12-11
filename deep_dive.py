@@ -1183,6 +1183,18 @@ def fetch_wraps(hours=30, now=None):
     return out
 
 
+def fetch_hunt_news(targets, hours=30, now=None):
+    """大きく動いた銘柄・業種・市場ごとに、その日のニュースを探す(Google ニュースの公開のRSS。信頼できる媒体だけ)"""
+    import news_rank as R
+    eb = _eb()
+
+    def get(url, label):
+        req = urllib.request.Request(url, headers={"User-Agent": eb._UA})
+        with urllib.request.urlopen(req, timeout=20) as res:
+            return eb._rss_items(res.read(), label)
+    return R.fetch_hunt(targets, get, eb._is_trusted, hours=hours, now=now or datetime.now(timezone.utc))
+
+
 def _title_key(a):
     """見出しの比較用(媒体名の後ろ書き・記号・大小を除く)"""
     t = re.sub(r"\s+-\s+[^-]+$", "", str(a.get("title") or ""))
@@ -1201,19 +1213,68 @@ def _dedupe(arts):
     return out
 
 
-def news_block(out, saved=None, wraps=None):
-    """その日のニュース要約(検証済み)と見出し。番号はN1〜。outが無い時(取り直し)は保存した行を使う。
-    wraps(市場の総括記事)は続きの番号で足す"""
+NEWS_MAX = 45          # AIに渡す記事の上限(重要度の高い順。市場の総括記事は別枠)
+NEWS_KEYS = []         # 直近の news_block が選んだ「重要な出来事」[{n, nums, title, names}](改訂の判定に使う)
+
+
+def _art_line(n, a, width=220, tags=""):
+    src = a.get("source") or ""
+    return f"N{n} ({src}, {str(a.get('publishedAt', ''))[:10]}){tags} {a.get('title', '')} — {(a.get('description') or '')[:width]}"
+
+
+def _tags(a):
+    t = []
+    if a.get("hits"):
+        t.append("動いた銘柄: " + "・".join(a["hits"][:2]))
+    elif a.get("hunt"):
+        t.append("値動きから検索: " + a["hunt"])
+    if (a.get("coverage") or 1) >= 2:
+        t.append(f"{a['coverage']}社が報道")
+    return f" [{' / '.join(t)}]" if t else ""
+
+
+def _targets_lines(targets, hunted):
+    if not targets:
+        return []
+    got = {}
+    for a in hunted or []:
+        got[a.get("hunt")] = got.get(a.get("hunt"), 0) + 1
+    return ["■大きく動いた銘柄・業種・市場(なぜ動いたかをニュースで確かめる。記事が無いものは「理由はニュースで確認できない」と書く)"] + [
+        f"- {t['label']}: 記事 {got.get(t['label'], 0)}本" for t in targets]
+
+
+def news_block(out, saved=None, wraps=None, hunted=None, targets=None):
+    """その日のニュース要約(検証済み)と記事。番号はN1〜。
+    2026-12-11 再設計: 記事は「新しい順」ではなく重要度の順(news_rank)。値動きから探した記事(hunted)を加え、
+    雑音(生活相談のコラム等)と重複を除き、点の高い出来事を『重要な出来事』として先頭に出す。
+    outが無い時(取り直し)は保存した行を使い、値動きから探した記事と市場の総括記事を続きの番号で足す"""
+    import news_rank as R
+    NEWS_KEYS.clear()
+    hunted, targets = list(hunted or []), list(targets or [])
     if not out:
-        if saved:
-            lines = list(saved)
-            n0 = max([int(m.group(1)) for m in (re.match(r"N(\d+) ", x) for x in lines) if m] or [0])
-            if wraps:
-                lines.append("■市場の総括記事(その日の値動きの理由。主因の裏取りに使う)")
-                lines += [f"N{n0 + i} ({a.get('source', '')}, {str(a.get('publishedAt', ''))[:10]}) {a.get('title', '')} — {(a.get('description') or '')[:300]}"
-                          for i, a in enumerate(wraps, 1) if n0 + i <= 99]
-            return "\n".join(lines), lines
-        return "(ニュースは取得できませんでした)", []
+        if not saved:
+            return "(ニュースは取得できませんでした)", []
+        lines = list(saved)
+        n0 = max([int(m.group(1)) for m in (re.match(r"N(\d+) ", x) for x in lines) if m] or [0])
+        seen = {_title_key({"title": re.sub(r"^N\d+ \([^)]*\)(?: \[[^\]]*\])? ", "", x).split(" — ")[0]}) for x in lines}
+        extra = [a for a in R.rank(_dedupe(hunted), targets) if _title_key(a) not in seen]
+        n = n0
+        if extra:
+            lines += _targets_lines(targets, hunted)
+            lines.append("■値動きから探したニュース(重要度の高い順)")
+            for a in extra:
+                if n >= 99:
+                    break
+                n += 1
+                lines.append(_art_line(n, a, 300, _tags(a)))
+        if wraps:
+            lines.append("■市場の総括記事(その日の値動きの理由。主因の裏取りに使う)")
+            for a in _dedupe(wraps):
+                if n >= 99 or _title_key(a) in seen:
+                    continue
+                n += 1
+                lines.append(_art_line(n, a, 300))
+        return "\n".join(lines), lines
     econ, major = out.get("econ") or {}, out.get("major") or {}
     lines, texts = [], []
     if econ.get("ok"):
@@ -1224,22 +1285,42 @@ def news_block(out, saved=None, wraps=None):
             lines.append(f"- 予定 {u.get('date', '')}: {u.get('event', '')}")
     for it in (major.get("items") or []) if major.get("ok") else []:
         lines.append(f"- [主要・{it.get('category', '')}] {it.get('title', '')}: {it.get('lead', '')} {it.get('why_it_matters', '')}")
-    arts = _dedupe(list(out.get("econ_articles") or [])[:14] + list(out.get("major_articles") or [])[:10])
+    pool = _dedupe(list(out.get("econ_articles") or []) + list(out.get("major_articles") or []) + hunted)
+    ranked = R.rank(pool, targets)[:NEWS_MAX]
+    keys = R.key_events(ranked, targets=targets)
+    rest = [a for a in ranked if not any(a is k for k in keys)]
+    lines += _targets_lines(targets, hunted)
+    numbered, n = [], 0
+    if keys:
+        lines.append("■重要な出来事(その日の値動きと関係があるかを必ず確かめる。関係があれば主因・きっかけに具体的な名前で書く)")
+        for a in keys:
+            n += 1
+            lines.append(_art_line(n, a, 300, _tags(a)))
+            texts.append(f"{a.get('title', '')} — {(a.get('description') or '')[:300]}")
+            numbered.append((n, a))
+    if rest:
+        lines.append("■そのほかのニュース(重要度の高い順)")
+        for a in rest:
+            n += 1
+            lines.append(_art_line(n, a, 220, _tags(a)))
+            texts.append(f"{a.get('title', '')} — {(a.get('description') or '')[:220]}")
+            numbered.append((n, a))
     if wraps:
-        seen = {_title_key(a) for a in arts}
-        wraps = [w for w in _dedupe(wraps) if _title_key(w) not in seen]
-    for i, a in enumerate(arts, 1):
-        t = f"{a.get('title', '')} — {(a.get('description') or '')[:220]}"
-        lines.append(f"N{i} ({a.get('source', '')}, {str(a.get('publishedAt', ''))[:10]}) {t}")
-        texts.append(t)
-    if wraps:
-        lines.append("■市場の総括記事(その日の値動きの理由。主因の裏取りに使う)")
-        for i, a in enumerate(wraps, len(arts) + 1):
-            if i > 99:
+        seen = {_title_key(a) for a in pool}
+        wl = [w for w in _dedupe(wraps) if _title_key(w) not in seen]
+        if wl:
+            lines.append("■市場の総括記事(その日の値動きの理由。主因の裏取りに使う)")
+        for a in wl:
+            if n >= 99:
                 break
-            t = f"{a.get('title', '')} — {(a.get('description') or '')[:300]}"
-            lines.append(f"N{i} ({a.get('source', '')}, {str(a.get('publishedAt', ''))[:10]}) {t}")
-            texts.append(t)
+            n += 1
+            lines.append(_art_line(n, a, 300))
+            texts.append(f"{a.get('title', '')} — {(a.get('description') or '')[:300]}")
+            numbered.append((n, a))
+    common = {x.lower() for t in targets for x in t.get("names") or []}
+    for i, a in enumerate(keys, 1):
+        NEWS_KEYS.append({"n": i, "nums": R.story_nums(a, numbered, targets), "title": a.get("title", ""),
+                          "names": [w for w in R.distinct_words(a) if w.lower() not in common]})
     return "\n".join(lines) or "(ニュースは取得できませんでした)", texts + lines
 
 
@@ -1255,6 +1336,9 @@ COMMON = """あなたは米国株と日本株の両方を扱う、実績のあ�
 - 上昇要因・下落要因は、データの実際の向き(1日・5日。先頭の『事実の確認』)とニュースの本文の両方で確かめる。ニュースが「利上げ観測」と書いていても
   利回りが低下しているなど、データが逆を示す時は、そのことを書き分けて重みを下げる。見出しの「上昇」「下落」は、その日(1日)の動きと必ず合わせる
 - 『市場の総括記事』(その日の値動きの理由を書いた記事)と照らし、記事が挙げる理由と違う要因を主因にする時は、データで裏付ける
+- 『重要な出来事』は、その日の値動きと関係があるかを必ず確かめる。関係があれば、主因やきっかけに具体的な名前(会社名・計画・政策・指標)で書き、
+  「AI投資への不透明感」のような抽象的な言葉だけで済ませない(例: 「AIデータセンターの建設停止で資金繰りへの不安が広がった」)。関係が無いと判断したら、なぜ関係が無いかを書く
+- 『大きく動いた銘柄・業種・市場』は、なぜ動いたかを記事で確かめる。記事が無いものは推測と書く
 - 断定的な売買の推奨はしない
 構造分析の原則(すべての原因・論点・業種・需給・作戦・見通しで使う):
 - 「リスク回避」「過熱感」「懸念」「内部要因」「需給の悪化」のような名前で説明を止めない。名前を付けたら、必ず「なぜそれが起きたのか」をさらに問う
@@ -1475,8 +1559,17 @@ def _chief_prompt(data_txt, news_txt, passes, rules, issues=None, draft=None):
     return p + "\n\n■データ\n" + data_txt + "\n\n■ニュース\n" + news_txt
 
 
-def _review_prompt(data_txt, news_txt, draft, evid="", flags=None):
+def miss_issues(miss):
+    """取りこぼした重要な出来事を、改訂の指摘の形にする"""
+    return [{"where": "主因・きっかけ", "problem": f"重要な出来事「{k['title'][:80]}」(N{k['n']})を検討していない",
+             "fix": "この出来事がその日の値動きと関係するかを確かめ、関係があれば主因かきっかけに具体的な名前で書き、根拠にその番号を入れる。"
+                    "関係が無ければ、なぜ関係が無いかを一言書き、根拠にその番号を入れる"} for k in miss]
+
+
+def _review_prompt(data_txt, news_txt, draft, evid="", flags=None, miss=None):
     extra = ""
+    if miss:
+        extra += "\n■分析が触れていない重要な出来事(必ず issues に入れる)\n" + "\n".join(f"- N{k['n']}: {k['title']}" for k in miss)
     if evid:
         extra += ("\n■主因ごとの根拠(データは実際の動き、ニュースは本文)。一つずつ確かめる: ニュースの本文が本当にその主因を述べているか、"
                   "データの向きが主因の向き(上昇要因・下落要因)と合うか、ニュースだけに頼る主因で金利・為替などのデータが逆を示していないか。"
@@ -1762,7 +1855,18 @@ def run_ai(feat, sigs, rules, macro, out, contrib=None, movers=None, saved_news=
     except Exception as e:
         print(f"  [WARN] 市場の総括記事を取れない: {type(e).__name__}: {e}")
         wraps = []
-    news_txt, news_texts = news_block(out, saved_news, wraps)
+    import news_rank as R
+    targets, hunted = [], []
+    try:   # 2026-12-11: 大きく動いた銘柄・業種・市場ごとに、動いた理由のニュースを探す
+        targets = R.movers_of(movers, contrib, feat)
+        hunted = fetch_hunt_news(targets)
+    except Exception as e:
+        print(f"  [WARN] 値動きからニュースを探せない: {type(e).__name__}: {e}")
+    news_txt, news_texts = news_block(out, saved_news, wraps, hunted, targets)
+    keys = [dict(k) for k in NEWS_KEYS]
+    coverage = {"targets": [t["label"] for t in targets], "hunted": len(hunted), "keys": [k["title"] for k in keys]}
+    if keys:
+        print("  重要な出来事: " + " / ".join(k["title"][:50] for k in keys))
     allowed = allowed_numbers(feat, sigs, macro, news_texts, contrib, movers, flow, strat, st)
     allowed["pct"] = sorted(set(allowed["pct"]) | TRACK_PCT)
     known = set(feat) | {s["id"] for s in sigs} | {s for s, _ in HEAVY_US + HEAVY_JP} | {m["sym"] for m in movers or []} | set(macro or {})
@@ -1805,27 +1909,31 @@ def run_ai(feat, sigs, rules, macro, out, contrib=None, movers=None, saved_news=
         # 2026-12-11: 方向の記述をデータと照らす(食い違いがあれば、査読が「問題なし」でも改訂させる)
         flags = V.check(draft, feat)
         verify_info["before"] = len(flags)
+        miss = R.missed(draft, keys)
+        coverage["missed_before"] = len(miss)
+        if miss:
+            print(f"  取りこぼし: 重要な出来事 {len(miss)}件に触れていない → " + " / ".join(k["title"][:40] for k in miss))
         if flags:
             print(f"  裏取り: データと食い違う方向の記述 {len(flags)}件 → " + " / ".join(f"{f['where']}: {f['claim']}" for f in flags[:4]))
         try:
             if eb._gemini_left() < REVIEW_MIN:
                 raise RuntimeError("残り時間が少ないため査読を飛ばした")
-            rv = _ask(_review_prompt(data_txt, news_txt, draft, V.table(draft, feat, news_txt), flags), REVIEW_SCHEMA, "深掘り:査読", models=CHIEF_MODELS)
+            rv = _ask(_review_prompt(data_txt, news_txt, draft, V.table(draft, feat, news_txt), flags, miss), REVIEW_SCHEMA, "深掘り:査読", models=CHIEF_MODELS)
             steps.append("査読")
             issues = [i for i in (rv.get("issues") or []) if isinstance(i, dict) and i.get("problem")]
-            issues = V.issues(flags) + issues
-            if issues and (not rv.get("ok") or flags):
+            issues = V.issues(flags) + miss_issues(miss) + issues
+            if issues and (not rv.get("ok") or flags or miss):
                 print(f"  査読の指摘 {len(issues)}件 → チーフが改訂")
                 revised = _ask(_chief_prompt(data_txt, news_txt, passes, rules, issues[:8], draft), CHIEF_SCHEMA, "深掘り:改訂", models=CHIEF_MODELS)
                 chief = keep_draft(revised, draft)
                 steps.append(f"改訂(指摘{len(issues)}件)")
         except Exception as e:   # 査読・改訂の失敗は、チーフの案をそのまま使う
             errors.append(f"査読・改訂: {type(e).__name__}: {e}")
-            if flags and "改訂" not in " ".join(steps) and eb._gemini_left() >= REVIEW_MIN:
-                try:   # 査読が失敗しても、データとの食い違いだけは直させる
-                    revised = _ask(_chief_prompt(data_txt, news_txt, passes, rules, V.issues(flags), draft), CHIEF_SCHEMA, "深掘り:改訂", models=CHIEF_MODELS)
+            if (flags or miss) and "改訂" not in " ".join(steps) and eb._gemini_left() >= REVIEW_MIN:
+                try:   # 査読が失敗しても、データとの食い違いと重要な出来事の取りこぼしだけは直させる
+                    revised = _ask(_chief_prompt(data_txt, news_txt, passes, rules, V.issues(flags) + miss_issues(miss), draft), CHIEF_SCHEMA, "深掘り:改訂", models=CHIEF_MODELS)
                     chief = keep_draft(revised, draft)
-                    steps.append(f"改訂(食い違い{len(flags)}件)")
+                    steps.append(f"改訂(食い違い{len(flags)}件・取りこぼし{len(miss)}件)")
                 except Exception as e2:
                     errors.append(f"改訂: {type(e2).__name__}: {e2}")
     except Exception as e:
@@ -1843,7 +1951,7 @@ def run_ai(feat, sigs, rules, macro, out, contrib=None, movers=None, saved_news=
     if chief is not None and empty_parts(chief):
         print(f"  [WARN] 深掘り分析: チーフの主因・根本の原因の段が空({', '.join(empty_parts(chief))})")
     result = {"ok": chief is not None, "passes": passes, "errors": errors, "steps": steps, "labels": labels,
-              "news": news_txt.split("\n")[:60]}
+              "news": news_txt.split("\n")[:150], "coverage": coverage}
     if chief is not None:
         result["chief"] = clean_chief(chief, allowed, known, dropped)
         result["chief"]["playbook"]["rule"] = list(RULE_LINES)   # 規則の判定はプログラムの文をそのまま出す
@@ -1852,6 +1960,10 @@ def run_ai(feat, sigs, rules, macro, out, contrib=None, movers=None, saved_news=
             after = V.check(result["chief"], feat)
             V.grade(result["chief"], feat, news_txt, after)
             verify_info.update({"after": len(after), "flags": after[:6]})
+            left = R.missed(result["chief"], keys)
+            coverage["missed_after"] = [k["title"] for k in left]
+            if left:
+                print(f"  [WARN] 取りこぼし: 改訂の後も重要な出来事 {len(left)}件に触れていない")
             if after:
                 print(f"  [WARN] 裏取り: 改訂の後も食い違いが {len(after)}件残った")
         except Exception as e:

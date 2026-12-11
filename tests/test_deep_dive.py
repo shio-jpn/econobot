@@ -72,12 +72,14 @@ import flows  # noqa: E402
 _FL = mock.patch.object(flows, "build", return_value=({}, {}))   # 需給と戦略は test_flows.py で確かめる(ここでは通信しない)
 _WR = mock.patch.object(dd, "fetch_wraps", return_value=[])   # 市場の総括記事は取りに行かない
 _VC = mock.patch("verify.check", return_value=[])         # 方向の裏取りは VerifyTest で確かめる
+_HN = mock.patch.object(dd, "fetch_hunt_news", return_value=[])   # 値動きからのニュース検索は取りに行かない
 
 
 def setUpModule():
     _TR.start()
     _FL.start()
     _WR.start()
+    _HN.start()
     _VC.start()
 
 
@@ -85,6 +87,7 @@ def tearDownModule():
     _TR.stop()
     _FL.stop()
     _WR.stop()
+    _HN.stop()
     _VC.stop()
 
 

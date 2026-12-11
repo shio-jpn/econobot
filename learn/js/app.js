@@ -1269,7 +1269,13 @@
       }).join('') + '</div>' : '';
     var rules = (AN.rules && (AN.rules.d5 || AN.rules.d20)) ? '<p class="sub">上の分析の土台です。ふだんより大きく動いたものだけを、型に当てはめています。</p><h3 class="mini-h">直近5日</h3>' + ruleList(AN.rules.d5) + '<h3 class="mini-h">この1か月(20日)</h3>' + ruleList(AN.rules.d20) : '';
     var nl = ((ai.news) || []).filter(function (l) { return /^N\d+ /.test(l); });
-    var news = nl.length ? '<p class="sub">根拠の「ニュース○」は、この番号の記事です。英語の記事は見出しと概要のまま載せています。</p><ol class="news-list">' + nl.map(function (l) { var m = l.match(/^(N\d+) \(([^,]*), ([^)]*)\) (.*)$/); return m ? '<li id="news-' + m[1] + '"><span class="ev-c">ニュース' + m[1].slice(1) + '</span> <span class="sub">' + esc(m[2]) + ' ・ ' + esc(m[3]) + '</span><p>' + esc(m[4]) + '</p></li>' : '<li>' + esc(l) + '</li>'; }).join('') + '</ol>' : '';
+    var nKey = ((ai.coverage || {}).keys || []).length;
+    var news = nl.length ? '<p class="sub">根拠の「ニュース○」は、この番号の記事です。重要度の高い順(大きく動いた銘柄に関わるか、何社が報じたか、市場を動かす出来事か)に並べ、「重要」は分析で必ず検討させた出来事です。英語の記事は見出しと概要のまま載せています。</p><ol class="news-list">' + nl.map(function (l) {
+      var m = l.match(/^(N\d+) \(([^,]*), ([^)]*)\) (?:\[([^\]]*)\] )?(.*)$/);
+      if (!m) return '<li>' + esc(l) + '</li>';
+      var key = +m[1].slice(1) <= nKey ? '<span class="pill down">重要</span> ' : '';
+      return '<li id="news-' + m[1] + '">' + key + '<span class="ev-c">ニュース' + m[1].slice(1) + '</span> <span class="sub">' + esc(m[2]) + ' ・ ' + esc(m[3]) + (m[4] ? ' ・ ' + esc(m[4]) : '') + '</span><p>' + esc(m[5]) + '</p></li>';
+    }).join('') + '</ol>' : '';
     h += '<section><h2>' + ico('book') + '詳しく見る</h2><div class="folds">' +
       fold('chat', 'アナリスト会議', '7つの役割の分析の全文', panels) +
       fold('grid', 'データの自動判定', 'AIを使わない計算', rules) +
