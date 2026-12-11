@@ -781,3 +781,16 @@ class VerifyTest(unittest.TestCase):
         txt, _ = dd.news_block(out, wraps=[{"title": "Stocks tumble on AI fears", "source": "市場の総括(米国)", "publishedAt": "2026-12-10T21:00:00Z"}])
         self.assertIn("N2 (市場の総括(米国)", txt)
         self.assertIn("■市場の総括記事", txt)
+
+
+class NewsDedupeTest(unittest.TestCase):
+    def test_duplicates_removed_and_numbered_once(self):
+        a = {"title": "Wall St tumbles around 3% as AI fears jolt tech", "source": "Reuters", "publishedAt": "2026-12-10"}
+        b = {"title": "Nscale halts construction of $45bn Anthropic data centre - Financial Times", "source": "FT", "publishedAt": "2026-12-10"}
+        out = {"econ_articles": [a, b], "major_articles": [dict(a), {"title": "Nscale halts construction of $45bn Anthropic data centre", "source": "FT"}]}
+        wraps = [dict(a), {"title": "Nasdaq tumbles as Nscale pause rattles AI trade", "source": "市場の総括(米国)"}]
+        txt, _ = dd.news_block(out, wraps=wraps)
+        self.assertEqual(txt.count("Wall St tumbles"), 1)
+        self.assertEqual(txt.count("Nscale halts"), 1)
+        self.assertIn("N3 (市場の総括(米国)", txt)
+        self.assertNotIn("N4 ", txt)
