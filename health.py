@@ -108,6 +108,11 @@ def check_news(n, now, r, max_age_h=30, since=None):
     econ = n.get("econ") or {}
     if not (econ.get("headline") or econ.get("key_points")):
         r.warn(area, "経済ニュースの要約が空(見出しだけ)")
+    top = n.get("top") or []
+    if "top" in n and not top:   # 2026-12-11: 相場を動かしたニュース(重要度の高い記事)が0本 = 値動き・話題からの検索がすべて失敗した可能性
+        r.warn(area, "「相場を動かしたニュース」が0本(値動き・話題からの検索の失敗の可能性)")
+    elif top and not any(t.get("ja") for t in top):
+        r.warn(area, "「相場を動かしたニュース」を要約が1本も使っていない(要約が重要な出来事を取りこぼした可能性)")
     for o in n.get("outlook") or []:
         if not o.get("date") or not (o.get("what") or o.get("name")):
             r.bad(area, "指標の見立てに日付か名前の無い項目がある")

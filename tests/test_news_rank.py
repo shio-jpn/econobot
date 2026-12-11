@@ -147,3 +147,48 @@ class DeepDiveNewsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EconobotNewsTest(unittest.TestCase):
+    """ニュース欄: 幅広く取得 → 重要度の順 → 要約に【重要】の印 → news.json の top"""
+
+    def test_fetch_market_news_collects_movers_topics_wraps(self):
+        import deep_dive as dd
+        import econobot as eb
+        seen = {}
+
+        def hunt(targets, limit=None):
+            seen["labels"] = [t["label"] for t in targets]
+            return [{"title": "Nvidia leads AI stock selloff as Nscale delays data center", "source": "Reuters", "hunt": "x", "url": "https://www.reuters.com/a"}]
+        wraps = [{"title": "Nasdaq tumbles 3% as Nscale pause rattles AI trade", "source": "市場の総括(米国)", "publisher": "CNBC", "src_url": "https://www.cnbc.com"},
+                 {"title": "Unknown blog says stocks fell", "source": "市場の総括(米国)", "publisher": "Blog", "src_url": "https://blog.example"}]
+        with mock.patch.object(dd, "fetch_movers", return_value=(MOVERS, [])), mock.patch.object(dd, "fetch_hunt_news", hunt), \
+                mock.patch.object(dd, "fetch_wraps", return_value=wraps):
+            targets, arts = eb.fetch_market_news(datetime(2026, 12, 11, 0, 0, tzinfo=timezone.utc))
+        self.assertEqual(targets[0]["key"], "NVDA")
+        self.assertIn("金利・FRB", seen["labels"])        # 幅広い話題も毎回探す
+        self.assertIn("日本の相場", seen["labels"])
+        self.assertEqual(len(arts), 2)                     # 信頼できない媒体の総括記事は使わない
+        self.assertEqual(arts[1]["source"], "CNBC")
+
+    def test_rank_econ_marks_and_prompt_and_top(self):
+        import econobot as eb
+        t = R.movers_of(MOVERS, CONTRIB, FEAT)
+        arts = [dict(a, url=f"u{i}", publishedAt="2026-12-10T20:00:00Z", description="") for i, a in enumerate(ARTS)]
+        ea = eb.rank_econ(arts, t)
+        self.assertFalse(any("brother" in a["title"] for a in ea))
+        self.assertTrue(ea[0]["key"])
+        txt = eb._numbered(ea)
+        self.assertTrue(txt.startswith("[1] 【重要・大きく動いた銘柄に関係】[Reuters]"))
+        self.assertNotIn("5.46", txt.split("\n")[0])       # 印に数字を入れない(要約の数字の照合のため)
+        self.assertIn("【重要】の付いた記事", eb.ECON_PROMPT)
+        econ = {"ok": True, "market_move": {"text": "Nscaleの建設停止でハイテク株が売られた", "sources": [1]},
+                "key_points": [{"text": "x", "sources": [9]}], "sections": {}}
+        top = eb.top_news(econ, ea)
+        self.assertEqual(top[0]["ja"], "Nscaleの建設停止でハイテク株が売られた")
+        self.assertTrue(top[0]["key"])
+        self.assertTrue(top[0]["tags"])
+        doc = eb.build_news_json({"econ_articles": ea, "major_articles": [], "econ": econ, "major": None}, {}, prev=None,
+                                 now=datetime(2026, 12, 11, 8, 0, tzinfo=eb.JST))
+        self.assertEqual(doc["top"][0]["title"], ea[0]["title"])
+        self.assertEqual(doc["articles"]["econ"][0]["title"], ea[0]["title"])   # 元記事一覧も重要度の順
