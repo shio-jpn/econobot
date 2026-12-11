@@ -1183,6 +1183,24 @@ def fetch_wraps(hours=30, now=None):
     return out
 
 
+def _title_key(a):
+    """見出しの比較用(媒体名の後ろ書き・記号・大小を除く)"""
+    t = re.sub(r"\s+-\s+[^-]+$", "", str(a.get("title") or ""))
+    return re.sub(r"[\W_]+", "", t).lower()
+
+
+def _dedupe(arts):
+    """同じ見出しの記事を1本にする(経済と主要の両方に同じ記事が入ると、番号の半分が重複で埋まるため)"""
+    out, seen = [], set()
+    for a in arts:
+        k = _title_key(a)
+        if k and k in seen:
+            continue
+        seen.add(k)
+        out.append(a)
+    return out
+
+
 def news_block(out, saved=None, wraps=None):
     """その日のニュース要約(検証済み)と見出し。番号はN1〜。outが無い時(取り直し)は保存した行を使う。
     wraps(市場の総括記事)は続きの番号で足す"""
@@ -1206,7 +1224,10 @@ def news_block(out, saved=None, wraps=None):
             lines.append(f"- 予定 {u.get('date', '')}: {u.get('event', '')}")
     for it in (major.get("items") or []) if major.get("ok") else []:
         lines.append(f"- [主要・{it.get('category', '')}] {it.get('title', '')}: {it.get('lead', '')} {it.get('why_it_matters', '')}")
-    arts = list(out.get("econ_articles") or [])[:14] + list(out.get("major_articles") or [])[:10]
+    arts = _dedupe(list(out.get("econ_articles") or [])[:14] + list(out.get("major_articles") or [])[:10])
+    if wraps:
+        seen = {_title_key(a) for a in arts}
+        wraps = [w for w in _dedupe(wraps) if _title_key(w) not in seen]
     for i, a in enumerate(arts, 1):
         t = f"{a.get('title', '')} — {(a.get('description') or '')[:220]}"
         lines.append(f"N{i} ({a.get('source', '')}, {str(a.get('publishedAt', ''))[:10]}) {t}")
