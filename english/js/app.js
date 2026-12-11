@@ -613,7 +613,7 @@
     var cur = null, pos = 0, slow = false;
     function pbtn() {
       $('#play').textContent = cur ? '■ 止める' : pos > 0 ? '▶ 続きから（' + (pos + 1) + '文目）' : '▶ 聞く';
-      $('#slow').classList.toggle('on', slow); $('#slow').setAttribute('aria-pressed', slow);
+      $('#slow').classList.toggle('on', !!cur && slow); $('#slow').setAttribute('aria-pressed', slow);
     }
     function stopPlay() { if (cur) { cur._stop = true; cur = null; stopAudio(); } pbtn(); }
     function playFrom(i) {
@@ -623,8 +623,9 @@
       speakLines(lines, slow ? 0.7 : undefined, function (k) { if (cur === lines) { pos = i + k; mark(pos); } }, function () { if (cur === lines) { cur = null; pos = 0; mark(-1); pbtn(); } });
     }
     function mark(i) { el.querySelectorAll('#ptext .s').forEach(function (s) { s.classList.toggle('on', +s.dataset.i === i); }); }
-    $('#play').onclick = function () { if (cur) stopPlay(); else playFrom(pos); };
-    $('#slow').onclick = function () { slow = !slow; if (cur) playFrom(pos); else pbtn(); };   // 再生中なら、今の文から速さを変えて読み直す
+    $('#play').onclick = function () { if (cur) stopPlay(); else { slow = false; playFrom(pos); } };
+    // ゆっくり: 止まっている時は、押すとすぐゆっくり読み始める。再生中は、今の文から速さを切り替える(もう一度押すと普通の速さ)
+    $('#slow').onclick = function () { slow = cur ? !slow : true; playFrom(pos); };
     $('#rew').onclick = function () { pos = 0; mark(-1); if (cur) playFrom(0); else pbtn(); };
     el.querySelectorAll('#ptext .s').forEach(function (s) { s.onclick = function () { mark(+s.dataset.i); playFrom(+s.dataset.i); }; });
     $('#hideT').onchange = function () { $('#ptext').classList.toggle('blur', this.checked); };
