@@ -253,7 +253,23 @@ def score(a, targets=None, coverage=1):
         s += 0.8
     if not _MARKET.search(t) and not _STRONG.search(t):
         s -= 3
+    if is_soft(a):
+        s -= 2
     return round(s, 2)
+
+
+# 市場の総括の検索には、個別企業の記事(上場廃止の通知、1社の急落)も混ざる。見出しが市場全体を指すものだけ使う(2026-12-12)
+_WRAP_US = re.compile(r"\b(?:Dow|S&P|Nasdaq|Russell 2000|Stock Market Today|Wall St(?:reet)?|U\.?S\.? stocks|Stocks|stocks|equities)\b")
+_WRAP_US_NOT = re.compile(r"['’]s (?:stock|shares)\b|delisting|\bIPO\b", re.IGNORECASE)
+_WRAP_JP = re.compile(r"日経平均|TOPIX|東証|株式市況|日本株")
+
+
+def is_wrap(a, market):
+    """市場全体の値動きを総括した記事か。market は us / jp"""
+    t = str(a.get("title") or "")
+    if market == "jp":
+        return bool(_WRAP_JP.search(t))
+    return bool(_WRAP_US.search(t)) and not _WRAP_US_NOT.search(t)
 
 
 _STOP = {"the", "and", "for", "with", "from", "that", "this", "after", "amid", "over", "into", "its", "are", "was", "has",
@@ -333,19 +349,36 @@ def rank(arts, targets=None):
     return dedupe_near(scored)
 
 
+# 見方・特集の記事(出来事そのものではない)。「重要な出来事」には入れない(2026-12-12 「Investor Stephanie Link sees
+# opportunities in Broadcom ...」「Broadcom Is Emerging as Wall Street’s New Favorite AI Chip Stock」が入り、実際の出来事
+# (ブロードコムの決算)の場所を取った)
+_SOFT = re.compile(
+    r"\bsees? (?:opportunit|value|upside|bargains?)|\bfavou?rite\b|\bstocks? to (?:buy|watch|own|sell)\b|\btop picks?\b|"
+    r"\bshould you\b|\bis (?:it )?(?:a good )?time to\b|\bhere['’]s (?:why|what|how)\b|\bwhat to (?:know|watch|expect)\b|"
+    r"\bbuy the dip\b|\bis emerging as\b|\bopinion\b|\bcolumn\b|\bpodcast\b|\bwatch:|\bvideo\b|"
+    r"注目銘柄|狙い目|買い場|有望株|コラム|【(?:動画|解説|特集)",
+    re.IGNORECASE,
+)
+
+
+def is_soft(a):
+    return bool(_SOFT.search(str(a.get("title") or "")))
+
+
 KEY_MIN = 5.0     # 「重要な出来事」に入れる点の下限
+KEY_COVER = 3     # 動いた対象に触れず、値動きから探した記事でもない時は、これ以上の媒体が報じた出来事だけ
 KEY_MAX = 5
 
 
 def key_events(ranked, n=KEY_MAX, targets=None):
-    """必ず検討させる出来事: 点が高く、動いた対象に触れているか・複数の媒体が報じたか・値動きから探した記事。
+    """必ず検討させる出来事: 点が高く、動いた対象に触れているか・3社以上が報じたか・値動きから探した記事。見方・特集の記事は除く。
     同じ出来事(珍しい固有名詞を共有する)は1つだけ"""
     common = {x.lower() for t in targets or [] for x in t.get("names") or []}
     out, used = [], set()
     for a in ranked:
         if len(out) >= n:
             break
-        if a["score"] < KEY_MIN or not (a.get("hits") or a.get("coverage", 1) >= 2 or a.get("hunt")):
+        if a["score"] < KEY_MIN or not (a.get("hits") or a.get("coverage", 1) >= KEY_COVER or a.get("hunt")) or is_soft(a):
             continue
         p = _proper(a) - common
         if p & used:
