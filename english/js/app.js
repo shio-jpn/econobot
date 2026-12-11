@@ -141,8 +141,9 @@
   }
   if (synth) { pickVoice(); synth.onvoiceschanged = pickVoice; }
   function claudeVoice() { return !!CAP.tts && !ttsDenied && S.settings.voiceSrc !== 'device' && Date.now() > ttsCool; }
+  var stopGen = 0;   // 止めるたびに増える。続けて読む処理(段落・リピート)は、これが変わったら次の文へ進まない(画面を移った時も止まる)
   function stopAudio() {   // 鳴っていない時に cancel すると、端末によっては音の出力が閉じて、次の頭が小さくなるので、鳴っている時だけ止める
-    sayToken++;
+    sayToken++; stopGen++;
     if (synth && (synth.speaking || synth.pending || liveU)) { synth.cancel(); liveU = null; lastCancel = Date.now(); }   // 端末によっては読んでいる最中も speaking が false のままなので、自分で渡した文も見る
     if (CAP.tts) CAP.tts.stop().catch(function () {});
   }
@@ -224,7 +225,8 @@
         .then(function () { busyN--; off(); lastAudio = Date.now(); onDone(); }, function (e) { busyN--; lastAudio = Date.now(); off(); if (e && e.code === 'stopped') return onDone(); seq(0); });
       return;
     }
-    function seq(i) { if (i >= lines.length) return onDone(); onLine(i); deviceSay(lines[i], 'en', rate).then(function () { if (lines._stop) return; seq(i + 1); }); }
+    var g = stopGen;
+    function seq(i) { if (i >= lines.length) return onDone(); onLine(i); deviceSay(lines[i], 'en', rate).then(function () { if (lines._stop || g !== stopGen) return; seq(i + 1); }); }
     seq(0);
   }
   var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -358,8 +360,8 @@
       { href: '#flash', done: sDone, t: '② 瞬間英作文', d: '日本語を見て、2〜3秒で英語を' + (train() ? '口パクで言います' : '口に出します') + '（約10分・今日 ' + (log.newS + log.sRev) + '文）' },
       { href: '#material', done: matDone, t: '③ 今日の素材「' + pd.p.t + '」', d: '聞く → 音読 → シャドーイング → 書き写し → ディクテーション（約15分）' }
     ];
-    if (train()) tasks.push({ href: '#output', done: !!log.aloud, t: '+ 家で声を出す（5分）', d: '電車でできない分を補います。今日の素材の音読と独り言を1回ずつ、実際に声に出して行い、マイクで聞き取れるかを確かめましょう', aloud: 1 });
-    if (ph.talk) tasks.push({ href: '#output', done: log.talk, t: '④ 人と話す', d: ph.speak + '（25分）。言えなかった表現は単語帳に入れましょう' });
+    // 電車モードは、電車の中でできる①②③だけにする(家で声を出す・人と話す は出さない)
+    if (ph.talk && !train()) tasks.push({ href: '#output', done: log.talk, t: '④ 人と話す', d: ph.speak + '（25分）。言えなかった表現は単語帳に入れましょう' });
     return tasks;
   }
   views.today = function (el) {
@@ -367,6 +369,7 @@
     var est = C.estimateReviews(q.n), lv = vocabLevels(), pd = passageOfDay();
     var tasks = todayTasks();
     var doneN = tasks.filter(function (x) { return x.done; }).length, allDone = doneN === tasks.length;
+    var nextT = tasks.find(function (x) { return !x.done; });   // 次にやること(駅に着くまでの短い時間でも、迷わず1タップで始められるように)
     el.innerHTML =
 
       '<div class="card hero"><div class="row"><span class="tag">' + esc(ph.name.split(':')[0]) + '</span></div>' +
@@ -374,17 +377,16 @@
       '<div class="phase">' + C.PHASES.map(function (p, i) { return '<i class="' + (i < ph.index ? 'past' : i === ph.index ? 'now' : '') + '"></i>'; }).join('') + '</div>' +
       '<div class="kpi"><div><b>' + Math.max(0, 182 - d - 1) + '</b><span>残りの日数</span></div><div><b>' + streak() + '</b><span>日連続</span></div><div><b>' + lv[3] + '</b><span>完全習得の語</span></div></div></div>' +
       '<div class="card' + (allDone ? ' alldone' : '') + '"><h2>今日のメニュー <span class="muted small">' + doneN + '/' + tasks.length + '</span></h2>' +
-      (allDone ? '<div class="donebanner">🏆 今日のメニューはすべて完了しました。お疲れさまでした！</div>' : '') +
+      (allDone ? '<div class="donebanner">🏆 今日のメニューはすべて完了しました。お疲れさまでした！</div><a class="nextgo ghost" href="#listen">🎧 時間があれば、耳で復習 ›</a>' : '<a class="nextgo" href="' + nextT.href + '">▶ 次をやる: ' + esc(nextT.t.replace(/^[①-⑳]\s*/, '')) + '</a>') +
       tasks.map(function (x) { if (x.aloud) return '<div class="task' + (x.done ? ' done' : '') + '" id="aloudTask" style="cursor:pointer"><span class="chk">' + (x.done ? '✓' : '') + '</span><span class="grow"><span class="t">' + esc(x.t) + '</span><br><span class="d">' + esc(x.d) + '</span></span></div>'; return '<a class="task' + (x.done ? ' done' : '') + '" href="' + x.href + '" style="color:inherit;text-decoration:none"><span class="chk">' + (x.done ? '✓' : '') + '</span><span class="grow"><span class="t">' + esc(x.t) + '</span><br><span class="d">' + esc(x.d) + '</span></span><span class="muted">›</span></a>'; }).join('') +
       '<p class="muted small" style="margin:8px 0 0">新出の数: ' + esc(q.reason) + '。忙しい日は①と②だけでもかまいません。毎日続けることを優先しましょう。</p></div>' +
       '<div class="card"><h2>語彙（' + WORDS.length + '語中）</h2>' + levelBar(lv) +
       '<p class="muted small" style="margin:8px 0 0">完全習得とは、英→日と日→英（つづりまで）の両方を、3週間あけても思い出せた語のことです。目標 ' + plan().target + '語（日常会話・ドラマの約95%以上）のうち、中学英語と当たり前の語 約' + plan().known + '語はすでに知っているものとして省き、日常生活で使う語から出題しています。' +
       (WORDS.length < plan().target - plan().known ? '<br>収録は' + WORDS.length + '語です。残りは<a href="#plan">計画 › 単語を追加</a>から追加できます。' : '') + '</p></div>' +
-      (train() ? '<div class="note"><b>電車モード</b>: ①②は口パクで、③の聞く練習はイヤホンで行います。声でしか鍛えられない発音と声の出し方は、「家で声を出す（5分）」で補います。</div>' : '') +
+      (train() ? '<div class="note"><b>電車モード</b>: メニューは電車の中でできる①②③だけです。①②は口パクで、③はイヤホンで聞きます。素材の「🔁 リピート」を使うと、1文ごとに口パクでまねする間が入ります。</div>' : '') +
       deckNote(q) + backupNote() +
       (due > C.PLAN.reviewCap ? '<div class="warnbox">復習が' + due + '枚たまっています。今日は新出を減らして、復習を先に片づけましょう（自動で調整しています）。</div>' : '');
     el.insertAdjacentHTML('beforeend', '<a class="card" href="#listen" style="display:block;color:inherit;text-decoration:none"><h2 style="margin:0">🎧 耳で復習（画面を見ない）</h2><p class="muted small" style="margin:4px 0 0">日本語、考える間（口パクで英語を言う）、英語の順に自動で流れます。歩きながらや満員電車の中でも使えます。イヤホンをおすすめします</p></a>');
-    if ($('#aloudTask')) $('#aloudTask').onclick = function () { log.aloud = !log.aloud; save(); route(); if (log.aloud) celebrateAll(); };
     if (allDone) setTimeout(celebrateAll, 300);
   };
 
@@ -584,7 +586,7 @@
     var steps = [
       ['listen', '1. 聞く', '文字を見ずに2回聞きます。わからない所があってもかまいません'],
       ['read', '2. 意味をつかむ', '英文と訳を見て、わからない語を確認します'],
-      train() ? ['aloud', '3. 口パク音読 ×3', '意味を思い浮かべながら、唇と舌を動かして読みます（声は出しません）'] : ['aloud', '3. 音読 ×3', '意味を思い浮かべながら、声に出して読みます'],
+      train() ? ['aloud', '3. 口パク音読 ×3', '意味を思い浮かべながら、唇と舌を動かして読みます（声は出しません）。上の「🔁 リピート」を使うと、1文ずつ聞いてまねできます'] : ['aloud', '3. 音読 ×3', '意味を思い浮かべながら、声に出して読みます'],
       train() ? ['shadow', '4. 口パクシャドーイング', 'イヤホンで聞きながら、0.5秒遅れて口パクで追いかけます。音の切れ目とリズムを合わせましょう'] : ['shadow', '4. シャドーイング', '文字を隠し、音声の0.5秒後を追いかけて言います'],
       ['copy', '5. 書き写し', (train() ? '頭の中で発音しながら' : '声に出しながら') + '1文ずつ書き写します（入力でもノートでもかまいません）'],
       ['dict', '6. ディクテーション', '音声だけを頼りに1文ずつ書き取ります。書けなかった所が自分の弱点です']
@@ -594,8 +596,9 @@
       '<button class="icon" id="prev">‹</button><button class="icon" id="next">›</button></div>' +
       (idx !== pd.i ? '<div class="row small" style="margin-top:6px"><span class="muted grow">今日の素材ではありません</span><button id="backToday" class="ghost">今日の素材にもどる</button></div>' : '') +
       '<h2 style="margin-top:8px">' + esc(p.t) + '</h2>' +
-      '<div class="row"><button id="play" class="primary">▶ 聞く</button><button id="slow" aria-pressed="false">🐢 ゆっくり</button><button id="rew" class="icon" aria-label="最初から" title="最初から">⟲</button></div>' +
+      '<div class="row prow"><button id="play" class="primary">▶ 聞く</button><button id="slow" aria-pressed="false">🐢 ゆっくり</button><button id="rep" aria-pressed="false" title="1文ごとに、まねする間を入れる">🔁 リピート</button><button id="rew" class="icon" aria-label="最初から" title="最初から">⟲</button></div>' +
       '<div class="row" style="margin-top:6px"><label class="small row" style="gap:4px"><input type="checkbox" id="hideT"> 文字を隠す</label><label class="small row" style="gap:4px"><input type="checkbox" id="showJa"> 訳</label><span class="muted small grow" style="text-align:right">文をタップすると、そこから再生</span></div>' +
+      '<div class="timer hide" style="margin-top:6px"><i id="rbar"></i></div>' +
       '<p class="passage" id="ptext">' + sents.map(function (s, i) { return '<span class="s" data-i="' + i + '">' + esc(s) + '</span>'; }).join('') + '</p>' +
       '<p class="muted hide" id="ja">' + esc(p.ja) + '</p>' +
       '<h3>今日、口で覚える3つの表現</h3><ul class="tight">' + p.chunks.map(function (c, i) { return '<li><a href="javascript:void 0" data-say="' + esc(c) + '">' + esc(c) + '</a>' + (p.cj && p.cj[i] ? '<br><span class="muted small">' + esc(p.cj[i]) + '</span>' : '') + '</li>'; }).join('') + '</ul>' +
@@ -616,14 +619,37 @@
     function pbtn() {
       $('#play').textContent = cur ? '■ 止める' : pos > 0 ? '▶ 続きから（' + (pos + 1) + '文目）' : '▶ 聞く';
       $('#slow').classList.toggle('on', !!cur && slow); $('#slow').setAttribute('aria-pressed', slow);
+      $('#rep').classList.toggle('on', !!S.settings.rep); $('#rep').setAttribute('aria-pressed', !!S.settings.rep);
     }
     function stopPlay() { if (cur) { cur._stop = true; cur = null; stopAudio(); } pbtn(); }
     function playFrom(i) {
       if (cur) cur._stop = true; stopAudio();
       if (i >= sents.length) i = 0;
       var lines = sents.slice(i); cur = lines; pos = i; pbtn();
+      if (S.settings.rep) return repeatLines(lines, i);
       speakLines(lines, slow ? 0.7 : undefined, function (k) { if (cur === lines) { pos = i + k; mark(pos); } }, function () { if (cur === lines) { cur = null; pos = 0; mark(-1); pbtn(); } });
     }
+    /* リピート: 1文読むごとに、その文を言えるくらいの間(語数 × 0.5秒 + 1秒)をあける。電車では口パクでまねする */
+    function repeatLines(lines, i) {
+      var k = 0, rate = slow ? 0.7 : undefined, bar = $('#rbar'), g = stopGen;
+      (function next() {
+        if (lines._stop || cur !== lines || g !== stopGen) return;
+        if (k >= lines.length) { cur = null; pos = 0; mark(-1); pbtn(); return; }
+        pos = i + k; mark(pos);
+        var line = lines[k];
+        sayText(line, 'en', rate).then(function () {
+          if (lines._stop || cur !== lines || g !== stopGen) return;
+          var ms = (line.trim().split(/\s+/).length * 500 + 1000) / (slow ? 0.75 : 1), t0 = Date.now();
+          bar.parentNode.classList.remove('hide');
+          var h = setInterval(function () {
+            if (lines._stop || cur !== lines || g !== stopGen || !bar.isConnected) { clearInterval(h); bar.parentNode.classList.add('hide'); return; }
+            var q = (Date.now() - t0) / ms; bar.style.width = Math.min(100, q * 100) + '%';
+            if (q >= 1) { clearInterval(h); bar.parentNode.classList.add('hide'); bar.style.width = '0'; k++; next(); }
+          }, 50);
+        });
+      })();
+    }
+    $('#rep').onclick = function () { S.settings.rep = !S.settings.rep; save(); toast(S.settings.rep ? 'リピート: 1文ごとに、まねする間が入ります' : 'リピートを止めました（続けて読みます）'); if (cur) playFrom(pos); else pbtn(); };
     function mark(i) { el.querySelectorAll('#ptext .s').forEach(function (s) { s.classList.toggle('on', +s.dataset.i === i); }); }
     $('#play').onclick = function () { if (cur) stopPlay(); else { slow = false; playFrom(pos); } };
     // ゆっくり: 止まっている時は、押すとすぐゆっくり読み始める。再生中は、今の文から速さを切り替える(もう一度押すと普通の速さ)
