@@ -579,7 +579,8 @@
   function splitSentences(t) { return t.match(/[^.!?]+[.!?]+["”]?\s*/g) || [t]; }
   views.material = function (el) {
     var pd = passageOfDay(), p = pd.p, log = L(), sents = splitSentences(p.en);
-    var idx = +(S._pi != null ? S._pi : pd.i); p = PASSAGES[idx] || p; sents = splitSentences(p.en);
+    // ‹ › で別の素材を見ている時も、その日のうちだけ(翌日は自動でその日の素材にもどる)
+    var idx = S._pi && S._pi.d === dkey() && PASSAGES[S._pi.i] ? S._pi.i : pd.i; p = PASSAGES[idx]; sents = splitSentences(p.en);
     var steps = [
       ['listen', '1. 聞く', '文字を見ずに2回聞きます。わからない所があってもかまいません'],
       ['read', '2. 意味をつかむ', '英文と訳を見て、わからない語を確認します'],
@@ -591,12 +592,13 @@
     var stepN = steps.filter(function (x) { return log.mat[x[0]]; }).length, matAll = stepN === steps.length;
     el.innerHTML = '<div class="card"><div class="row"><span class="tag">' + esc(p.theme) + '</span><span class="muted small grow">素材 ' + (idx + 1) + '/' + PASSAGES.length + '</span>' +
       '<button class="icon" id="prev">‹</button><button class="icon" id="next">›</button></div>' +
+      (idx !== pd.i ? '<div class="row small" style="margin-top:6px"><span class="muted grow">今日の素材ではありません</span><button id="backToday" class="ghost">今日の素材にもどる</button></div>' : '') +
       '<h2 style="margin-top:8px">' + esc(p.t) + '</h2>' +
       '<div class="row"><button id="play" class="primary">▶ 聞く</button><button id="slow" aria-pressed="false">🐢 ゆっくり</button><button id="rew" class="icon" aria-label="最初から" title="最初から">⟲</button></div>' +
       '<div class="row" style="margin-top:6px"><label class="small row" style="gap:4px"><input type="checkbox" id="hideT"> 文字を隠す</label><label class="small row" style="gap:4px"><input type="checkbox" id="showJa"> 訳</label><span class="muted small grow" style="text-align:right">文をタップすると、そこから再生</span></div>' +
       '<p class="passage" id="ptext">' + sents.map(function (s, i) { return '<span class="s" data-i="' + i + '">' + esc(s) + '</span>'; }).join('') + '</p>' +
       '<p class="muted hide" id="ja">' + esc(p.ja) + '</p>' +
-      '<h3>今日、口で覚える3つの表現</h3><ul class="tight">' + p.chunks.map(function (c) { return '<li><a href="javascript:void 0" data-say="' + esc(c) + '">' + esc(c) + '</a></li>'; }).join('') + '</ul>' +
+      '<h3>今日、口で覚える3つの表現</h3><ul class="tight">' + p.chunks.map(function (c, i) { return '<li><a href="javascript:void 0" data-say="' + esc(c) + '">' + esc(c) + '</a>' + (p.cj && p.cj[i] ? '<br><span class="muted small">' + esc(p.cj[i]) + '</span>' : '') + '</li>'; }).join('') + '</ul>' +
       '<button id="addChunks">この3つを単語帳に入れる</button></div>' +
       '<div class="card' + (matAll ? ' alldone' : '') + '"><h2>手順（約15分） <span class="muted small">' + stepN + '/' + steps.length + '</span></h2>' +
       '<div class="steps-bar"><i style="width:' + (100 * stepN / steps.length) + '%"></i></div>' +
@@ -630,10 +632,12 @@
     el.querySelectorAll('#ptext .s').forEach(function (s) { s.onclick = function () { mark(+s.dataset.i); playFrom(+s.dataset.i); }; });
     $('#hideT').onchange = function () { $('#ptext').classList.toggle('blur', this.checked); };
     $('#showJa').onchange = function () { $('#ja').classList.toggle('hide', !this.checked); };
-    $('#prev').onclick = function () { S._pi = (idx + PASSAGES.length - 1) % PASSAGES.length; route(); };
-    $('#next').onclick = function () { S._pi = (idx + 1) % PASSAGES.length; route(); };
+    function goP(i) { S._pi = { d: dkey(), i: i }; save(); route(); }
+    $('#prev').onclick = function () { goP((idx + PASSAGES.length - 1) % PASSAGES.length); };
+    $('#next').onclick = function () { goP((idx + 1) % PASSAGES.length); };
+    if ($('#backToday')) $('#backToday').onclick = function () { goP(pd.i); };
     el.querySelectorAll('[data-say]').forEach(function (a) { a.onclick = function () { stopPlay(); speak(a.dataset.say); }; });
-    $('#addChunks').onclick = function () { var n = addMine(p.chunks.map(function (c) { return { en: c, ja: '(素材「' + p.t + '」より) ' + c }; })); toast(n + '件を単語帳に入れました'); };
+    $('#addChunks').onclick = function () { var n = addMine(p.chunks.map(function (c, i) { return { en: c, ja: chunkJa(p, i) }; })); toast(n + '件を単語帳に入れました'); };
     S._popStep = null;
     el.querySelectorAll('[data-step]').forEach(function (t) { t.onclick = function () {
       var k = t.dataset.step, y = window.scrollY; if (log.mat[k]) delete log.mat[k]; else { log.mat[k] = 1; S._popStep = k; try { if (navigator.vibrate) navigator.vibrate(25); } catch (e) {} }
@@ -682,6 +686,16 @@
     };
   };
 
+  function chunkJa(p, i) { return (p.cj && p.cj[i] ? p.cj[i] : p.chunks[i]) + '（素材「' + p.t + '」より）'; }
+  // 以前「この3つを単語帳に入れる」で入れた表現は、意味の欄が英語のままだったので、日本語の意味に直す
+  (function fixChunkJa() {
+    var n = 0;
+    (S.mine || []).forEach(function (m) {
+      if (!/^\(素材「/.test(m.ja || '')) return;
+      PASSAGES.forEach(function (p) { var i = p.chunks.indexOf(m.en); if (i >= 0 && p.cj && p.cj[i]) { m.ja = chunkJa(p, i); n++; } });
+    });
+    if (n) { save(); buildData(); }
+  })();
   function addMine(list) {
     var n = 0;
     list.forEach(function (m) {
@@ -808,7 +822,7 @@
     }
     if (src !== 'word') {
       SENTS.filter(function (s) { return S.sent[s.id]; }).slice(-40).forEach(function (s) { out.push({ ja: s.ja, en: s.en, kind: '瞬間英作文' }); });
-      if (src === 'sent' || out.length < 10) passageOfDay().p.chunks.forEach(function (c) { out.push({ ja: '今日の表現', en: c, kind: '素材' }); });
+      if (src === 'sent' || out.length < 10) (function (p) { p.chunks.forEach(function (c, i) { out.push({ ja: p.cj && p.cj[i] ? p.cj[i] : '今日の表現', en: c, kind: '素材' }); }); })(passageOfDay().p);
     }
     for (var i = out.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)), tmp = out[i]; out[i] = out[j]; out[j] = tmp; }   // 毎回順番を変える(順番で覚えないように)
     return out;
