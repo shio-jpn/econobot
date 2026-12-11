@@ -95,3 +95,14 @@ class HealthTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class VerifyHealthTest(unittest.TestCase):
+    def test_remaining_contradiction_is_warned(self):
+        import health as H
+        r = H.Report()
+        a = {"updated": "2026-12-11T08:00+09:00", "quality": {"complete": True},
+             "ai": {"ok": True, "steps": list(range(10)), "chief": {"headline": "x", "root_cause": {"summary": "y"}},
+                    "verify": {"before": 2, "after": 1, "flags": [{"where": "見出し", "claim": "日経平均が下落"}]}}}
+        H.check_analysis(a, H.datetime(2026, 12, 11, 8, 30, tzinfo=H.JST), r)
+        self.assertTrue(any("食い違う" in x["text"] for x in r.items))

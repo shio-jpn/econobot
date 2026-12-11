@@ -84,6 +84,9 @@ def check_analysis(a, now, r, max_age_h=30, since=None):
         d = ai.get("dropped") or []
         if len(d) >= 5:
             r.warn(area, f"照合で捨てた文が{len(d)}件(数字の誤りが多い)")
+        vf = ai.get("verify") or {}
+        if vf.get("after"):   # 2026-12-11: 改訂の後もデータと逆の方向の記述が残った
+            r.warn(area, f"データと食い違う記述が{vf['after']}件残った: " + " / ".join(f"{x.get('where')}: {x.get('claim')}" for x in (vf.get("flags") or [])[:3])[:200])
         c = ai.get("chief") or {}
         if not (c.get("headline") and (c.get("root_cause") or {}).get("summary")):
             r.bad(area, "見出しか根本の原因が空")

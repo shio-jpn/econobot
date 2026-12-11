@@ -18,7 +18,9 @@ import math
 import re
 import sys
 import time
-from datetime import datetime
+import urllib.parse
+import urllib.request
+from datetime import datetime, timedelta, timezone
 
 ANALYSIS_PATH = "learn/data/analysis.json"
 HISTORY_DAYS = 90          # 答え合わせ用に残す見立ての日数
@@ -51,7 +53,7 @@ JP_SECTORS = [
 STYLE = [("SPY", "S&P 500"), ("RSP", "S&P 500 均等加重"), ("IWM", "米小型株(ラッセル2000)"),
          ("HYG", "ハイイールド債"), ("TLT", "米長期国債"),
          ("IEI", "米中期国債(3〜7年)")]   # 信用の比較用。HYGと残りの期間(金利への感応度)がほぼ同じ
-CROSS = [("^TNX", "米10年債利回り", "yield"), ("^IRX", "米3か月債利回り", "yield"), ("^VIX", "VIX(恐怖指数)", "level"),
+CROSS = [("^TNX", "米10年債利回り", "yield"), ("^FVX", "米5年債利回り", "yield"), ("^IRX", "米3か月債利回り", "yield"), ("^VIX", "VIX(恐怖指数)", "level"),
          ("CL=F", "WTI原油", "px"), ("GC=F", "金", "px"), ("HG=F", "銅", "px"), ("DX-Y.NYB", "ドル指数", "px"),
          ("JPY=X", "ドル円", "px"), ("BTC-USD", "ビットコイン", "px")]
 CHECK = [("^GSPC", "S&P 500指数")]   # 照合用(SPYの騰落が正しいかを確かめる)
@@ -1074,7 +1076,7 @@ def _line(f):
 
 
 FACT_SYMS = [("SPY", "S&P 500"), ("^N225", "日経平均"), ("1306.T", "TOPIX(ETF)"), ("^TNX", "米10年債利回り"),
-             ("^IRX", "米3か月債利回り"), ("^VIX", "VIX"), ("JPY=X", "ドル円"), ("DX-Y.NYB", "ドル指数"), ("CL=F", "WTI原油")]
+             ("^FVX", "米5年債利回り"), ("^IRX", "米3か月債利回り"), ("^VIX", "VIX"), ("JPY=X", "ドル円"), ("DX-Y.NYB", "ドル指数"), ("CL=F", "WTI原油")]
 
 
 def facts(feat):
@@ -1151,11 +1153,48 @@ def macro_lines(market):
     return out
 
 
-def news_block(out, saved=None):
-    """その日のニュース要約(検証済み)と見出し。番号はN1〜。outが無い時(取り直し)は保存した行を使う"""
+# 2026-12-11 Shio「データやニュースを詳細に入手し検討する」: その日の値動きの理由を書いた記事(市場の総括)を別に集め、主因の裏取りに使う
+WRAP_FEEDS = [
+    ("市場の総括(米国)", "https://news.google.com/rss/search?q=" + urllib.parse.quote(
+        '("stock market today" OR "Wall Street" OR "S&P 500" OR "Dow" OR "Nasdaq") (falls OR rises OR slides OR rallies OR drops OR gains OR tumbles OR jumps) when:1d')
+     + "&hl=en-US&gl=US&ceid=US:en"),
+    ("市場の総括(日本)", "https://news.google.com/rss/search?q=" + urllib.parse.quote(
+        "日経平均 (大引け OR 終値 OR 反落 OR 続落 OR 反発 OR 続伸 OR 急落 OR 急伸) when:1d") + "&hl=ja&gl=JP&ceid=JP:ja"),
+]
+WRAP_PER_FEED = 6
+
+
+def fetch_wraps(hours=30, now=None):
+    """市場の総括記事(米国・日本で各6本まで、新しい順)。取れなくても空で続ける"""
+    eb = _eb()
+    now = now or datetime.now(eb.JST)
+    cutoff = (now.astimezone(timezone.utc) - timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    out = []
+    for source, url in WRAP_FEEDS:
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": eb._UA})
+            with urllib.request.urlopen(req, timeout=20) as res:
+                items = eb._rss_items(res.read(), source)
+            got = sorted([a for a in items if a.get("publishedAt", "") >= cutoff], key=lambda x: x["publishedAt"], reverse=True)[:WRAP_PER_FEED]
+            print(f"    [{source}] {len(items)}件中 {len(got)}件")
+            out += got
+        except Exception as e:
+            print(f"    [WARN] {source} を取れない: {type(e).__name__}: {e}")
+    return out
+
+
+def news_block(out, saved=None, wraps=None):
+    """その日のニュース要約(検証済み)と見出し。番号はN1〜。outが無い時(取り直し)は保存した行を使う。
+    wraps(市場の総括記事)は続きの番号で足す"""
     if not out:
         if saved:
-            return "\n".join(saved), list(saved)
+            lines = list(saved)
+            n0 = max([int(m.group(1)) for m in (re.match(r"N(\d+) ", x) for x in lines) if m] or [0])
+            if wraps:
+                lines.append("■市場の総括記事(その日の値動きの理由。主因の裏取りに使う)")
+                lines += [f"N{n0 + i} ({a.get('source', '')}, {str(a.get('publishedAt', ''))[:10]}) {a.get('title', '')} — {(a.get('description') or '')[:300]}"
+                          for i, a in enumerate(wraps, 1) if n0 + i <= 99]
+            return "\n".join(lines), lines
         return "(ニュースは取得できませんでした)", []
     econ, major = out.get("econ") or {}, out.get("major") or {}
     lines, texts = [], []
@@ -1172,6 +1211,14 @@ def news_block(out, saved=None):
         t = f"{a.get('title', '')} — {(a.get('description') or '')[:220]}"
         lines.append(f"N{i} ({a.get('source', '')}, {str(a.get('publishedAt', ''))[:10]}) {t}")
         texts.append(t)
+    if wraps:
+        lines.append("■市場の総括記事(その日の値動きの理由。主因の裏取りに使う)")
+        for i, a in enumerate(wraps, len(arts) + 1):
+            if i > 99:
+                break
+            t = f"{a.get('title', '')} — {(a.get('description') or '')[:300]}"
+            lines.append(f"N{i} ({a.get('source', '')}, {str(a.get('publishedAt', ''))[:10]}) {t}")
+            texts.append(t)
     return "\n".join(lines) or "(ニュースは取得できませんでした)", texts + lines
 
 
@@ -1184,6 +1231,9 @@ COMMON = """あなたは米国株と日本株の両方を扱う、実績のあ�
 - 文章(title・explain・summaryなど)には記号や番号を書かない。「テクノロジー株」「半導体株」「ハイイールド債」「ニュース」のように日本語の名前で書く
 - 日本の金利(国債利回り)のデータは無い。日本の銀行株を米国の金利だけで説明しない。データから原因を特定できない時は、そう書く
 - ニュースに無い出来事を事実として書かない。推測は「〜の可能性」と書く
+- 上昇要因・下落要因は、データの実際の向き(1日・5日。先頭の『事実の確認』)とニュースの本文の両方で確かめる。ニュースが「利上げ観測」と書いていても
+  利回りが低下しているなど、データが逆を示す時は、そのことを書き分けて重みを下げる。見出しの「上昇」「下落」は、その日(1日)の動きと必ず合わせる
+- 『市場の総括記事』(その日の値動きの理由を書いた記事)と照らし、記事が挙げる理由と違う要因を主因にする時は、データで裏付ける
 - 断定的な売買の推奨はしない
 構造分析の原則(すべての原因・論点・業種・需給・作戦・見通しで使う):
 - 「リスク回避」「過熱感」「懸念」「内部要因」「需給の悪化」のような名前で説明を止めない。名前を付けたら、必ず「なぜそれが起きたのか」をさらに問う
@@ -1404,8 +1454,16 @@ def _chief_prompt(data_txt, news_txt, passes, rules, issues=None, draft=None):
     return p + "\n\n■データ\n" + data_txt + "\n\n■ニュース\n" + news_txt
 
 
-def _review_prompt(data_txt, news_txt, draft):
-    return COMMON + """
+def _review_prompt(data_txt, news_txt, draft, evid="", flags=None):
+    extra = ""
+    if evid:
+        extra += ("\n■主因ごとの根拠(データは実際の動き、ニュースは本文)。一つずつ確かめる: ニュースの本文が本当にその主因を述べているか、"
+                  "データの向きが主因の向き(上昇要因・下落要因)と合うか、ニュースだけに頼る主因で金利・為替などのデータが逆を示していないか。"
+                  "合わない主因は、書き分ける・重みを下げる・外す、のどれかを指摘する\n" + evid)
+    if flags:
+        extra += "\n■プログラムが見つけたデータと逆の記述(必ず issues に入れる)\n" + "\n".join(
+            f"- {f['where']}: 「{f['text']}」→ {f['claim']}と読めるが、データは {f['data']}" for f in flags)
+    return COMMON + extra + """
 あなたの役割: 査読者(リスク管理の責任者)。チーフアナリストの案を、データの表とニュースに照らして厳しく確かめる。
 探すもの: データと逆の記述(上がった業種を下がったと書く等)、持ち高の向きや変化の読み違え(「売り越しが縮小(買い戻し)」を
 「売り越しが増加」と書く等。大口の持ち高はデータの文言と一字一句照らす)、規則の判定(投資・待機)と違う記述、
@@ -1678,7 +1736,12 @@ def run_ai(feat, sigs, rules, macro, out, contrib=None, movers=None, saved_news=
     CODE_NAMES.clear()
     CODE_NAMES.update({k: v for k, v in labels.items() if k not in ("SPY",)})   # SPYはそのままでも通じる
     data_txt = data_block(feat, sigs, macro, contrib, movers, flow, strat, st)
-    news_txt, news_texts = news_block(out, saved_news)
+    try:
+        wraps = fetch_wraps()
+    except Exception as e:
+        print(f"  [WARN] 市場の総括記事を取れない: {type(e).__name__}: {e}")
+        wraps = []
+    news_txt, news_texts = news_block(out, saved_news, wraps)
     allowed = allowed_numbers(feat, sigs, macro, news_texts, contrib, movers, flow, strat, st)
     allowed["pct"] = sorted(set(allowed["pct"]) | TRACK_PCT)
     known = set(feat) | {s["id"] for s in sigs} | {s for s, _ in HEAVY_US + HEAVY_JP} | {m["sym"] for m in movers or []} | set(macro or {})
@@ -1712,23 +1775,38 @@ def run_ai(feat, sigs, rules, macro, out, contrib=None, movers=None, saved_news=
     if len(passes) < 3:
         return {"ok": False, "passes": passes, "errors": errors, "steps": steps, "dropped": dropped}
     chief = None
+    import verify as V
+    verify_info = {}
     try:
         draft = _ask(_chief_prompt(data_txt, news_txt, passes, rules), CHIEF_SCHEMA, "深掘り:チーフ", models=CHIEF_MODELS)
         steps.append("チーフアナリスト")
         chief = draft
+        # 2026-12-11: 方向の記述をデータと照らす(食い違いがあれば、査読が「問題なし」でも改訂させる)
+        flags = V.check(draft, feat)
+        verify_info["before"] = len(flags)
+        if flags:
+            print(f"  裏取り: データと食い違う方向の記述 {len(flags)}件 → " + " / ".join(f"{f['where']}: {f['claim']}" for f in flags[:4]))
         try:
             if eb._gemini_left() < REVIEW_MIN:
                 raise RuntimeError("残り時間が少ないため査読を飛ばした")
-            rv = _ask(_review_prompt(data_txt, news_txt, draft), REVIEW_SCHEMA, "深掘り:査読", models=CHIEF_MODELS)
+            rv = _ask(_review_prompt(data_txt, news_txt, draft, V.table(draft, feat, news_txt), flags), REVIEW_SCHEMA, "深掘り:査読", models=CHIEF_MODELS)
             steps.append("査読")
             issues = [i for i in (rv.get("issues") or []) if isinstance(i, dict) and i.get("problem")]
-            if issues and not rv.get("ok"):
+            issues = V.issues(flags) + issues
+            if issues and (not rv.get("ok") or flags):
                 print(f"  査読の指摘 {len(issues)}件 → チーフが改訂")
                 revised = _ask(_chief_prompt(data_txt, news_txt, passes, rules, issues[:8], draft), CHIEF_SCHEMA, "深掘り:改訂", models=CHIEF_MODELS)
                 chief = keep_draft(revised, draft)
                 steps.append(f"改訂(指摘{len(issues)}件)")
         except Exception as e:   # 査読・改訂の失敗は、チーフの案をそのまま使う
             errors.append(f"査読・改訂: {type(e).__name__}: {e}")
+            if flags and "改訂" not in " ".join(steps) and eb._gemini_left() >= REVIEW_MIN:
+                try:   # 査読が失敗しても、データとの食い違いだけは直させる
+                    revised = _ask(_chief_prompt(data_txt, news_txt, passes, rules, V.issues(flags), draft), CHIEF_SCHEMA, "深掘り:改訂", models=CHIEF_MODELS)
+                    chief = keep_draft(revised, draft)
+                    steps.append(f"改訂(食い違い{len(flags)}件)")
+                except Exception as e2:
+                    errors.append(f"改訂: {type(e2).__name__}: {e2}")
     except Exception as e:
         errors.append(f"チーフ: {type(e).__name__}: {e}")
     flow_views = None
@@ -1749,6 +1827,15 @@ def run_ai(feat, sigs, rules, macro, out, contrib=None, movers=None, saved_news=
         result["chief"] = clean_chief(chief, allowed, known, dropped)
         result["chief"]["playbook"]["rule"] = list(RULE_LINES)   # 規則の判定はプログラムの文をそのまま出す
         result["empty"] = empty_parts(result["chief"])            # 主因・根本の原因の段が空の所(確認用)
+        try:   # 最終版をもう一度照らし、主因ごとに裏付けの度合いを付ける
+            after = V.check(result["chief"], feat)
+            V.grade(result["chief"], feat, news_txt, after)
+            verify_info.update({"after": len(after), "flags": after[:6]})
+            if after:
+                print(f"  [WARN] 裏取り: 改訂の後も食い違いが {len(after)}件残った")
+        except Exception as e:
+            errors.append(f"裏取り: {type(e).__name__}: {e}")
+        result["verify"] = verify_info
         if flow_views:
             result["flow_views"] = flow_views
     result["dropped"] = dropped

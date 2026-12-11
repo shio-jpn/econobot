@@ -70,16 +70,22 @@ def base_rows(**over):
 _TR = mock.patch.object(eb, "treasury_rows", side_effect=OSError("試験では財務省のCSVを取りに行かない"))
 import flows  # noqa: E402
 _FL = mock.patch.object(flows, "build", return_value=({}, {}))   # 需給と戦略は test_flows.py で確かめる(ここでは通信しない)
+_WR = mock.patch.object(dd, "fetch_wraps", return_value=[])   # 市場の総括記事は取りに行かない
+_VC = mock.patch("verify.check", return_value=[])         # 方向の裏取りは VerifyTest で確かめる
 
 
 def setUpModule():
     _TR.start()
     _FL.start()
+    _WR.start()
+    _VC.start()
 
 
 def tearDownModule():
     _TR.stop()
     _FL.stop()
+    _WR.stop()
+    _VC.stop()
 
 
 class FeatureTest(unittest.TestCase):
@@ -724,3 +730,54 @@ class FlowViewsTest(unittest.TestCase):
         self.assertEqual(out["options"]["trader"], "T")
         self.assertEqual(set(dd.FLOW_VIEW_SCHEMA["required"]), set(dd.FLOW_BLOCKS))
         self.assertIn("プロのトレーダー", dd._flow_view_prompt("■オプション市場\nVIX 23.81", {"headline": "見出し"}))
+
+
+class VerifyTest(unittest.TestCase):
+    """2026-12-11 上昇要因・下落要因の裏取り: データと逆の方向の記述は、査読が問題なしでも改訂させる"""
+    def setUp(self):
+        _VC.stop()
+        self.rows = base_rows()
+        self.feat = dd.features(self.rows)
+        self.sigs = dd.signals(self.rows)
+
+    def tearDown(self):
+        _VC.start()
+
+    def test_contradiction_forces_revision_and_grades(self):
+        call, calls = fake_ai(reviews_ok=True)
+        with mock.patch.object(eb, "_call_gemini", call):
+            r = dd.run_ai(self.feat, self.sigs, [], {}, {"econ": {}, "major": {}})
+        self.assertIn("深掘り:改訂", calls)                # 利回りは低下なのに「金利の上昇」
+        self.assertGreater(r["verify"]["before"], 0)
+        c = r["chief"]["us"]["causes"][0]
+        self.assertEqual(c["check"]["verdict"], "データと食い違い")   # 改訂の後も直っていなければ、そう記録する
+        self.assertTrue(c["check"]["notes"])
+
+    def test_headline_checked_against_the_day(self):
+        import verify as V
+        f = {"SPY": {"c1": -2.9, "c5": -4.8, "sd": 1.2}, "^N225": {"c1": 0.77, "c5": -2.9, "sd": 1.9}}
+        fl = V.check({"headline": "AI懸念で米日株は大幅下落"}, f)
+        self.assertEqual([x["claim"] for x in fl], ["日経平均が下落"])
+        self.assertEqual(V.check({"headline": "米国株は大幅下落、日本株は反発"}, f), [])
+        # 別の期間の話・一般論・「の」が続く別のもの、は照らさない
+        self.assertEqual(V.check({"us": {"summary": "S&P 500は約15日で4%上げた後、S&P 500の変動率が上昇した。"}}, f), [])
+        g = {"^TNX": {"c1": -4, "c5": -15, "sd": 6}, "JPY=X": {"c1": 0.3, "c5": 0.5, "sd": 0.5}}
+        self.assertEqual(V.check({"us": {"summary": "銀行株は金利上昇局面で有利。円高による業績の悪化懸念。"}}, g), [])
+        self.assertEqual([x["claim"] for x in V.check({"us": {"summary": "長期金利が上昇し、円高が進んだ。"}}, g)], ["金利上昇", "円高"])
+
+    def test_table_shows_news_text_and_moves(self):
+        import verify as V
+        f = {"SMH": {"name": "半導体", "c1": -5.1, "c5": -11.9, "sd": 2}}
+        ch = {"us": {"causes": [{"title": "半導体の売り", "weight": 60, "evidence": ["SMH", "N4", "N9"]}]}}
+        t = V.table(ch, f, "N4 (Reuters, 2026-12-10) Wall St tumbles as AI fears jolt tech")
+        self.assertIn("Wall St tumbles", t)
+        self.assertIn("半導体: 1日 -5.10%", t)
+        self.assertIn("N9: (その番号のニュースは無い)", t)
+        V.grade(ch, f, "N4 (Reuters) x", [])
+        self.assertEqual(ch["us"]["causes"][0]["check"]["verdict"], "データとニュースで裏付け")
+
+    def test_news_block_adds_wraps_after_articles(self):
+        out = {"econ": {}, "major": {}, "econ_articles": [{"title": "A", "source": "S", "publishedAt": "2026-12-10"}]}
+        txt, _ = dd.news_block(out, wraps=[{"title": "Stocks tumble on AI fears", "source": "市場の総括(米国)", "publishedAt": "2026-12-10T21:00:00Z"}])
+        self.assertIn("N2 (市場の総括(米国)", txt)
+        self.assertIn("■市場の総括記事", txt)

@@ -1042,11 +1042,18 @@
     return '<h3 class="mini-h">動きの型<span class="sub mini-s">直近5日・データの判定(AIを使わない計算)</span></h3><ul class="types">' +
       ty.map(function (t) { return '<li><div class="cause-h"><strong>' + esc(t.type) + '</strong><span class="cause-w">' + t.share + '%</span></div><div class="wbar"><i style="width:' + t.share + '%"></i></div><details class="chain"><summary>データの証拠(' + t.evidence.length + '件)</summary><ul class="ev-list">' + t.evidence.map(function (e) { return '<li>' + esc(e) + '</li>'; }).join('') + '</ul></details></li>'; }).join('') + '</ul>';
   }
+  /* 2026-12-11: 主因ごとの裏取り(データの実際の向きとニュースの本文で確かめた結果) */
+  function checkNote(k) {
+    if (!k || !k.verdict) return '';
+    var bad = k.verdict === 'データと食い違い', weak = k.verdict === '根拠が薄い' || k.verdict === 'ニュースだけ';
+    return '<p class="sub check-v"><span class="pill ' + (bad ? 'down' : weak ? 'flat' : 'up') + '">裏取り: ' + esc(k.verdict) + '</span>' +
+      (k.notes && k.notes.length ? ' ' + k.notes.map(esc).join(' / ') : weak ? ' データで確かめられていない要因です。割り引いて読んでください。' : '') + '</p>';
+  }
   function mktInner(m) {
     if (!m) return '';
     var rest = (m.summary || '').slice(firstS(m.summary).length).trim(), seen = {};   // 最初の1文は「今日の要点」に出しているので繰り返さない
     return (rest ? '<p class="mkt-sum">' + esc(rest) + '</p>' : '') + '<ol class="causes">' + (m.causes || []).map(function (c) {
-      return '<li><div class="cause-h"><strong>' + esc(c.title) + '</strong><span class="cause-w">' + c.weight + '%</span></div><div class="wbar"><i style="width:' + c.weight + '%"></i></div><p>' + esc(c.explain) + '</p>' + evChips(c.evidence) + chainHTML(c.chain) + '</li>';
+      return '<li><div class="cause-h"><strong>' + esc(c.title) + '</strong><span class="cause-w">' + c.weight + '%</span></div><div class="wbar"><i style="width:' + c.weight + '%"></i></div><p>' + esc(c.explain) + '</p>' + checkNote(c.check) + evChips(c.evidence) + chainHTML(c.chain) + '</li>';
     }).join('') + '</ol>';
   }
   function ruleList(list) {
