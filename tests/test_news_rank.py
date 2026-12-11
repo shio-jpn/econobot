@@ -251,3 +251,35 @@ class AttributionTest(unittest.TestCase):
         self.assertIn("深掘り:改訂", calls)
         self.assertEqual(r["coverage"]["lead_after"], "AI投資・半導体・データセンター")
         self.assertTrue(any("■原因の照合" in x for x in r["news"]))
+
+
+class MorningFixTest(unittest.TestCase):
+    """2026-12-12 朝の本番: 見方の記事・1社の記事が『重要な出来事』『市場の総括』に入った"""
+
+    def test_soft_articles_not_key_events(self):
+        t = [{"key": "AVGO", "kind": "us_stock", "label": "Broadcom Inc. +8.72%", "names": ["Broadcom"], "size": 9, "lang": "en", "query": "x"}]
+        arts = [{"title": "Investor Stephanie Link sees opportunities in Broadcom and other stocks after Thursday's sell-off",
+                 "description": "stocks fell after the sell-off", "source": "CNBC"},
+                {"title": "Broadcom Is Emerging as Wall Street’s New Favorite AI Chip Stock", "description": "shares rally", "source": "Barron's"},
+                {"title": "Broadcom shares jump after earnings beat and raised AI guidance", "description": "stock rally", "source": "Reuters"}]
+        keys = R.key_events(R.rank(arts, t), targets=t)
+        self.assertEqual([k["source"] for k in keys], ["Reuters"])
+
+    def test_two_outlets_alone_not_key(self):
+        arts = [{"title": "Fintech With Venezuelan Oil Stakes Is in IPO Talks With Banks", "description": "plans an IPO shares", "source": "Bloomberg"},
+                {"title": "Venezuelan oil fintech weighs IPO with banks", "description": "IPO shares", "source": "Reuters"}]
+        self.assertEqual(R.key_events(R.rank(arts, []), targets=[]), [])
+
+    def test_is_wrap(self):
+        self.assertTrue(R.is_wrap({"title": "S&P 500 rises 0.28% Friday but posts weekly loss"}, "us"))
+        self.assertTrue(R.is_wrap({"title": "Wall Street halts a global sell-off after oil prices drop"}, "us"))
+        self.assertFalse(R.is_wrap({"title": "Olenox Industries receives Nasdaq delisting notice"}, "us"))
+        self.assertFalse(R.is_wrap({"title": "Principal Financial’s stock tumbles as Wall Street wakes up to cyber incident"}, "us"))
+        self.assertTrue(R.is_wrap({"title": "日経平均2249円安、5万8000円割れ"}, "jp"))
+        self.assertFalse(R.is_wrap({"title": "アドバンテスト株が反落"}, "jp"))
+
+    def test_kabutan_title_dedupe(self):
+        import deep_dive as D
+        a = {"title": "シカゴ日経平均先物 大取終値比 810円高 （12月11日） 投稿日時： 2026/12/12 07:55[株探]"}
+        b = {"title": "シカゴ日経平均先物 大取終値比 810円高 （12月11日）"}
+        self.assertEqual(len(D._dedupe([a, b])), 1)

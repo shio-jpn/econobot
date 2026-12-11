@@ -1166,6 +1166,7 @@ WRAP_PER_FEED = 6
 
 def fetch_wraps(hours=30, now=None):
     """市場の総括記事(米国・日本で各6本まで、新しい順)。取れなくても空で続ける"""
+    import news_rank as R
     eb = _eb()
     now = now or datetime.now(eb.JST)
     cutoff = (now.astimezone(timezone.utc) - timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -1175,7 +1176,10 @@ def fetch_wraps(hours=30, now=None):
             req = urllib.request.Request(url, headers={"User-Agent": eb._UA})
             with urllib.request.urlopen(req, timeout=20) as res:
                 items = eb._rss_items(res.read(), source)
-            got = sorted([a for a in items if a.get("publishedAt", "") >= cutoff], key=lambda x: x["publishedAt"], reverse=True)[:WRAP_PER_FEED]
+            mk = "jp" if "日本" in source else "us"
+            got = sorted([a for a in items if a.get("publishedAt", "") >= cutoff and R.is_wrap(a, mk)],
+                         key=lambda x: x["publishedAt"], reverse=True)
+            got = _dedupe(got)[:WRAP_PER_FEED]
             print(f"    [{source}] {len(items)}件中 {len(got)}件")
             out += got
         except Exception as e:
@@ -1199,6 +1203,7 @@ def fetch_hunt_news(targets, hours=30, now=None, limit=None):
 def _title_key(a):
     """見出しの比較用(媒体名の後ろ書き・記号・大小を除く)"""
     t = re.sub(r"\s+-\s+[^-]+$", "", str(a.get("title") or ""))
+    t = re.sub(r"\s*投稿日時[：:].*$|\s*\[株探\]\s*$", "", t)   # 株探の見出しは後ろに投稿日時が付く版と付かない版がある
     return re.sub(r"[\W_]+", "", t).lower()
 
 
