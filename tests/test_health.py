@@ -117,3 +117,16 @@ class VerifyHealthTest(unittest.TestCase):
         txt = " ".join(x["text"] for x in r.items)
         self.assertIn("Nscale", txt)
         self.assertIn("1本も取れなかった", txt)
+
+
+class TopNewsHealthTest(unittest.TestCase):
+    def test_empty_or_unused_top_is_warned(self):
+        import health as H
+        now = H.datetime(2026, 12, 11, 8, 30, tzinfo=H.JST)
+        for top, word in (([], "0本"), ([{"title": "Nscale halts"}], "1本も使っていない")):
+            r = H.Report()
+            H.check_news({"updated": "2026-12-11T08:00+09:00", "econ": {"headline": "x"}, "top": top}, now, r)
+            self.assertTrue(any(word in x["text"] for x in r.items), r.items)
+        r = H.Report()
+        H.check_news({"updated": "2026-12-11T08:00+09:00", "econ": {"headline": "x"}, "top": [{"title": "a", "ja": "あ"}]}, now, r)
+        self.assertEqual([x["level"] for x in r.items], ["正常"])

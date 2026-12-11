@@ -1183,7 +1183,7 @@ def fetch_wraps(hours=30, now=None):
     return out
 
 
-def fetch_hunt_news(targets, hours=30, now=None):
+def fetch_hunt_news(targets, hours=30, now=None, limit=None):
     """大きく動いた銘柄・業種・市場ごとに、その日のニュースを探す(Google ニュースの公開のRSS。信頼できる媒体だけ)"""
     import news_rank as R
     eb = _eb()
@@ -1192,7 +1192,8 @@ def fetch_hunt_news(targets, hours=30, now=None):
         req = urllib.request.Request(url, headers={"User-Agent": eb._UA})
         with urllib.request.urlopen(req, timeout=20) as res:
             return eb._rss_items(res.read(), label)
-    return R.fetch_hunt(targets, get, eb._is_trusted, hours=hours, now=now or datetime.now(timezone.utc))
+    return R.fetch_hunt(targets, get, eb._is_trusted, hours=hours, now=now or datetime.now(timezone.utc),
+                        limit=limit or R.MAX_QUERIES)
 
 
 def _title_key(a):

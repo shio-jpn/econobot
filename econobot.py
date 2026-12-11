@@ -314,6 +314,52 @@ def fetch_news(rss_articles=()):
 
 
 # ========================================
+# 1a. 幅広く取得して重要度で並べる(2026-12-11 Shio「幅広くニュースを取得し、その日の相場に大きく影響を与えたものを
+#     きちんとニュース欄に表示」。12/10 のNscaleのデータセンター建設停止を、新しい順の記事選びで取りこぼした)
+# ========================================
+ECON_MAX = 70   # 要約に渡す記事の上限(重要度の高い順)
+
+
+def fetch_market_news(now=None):
+    """決まった媒体のRSSの外から、相場に関わる記事を幅広く探す。戻り値 (targets, articles)
+    - 値動きの大きかった米国の大型株ごとに、動いた理由の記事(Yahooの値動き上位 → Google ニュース)
+    - 幅広い話題(金利・決算・AI/半導体・政策/地政学・原油/為替・日本の相場)
+    - 市場の総括記事(その日の値動きの理由を書いた記事)
+    どれも信頼できる媒体の記事だけ。1つが失敗しても続ける"""
+    import deep_dive as dd
+    import news_rank as R
+    targets, arts = [], []
+    try:
+        movers, _ = dd.fetch_movers(dd.expected_us_date(now or datetime.now(timezone.utc)))
+        targets = R.movers_of(movers, None, None, quota={"us_stock": 6})
+        print(f"    大きく動いた米国株: " + (" / ".join(t["label"] for t in targets) or "なし"))
+    except Exception as e:
+        print(f"    [WARN] 値動きの大きい銘柄を取れない(話題の検索だけ続ける): {type(e).__name__}: {e}")
+    allt = targets + R.wide_targets()
+    try:
+        arts += dd.fetch_hunt_news(allt, limit=len(allt))
+    except Exception as e:
+        print(f"    [WARN] 値動き・話題からの検索に失敗: {type(e).__name__}: {e}")
+    try:
+        arts += [dict(w, topic="市場の総括", source=w.get("publisher") or w.get("source")) for w in dd.fetch_wraps() if _is_trusted(w)]
+    except Exception as e:
+        print(f"    [WARN] 市場の総括記事を取れない: {type(e).__name__}: {e}")
+    print(f"  値動き・話題・総括から {len(arts)}件")
+    return targets, arts
+
+
+def rank_econ(articles, targets=None):
+    """記事を重要度の順に並べ、上位 ECON_MAX 本にする。相場を動かした可能性の高い出来事に key=True を付ける"""
+    import news_rank as R
+    ranked = R.rank(articles, targets)[:ECON_MAX]
+    keys = R.key_events(ranked, targets=targets)
+    for a in ranked:
+        a["key"] = any(a is k for k in keys)
+    print("  相場を動かした可能性の高い記事: " + (" / ".join(a["title"][:40] for a in keys) or "なし"))
+    return ranked
+
+
+# ========================================
 # 1b. 主要ニュース(政策・国際・AI・半導体)を取得
 # ========================================
 def fetch_major_news(rss_articles=()):
@@ -540,10 +586,18 @@ def _date_tag(a):
     return f"({dt.month}/{dt.day} {WEEKDAYS[dt.weekday()]}) " if dt else ""
 
 
+def _mark(a):
+    """相場を動かした可能性の高い記事の印(数字は入れない。要約の数字の照合を乱さないため)"""
+    if not a.get("key"):
+        return ""
+    why = "大きく動いた銘柄に関係" if a.get("hits") or a.get("hunt") else f"{a.get('coverage', 1)}社が報道" if a.get("coverage", 1) >= 2 else "相場を動かす出来事"
+    return f"【重要・{why}】"
+
+
 def _numbered(articles):
     """記事を「[1] [WSJ] (11/12 木) タイトル: 説明文 本文冒頭」の形に並べる(AIに出典を番号で答えさせるため)"""
     return "\n".join(
-        f"[{i}] [{a['source']}] {_date_tag(a)}{a['title']}: {_body_of(a)}"
+        f"[{i}] {_mark(a)}[{a['source']}] {_date_tag(a)}{a['title']}: {_body_of(a)}"
         for i, a in enumerate(articles, 1)
     )
 
@@ -731,6 +785,11 @@ ECON_PROMPT = """あなたは米国経済ニュースの編集者です。読者
 - セール情報・事故・芸能など、経済と関係のない記事は使いません。
 - **株式市場に関わるニュースを優先します**(株価指数・業種・個別企業の決算と株価・金利・為替・経済指標・中央銀行と政府の政策・地政学で相場を動かすもの)。暮らしの工夫や地域の話題など、株価と結びつかない記事は key_points と sections に入れません。
 - 日本の市場(日経平均・日銀・円相場・日本企業)の記事が相場に関わる時は、key_points や stock に入れてかまいません。
+
+■ 相場を動かした出来事を逃さない
+- 記事は重要度の高い順に並んでいます。【重要】の付いた記事は、その日に大きく動いた銘柄に関わる記事か、複数の媒体が報じた出来事です。
+- market_move の理由と key_points の1つ目は、まず【重要】の記事を読み、その日の相場(株価・金利・為替)を最も大きく動かした出来事を選びます。
+- 「AIへの懸念」「先行き不安」のような抽象的な言葉だけで済ませず、記事にある会社名・計画・政策・指標の名前で具体的に書きます(例:「AI向けクラウド会社がデータセンターの建設を止めた」)。
 
 ■ 各欄の中身
 headline(24字以内):その日のニュースの主題を一言で。株価指数の上げ下げは見出しにしません(値動きはページの上部に正確な数値で出すため)。
@@ -3352,8 +3411,10 @@ def build_outputs(now=None, econ_summarizer=None, major_summarizer=None):
 
     print("📰 ニュース取得中(RSS)...")
     rss = fetch_rss()
+    print("📰 値動き・話題・市場の総括から幅広く取得中...")
+    targets, extra = fetch_market_news(now)
     print("📰 経済ニュース取得中...")
-    econ_articles = usable_econ_articles(fetch_news(rss))
+    econ_articles = rank_econ(usable_econ_articles(fetch_news(list(rss) + extra)), targets)
     print(f"  要約に使う記事 {len(econ_articles)}件")
     print("📰 主要ニュース取得中...")
     major_articles = usable_major_articles(fetch_major_news(rss))
@@ -3492,8 +3553,63 @@ def _art(a):
         t = datetime.fromisoformat(t.replace("Z", "+00:00")).astimezone(JST).strftime("%Y-%m-%dT%H:%M")
     except ValueError:
         pass
-    return {"title": a.get("title") or "", "source": a.get("source") or "", "url": a.get("url") or "", "time": t,
-            "desc": (a.get("description") or "")[:200]}
+    out = {"title": a.get("title") or "", "source": a.get("source") or "", "url": a.get("url") or "", "time": t,
+           "desc": (a.get("description") or "")[:200]}
+    tags = []
+    if a.get("hits"):
+        tags.append("動いた銘柄: " + "・".join(a["hits"][:2]))
+    elif a.get("hunt"):
+        tags.append("値動きから検索: " + a["hunt"])
+    if (a.get("coverage") or 1) >= 2:
+        tags.append(f"{a['coverage']}社が報道")
+    if tags:
+        out["tags"] = tags
+    if a.get("key"):
+        out["key"] = True
+    return out
+
+
+TOP_MAX = 6
+
+
+def _per_source(articles, n, cap=8):
+    """重要度の順のまま、1つの媒体から多くてもcap本まで"""
+    cnt, out = {}, []
+    for a in articles:
+        s = a.get("source") or ""
+        if cnt.get(s, 0) >= cap:
+            continue
+        cnt[s] = cnt.get(s, 0) + 1
+        out.append(a)
+        if len(out) >= n:
+            break
+    return out
+
+
+def top_news(econ, ea):
+    """ニュース欄の先頭「相場を動かしたニュース」: 重要度の高い出来事(key)と、それを使った要約の日本語の文"""
+    lines = []
+    if econ and econ.get("ok"):
+        mm = econ.get("market_move")
+        if mm:
+            lines.append((mm.get("sources") or [], mm.get("text"), None))
+        for k in econ.get("key_points") or []:
+            lines.append((k.get("sources") or [], k.get("text"), k.get("detail") or k.get("why")))
+        for v in (econ.get("sections") or {}).values():
+            for x in v:
+                lines.append((x.get("sources") or [], x.get("title") or x.get("what"), x.get("what") if x.get("title") else x.get("why")))
+    out = []
+    for i, a in enumerate(ea, 1):
+        if not a.get("key"):
+            continue
+        d = _art(a)
+        ja = next(((t, sub) for srcs, t, sub in lines if i in srcs and t), None)
+        if ja:
+            d["ja"], d["ja_sub"] = ja[0], ja[1]
+        out.append(d)
+        if len(out) >= TOP_MAX:
+            break
+    return out
 
 
 def _with_sources(line, articles):
@@ -3553,7 +3669,13 @@ def build_news_json(out, official, prev=None, now=None):
     ea, ma = out.get("econ_articles") or [], out.get("major_articles") or []
     econ, major = out.get("econ"), out.get("major")
     doc = {"updated": now.strftime("%Y-%m-%dT%H:%M+09:00"), "official": official,
-           "articles": {"econ": [_art(a) for a in _round_robin(ea, 40)], "major": [_art(a) for a in _round_robin(ma, 20)]}}
+           "articles": {"econ": [_art(a) for a in (_per_source(ea, 40) if any("score" in a for a in ea) else _round_robin(ea, 40))],
+                        "major": [_art(a) for a in _round_robin(ma, 20)]}}
+    # 2026-12-11: 相場を動かした可能性の高いニュース(重要度の順。要約がその記事を使っていれば日本語の文も)
+    if ea:
+        doc["top"] = top_news(econ, ea)   # 0本でも書く(点検で「検索の失敗」を見つけるため)
+    elif prev and prev.get("top"):
+        doc["top"] = prev["top"]
     # EconoBot のページと同じ順・同じ中身(前日の米国市場の数字と値動きの理由・数値のカード・用語)。2026-11-30 Shio「ニュースは econobot を主に」
     if econ and (econ.get("today") or econ.get("markets")):
         mm = econ.get("market_move") if econ.get("ok") else None

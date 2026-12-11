@@ -171,6 +171,22 @@ def movers_of(movers=None, contrib=None, feat=None, quota=None):
     return out
 
 
+# 幅広い話題(値動きに関係なく毎回探す)。その日の相場を動かした出来事を、決まった媒体のRSSの外からも拾う
+WIDE = [
+    ("金利・FRB", '("Federal Reserve" OR Fed OR "Treasury yields" OR inflation) (stocks OR markets)', "en"),
+    ("決算・企業", '(earnings OR guidance OR outlook) shares (jump OR slide OR surge OR plunge OR fall OR rise OR tumble OR soar)', "en"),
+    ("AI・半導体", '(AI OR chip OR semiconductor OR "data center") (stocks OR shares OR investment)', "en"),
+    ("政策・地政学", '(tariff OR sanctions OR "export controls" OR war OR shutdown OR election) (markets OR stocks)', "en"),
+    ("原油・為替", '(oil OR OPEC OR dollar OR yen) (prices OR markets)', "en"),
+    ("日本の相場", "(日銀 OR 円相場 OR 業績 OR 株価) (急落 OR 急騰 OR 急伸 OR 下方修正 OR 上方修正 OR 利上げ OR 停止)", "ja"),
+]
+
+
+def wide_targets():
+    return [{"key": f"wide{i}", "kind": "wide", "label": label, "names": [], "size": 0, "lang": lang, "query": q}
+            for i, (label, q, lang) in enumerate(WIDE)]
+
+
 def hunt_queries(targets, limit=MAX_QUERIES):
     """検索のURL。[(target, url)]"""
     return [(t, _gnews(t["query"], t["lang"])) for t in targets[:limit]]
@@ -190,7 +206,7 @@ def fetch_hunt(targets, get_items, trusted, hours=30, now=None, per=PER_QUERY, l
             print(f"    [動いた理由: {t['label']}] {len(items)}件 → {len(got)}件")
             for a in got:
                 a = dict(a)
-                a["hunt"] = t["label"]
+                a["topic" if t.get("kind") == "wide" else "hunt"] = t["label"]
                 a["source"] = a.get("publisher") or a.get("source")
                 out.append(a)
         except Exception as e:
