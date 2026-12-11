@@ -192,3 +192,62 @@ class EconobotNewsTest(unittest.TestCase):
                                  now=datetime(2026, 12, 11, 8, 0, tzinfo=eb.JST))
         self.assertEqual(doc["top"][0]["title"], ea[0]["title"])
         self.assertEqual(doc["articles"]["econ"][0]["title"], ea[0]["title"])   # 元記事一覧も重要度の順
+
+
+class AttributionTest(unittest.TestCase):
+    """原因の照合: 集めた記事と値動きをテーマごとに突き合わせ、最も裏付けのあるテーマを主因に入れさせる"""
+    FEAT = {"SPY": {"c1": -2.93}, "^N225": {"c1": -3.76},
+            "SMH": {"name": "半導体", "c1": -5.11, "z1": -1.3, "rs1": -2.18},
+            "XLK": {"name": "テクノロジー", "c1": -4.15, "z1": -1.2, "rs1": -1.22},
+            "^TNX": {"name": "米10年債利回り", "c1": -0.8, "z1": -0.1, "unit": "bp"},
+            "XLU": {"name": "公益", "c1": -1.9, "z1": -1.1, "rs1": 1.01}}
+    ARTS = [
+        {"title": "Nvidia leads AI stock selloff as Nscale delays data center", "source": "Reuters", "hunt": "エヌビディア -5.46%"},
+        {"title": "Wall St tumbles as AI fears jolt tech, more rate hikes seen", "source": "市場の総括(米国)", "publisher": "Reuters"},
+        {"title": "Nasdaq tumbles as Nscale pause rattles the AI trade", "topic": "市場の総括", "source": "CNBC"},
+        {"title": "Fed's Warsh says more rate hikes may be needed", "source": "Bloomberg"},
+    ]
+
+    def att(self):
+        import attribution as A
+        t = [{"label": "エヌビディア -5.46%", "kind": "us_stock", "names": ["Nvidia"]}]
+        return A, A.attribute(list(enumerate(self.ARTS, 1)), self.FEAT, CONTRIB, t, [{"n": 1}])
+
+    def test_ai_leads_and_rate_story_lacks_data(self):
+        A, att = self.att()
+        th = {t["id"]: t for t in att["themes"]}
+        self.assertEqual(att["themes"][0]["id"], "ai")
+        self.assertEqual(th["ai"]["wraps"], 2)
+        self.assertGreaterEqual(th["ai"]["data_strong"], 2)
+        self.assertEqual(th["rates"]["data_strong"], 0)          # 利上げ観測と報道されたが、利回りは動いていない
+        self.assertEqual(att["lead"], "ai")
+        txt = A.text(att)
+        self.assertIn("■原因の照合", txt)
+        self.assertIn("報道はあるが値動きの裏付けが弱い", txt)
+        self.assertIn("エヌビディア -5.46%: 記事 1本が挙げた理由 → AI投資", txt)
+
+    def test_lead_missing_and_basis(self):
+        A, att = self.att()
+        self.assertEqual(A.lead_missing({"us": {"causes": [{"title": "利上げ観測", "explain": "FRBのタカ派発言"}]}}, att), "ai")
+        self.assertIsNone(A.lead_missing({"us": {"causes": [{"title": "AIデータセンターの建設停止"}]}}, att))
+        self.assertIn("総括記事 2/2本", A.basis({"title": "AIデータセンターの建設停止"}, att))
+        self.assertIn("裏付けのある", A.lead_issue(att, "ai")["problem"])
+
+    def test_run_ai_records_attribution_and_forces_revision(self):
+        import deep_dive as dd
+        import econobot as eb
+        from tests.test_deep_dive import base_rows, fake_ai
+        rows = base_rows()
+        feat, sigs = dd.features(rows), dd.signals(rows)
+        feat["SMH"].update(c1=-5.1, z1=-1.5, rs1=-2.2)
+        feat["XLK"].update(c1=-4.2, z1=-1.3, rs1=-1.3)
+        feat["SPY"].update(c1=-2.9)
+        out = {"econ": {}, "major": {}, "econ_articles": [self.ARTS[0], self.ARTS[3]]}
+        call, calls = fake_ai(reviews_ok=True)
+        with mock.patch.object(eb, "_call_gemini", call), mock.patch.object(dd, "fetch_wraps", return_value=[self.ARTS[1], self.ARTS[2]]), \
+                mock.patch.object(dd, "fetch_hunt_news", return_value=[]), mock.patch("verify.check", return_value=[]):
+            r = dd.run_ai(feat, sigs, [], {}, out, movers=MOVERS)
+        self.assertEqual(r["attribution"]["lead"], "ai")       # 架空のAIは「金利の上昇」しか書かない → 改訂させる
+        self.assertIn("深掘り:改訂", calls)
+        self.assertEqual(r["coverage"]["lead_after"], "AI投資・半導体・データセンター")
+        self.assertTrue(any("■原因の照合" in x for x in r["news"]))
