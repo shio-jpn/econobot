@@ -331,8 +331,8 @@ def fetch_market_news(now=None):
     targets, arts = [], []
     try:
         movers, _ = dd.fetch_movers(dd.expected_us_date(now or datetime.now(timezone.utc)))
-        targets = R.movers_of(movers, None, None, quota={"us_stock": 6})
-        print(f"    大きく動いた米国株: " + (" / ".join(t["label"] for t in targets) or "なし"))
+        targets = R.movers_of(movers, None, None, quota={"index": 2, "us_stock": 4})   # 市場全体を先に探す
+        print(f"    探す対象(大きい枠から): " + (" / ".join(t["label"] for t in targets) or "なし"))
     except Exception as e:
         print(f"    [WARN] 値動きの大きい銘柄を取れない(話題の検索だけ続ける): {type(e).__name__}: {e}")
     allt = targets + R.wide_targets()
@@ -590,7 +590,9 @@ def _mark(a):
     """相場を動かした可能性の高い記事の印(数字は入れない。要約の数字の照合を乱さないため)"""
     if not a.get("key"):
         return ""
-    why = "大きく動いた銘柄に関係" if a.get("hits") or a.get("hunt") else f"{a.get('coverage', 1)}社が報道" if a.get("coverage", 1) >= 2 else "相場を動かす出来事"
+    lv = a.get("level")
+    why = ("市場全体" if lv == 3 else "大きく動いた業種・市場に関係" if lv == 2 else "大きく動いた銘柄に関係" if a.get("hits") or a.get("hunt")
+           else f"{a.get('coverage', 1)}社が報道" if a.get("coverage", 1) >= 2 else "相場を動かす出来事")
     return f"【重要・{why}】"
 
 
@@ -787,8 +789,9 @@ ECON_PROMPT = """あなたは米国経済ニュースの編集者です。読者
 - 日本の市場(日経平均・日銀・円相場・日本企業)の記事が相場に関わる時は、key_points や stock に入れてかまいません。
 
 ■ 相場を動かした出来事を逃さない
-- 記事は重要度の高い順に並んでいます。【重要】の付いた記事は、その日に大きく動いた銘柄に関わる記事か、複数の媒体が報じた出来事です。
+- 記事は重要度の高い順に並んでいます(市場全体・業種を報じた記事ほど上)。【重要】の付いた記事は、その日の市場全体・大きく動いた業種や銘柄に関わる記事か、複数の媒体が報じた出来事です。
 - market_move の理由と key_points の1つ目は、まず【重要】の記事を読み、その日の相場(株価・金利・為替)を最も大きく動かした出来事を選びます。
+- 大きい枠を先に: 個々の銘柄より、市場全体(株価指数・金利・為替)と業種(半導体、エネルギーなど)を動かした出来事のほうが重要です。market_move と key_points は市場全体・業種の動きとその理由を中心に書き、個別企業の話は、それが業種や市場全体を動かした時だけ(例:「ブロードコムの好決算で半導体株全体が上昇」)、その例として書きます。1社だけの話題(新規上場の検討、アナリストの見方など)を key_points の上位に置きません。
 - 「AIへの懸念」「先行き不安」のような抽象的な言葉だけで済ませず、記事にある会社名・計画・政策・指標の名前で具体的に書きます(例:「AI向けクラウド会社がデータセンターの建設を止めた」)。
 
 ■ 各欄の中身
@@ -3555,9 +3558,11 @@ def _art(a):
         pass
     out = {"title": a.get("title") or "", "source": a.get("source") or "", "url": a.get("url") or "", "time": t,
            "desc": (a.get("description") or "")[:200]}
+    import news_rank as R
     tags = []
-    if a.get("hits"):
-        tags.append("動いた銘柄: " + "・".join(a["hits"][:2]))
+    tg = R.tag_of(a)
+    if tg:
+        tags.append(tg)
     elif a.get("hunt"):
         tags.append("値動きから検索: " + a["hunt"])
     if (a.get("coverage") or 1) >= 2:

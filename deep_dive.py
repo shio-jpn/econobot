@@ -1230,9 +1230,11 @@ def _art_line(n, a, width=220, tags=""):
 
 
 def _tags(a):
+    import news_rank as R
     t = []
-    if a.get("hits"):
-        t.append("動いた銘柄: " + "・".join(a["hits"][:2]))
+    tg = R.tag_of(a)
+    if tg:
+        t.append(tg)
     elif a.get("hunt"):
         t.append("値動きから検索: " + a["hunt"])
     if (a.get("coverage") or 1) >= 2:
@@ -1246,8 +1248,11 @@ def _targets_lines(targets, hunted):
     got = {}
     for a in hunted or []:
         got[a.get("hunt")] = got.get(a.get("hunt"), 0) + 1
-    return ["■大きく動いた銘柄・業種・市場(なぜ動いたかをニュースで確かめる。記事が無いものは「理由はニュースで確認できない」と書く)"] + [
-        f"- {t['label']}: 記事 {got.get(t['label'], 0)}本" for t in targets]
+    kind = {"index": "市場全体", "us_sector": "業種", "jp_sector": "業種", "macro": "金利・原油など", "us_stock": "個別銘柄", "jp_stock": "個別銘柄"}
+    order = {"index": 0, "us_sector": 1, "jp_sector": 1, "macro": 2, "us_stock": 3, "jp_stock": 3}
+    ts = sorted(targets, key=lambda t: order.get(t.get("kind"), 4))
+    return ["■大きく動いた市場・業種・銘柄(大きい枠から順に。なぜ動いたかをニュースで確かめる。記事が無いものは「理由はニュースで確認できない」と書く)"] + [
+        f"- [{kind.get(t.get('kind'), 'その他')}] {t['label']}: 記事 {got.get(t['label'], 0)}本" for t in ts]
 
 
 def news_block(out, saved=None, wraps=None, hunted=None, targets=None):
@@ -1357,7 +1362,11 @@ COMMON = """あなたは米国株と日本株の両方を扱う、実績のあ�
 - 『市場の総括記事』(その日の値動きの理由を書いた記事)と照らし、記事が挙げる理由と違う要因を主因にする時は、データで裏付ける
 - 『重要な出来事』は、その日の値動きと関係があるかを必ず確かめる。関係があれば、主因やきっかけに具体的な名前(会社名・計画・政策・指標)で書き、
   「AI投資への不透明感」のような抽象的な言葉だけで済ませない(例: 「AIデータセンターの建設停止で資金繰りへの不安が広がった」)。関係が無いと判断したら、なぜ関係が無いかを書く
-- 『大きく動いた銘柄・業種・市場』は、なぜ動いたかを記事で確かめる。記事が無いものは推測と書く
+- 『大きく動いた市場・業種・銘柄』は、なぜ動いたかを記事で確かめる。記事が無いものは推測と書く
+- 大きい枠を先に(2026-12-12): 説明の中心は「市場全体(指数)」と「業種・ETF(例: 半導体ETF、エネルギー株)」の動きと、それを動かした出来事。
+  個別銘柄は、業種や市場全体を動かした例として挙げる(例: 「ブロードコムの好決算で半導体株全体が買われた」)。1社だけの値動きを主因にしない。
+  主因(causes)の title は市場・業種の言葉で書き、個別銘柄の名前はきっかけや例(chain・explain)に置く。
+  1社の材料を主因に挙げる時は、その会社が指数や業種を動かしたこと(指数への寄与・業種ETFの動き)をデータで示す
 - 『原因の照合』は、集めた記事(特に市場の総括記事)が挙げた理由と、実際の値動きを、テーマごとに突き合わせた表。何が本当に原因だったかは、
   この表を出発点に決める。報道が多くても値動きが合わないテーマ(例: 利上げ観測と書かれているのに利回りが動いていない)は重みを下げ、
   報道と値動きの両方で裏付けのあるテーマを主因に置く。順位を変える時は、データで理由を書く
@@ -1891,7 +1900,7 @@ def run_ai(feat, sigs, rules, macro, out, contrib=None, movers=None, saved_news=
         wraps = []
     import news_rank as R
     targets, hunted = [], []
-    try:   # 2026-12-11: 大きく動いた銘柄・業種・市場ごとに、動いた理由のニュースを探す
+    try:   # 2026-12-11: 大きく動いた市場・業種・銘柄ごとに(大きい枠から)、動いた理由のニュースを探す
         targets = R.movers_of(movers, contrib, feat)
         hunted = fetch_hunt_news(targets)
     except Exception as e:

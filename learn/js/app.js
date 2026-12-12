@@ -1828,7 +1828,7 @@
     }
     // 0. 相場を動かしたニュース(2026-12-11: 大きく動いた銘柄の理由・市場の総括・幅広い話題から集め、重要度の順に機械で選んだもの)
     if ((N.top || []).length) {
-      h += '<section class="brief"><h2>' + ico('pulse') + '相場を動かしたニュース</h2><p class="sub">大きく動いた銘柄に関わる記事や、複数の報道機関が伝えた出来事を、重要度の高い順に選んでいます。日本語の文は要約から、英語は元記事の見出しです。</p><ol class="nw-kp">' +
+      h += '<section class="brief"><h2>' + ico('pulse') + '相場を動かしたニュース</h2><p class="sub">市場全体(株価指数)と大きく動いた業種(半導体など)を伝えた記事を優先し、個別銘柄は業種や市場を動かした例として、重要度の高い順に選んでいます。日本語の文は要約から、英語は元記事の見出しです。</p><ol class="nw-kp">' +
         topMerged(N.top).map(function (a) {
           var tags = (a.tags || []).map(function (t) { return '<span class="pill down">' + esc(t) + '</span> '; }).join('');
           var body = a.ja ? '<b>' + esc(a.ja) + '</b>' + (a.ja_sub ? '<p class="kp-detail">' + esc(a.ja_sub) + '</p>' : '') + '<p class="sub">元記事: ' + esc(a.title) + '</p>'

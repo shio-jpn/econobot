@@ -8,6 +8,9 @@
 3. 重要度で並べる: 値動きの大きい銘柄の名前・市場を動かす言葉・複数の媒体が報じたか、で点を付ける(score / rank)
 4. 同じ出来事をまとめる: 似た見出しは1つの出来事にまとめ、何社が報じたかを数える(cluster)
 5. 必ず検討させる: 点の高い出来事を「重要な出来事」として先頭に出し、分析で触れていなければ改訂させる(key_events / missed)
+
+2026-12-12 Shio「個々の銘柄より、相場全体・半導体ETFのような大きい枠のほうが大事」: 枠の大きさ(LEVEL)を
+市場全体 > 業種・ETF > 金利・原油など > 個別銘柄 とし、探す順・点・重要な出来事の選び方をすべてこの順にする
 """
 import math
 import re
@@ -94,14 +97,38 @@ SECTOR_QUERY = {
     "XLE": "energy stocks OR oil", "XLB": "materials OR mining stocks", "XLV": "healthcare OR pharma stocks",
     "XLP": "consumer staples stocks", "XLU": "utilities stocks", "XLRE": "real estate OR REIT stocks",
 }
+# 業種ETFの記事を見分ける呼び名(記事が業種全体を報じているか)
+SECTOR_NAMES = {
+    "SMH": ["semiconductor", "semiconductors", "chip stocks", "chipmakers", "chipmaker", "chip sector", "半導体"],
+    "XLK": ["tech stocks", "technology stocks", "tech sector", "ハイテク株"], "XLC": ["communication services", "media stocks"],
+    "XLY": ["consumer discretionary", "retail stocks", "retailers"], "XLF": ["bank stocks", "financial stocks", "banks", "銀行株"],
+    "XLI": ["industrial stocks", "industrials"], "XLE": ["energy stocks", "oil stocks", "energy sector", "エネルギー株"],
+    "XLB": ["materials stocks", "mining stocks", "miners"], "XLV": ["healthcare stocks", "pharma stocks", "drugmakers"],
+    "XLP": ["consumer staples"], "XLU": ["utilities", "utility stocks"], "XLRE": ["real estate stocks", "REITs"],
+}
+# 市場全体(指数)
+INDEX = {
+    "SPY": ("米国株全体(S&P 500)", ["S&P 500", "S&P", "Nasdaq", "Dow", "Wall Street", "U.S. stocks", "US stocks", "米国株", "米株"],
+            '("S&P 500" OR Nasdaq OR "Wall Street") stocks', "en"),
+    "^N225": ("日本株全体(日経平均)", ["日経平均", "TOPIX", "東証", "日本株", "Nikkei", "Japanese stocks"], "日経平均 東証 株価", "ja"),
+}
+MACRO_NAMES = {"^TNX": ["Treasury yields", "bond yields", "10-year yield", "長期金利", "米国債利回り"],
+               "CL=F": ["oil prices", "crude", "Brent", "WTI", "原油"], "DX-Y.NYB": ["dollar index", "ドル指数"],
+               "JPY=X": ["yen", "円相場", "円安", "円高"], "GC=F": ["gold prices", "金価格"], "BTC-USD": ["bitcoin", "ビットコイン"],
+               "^VIX": ["VIX", "volatility", "恐怖指数"]}
+# 枠の大きさ。大きい枠ほど先に探し、点を高くする
+LEVEL = {"index": 3, "us_sector": 2, "jp_sector": 2, "macro": 2, "wide": 1, "us_stock": 0, "jp_stock": 0}
+LEVEL_NAME = {3: "市場全体", 2: "業種・市場", 0: "個別銘柄"}
 MACRO_QUERY = {
     "^TNX": ("Treasury yields", "en"), "CL=F": ("oil prices", "en"), "DX-Y.NYB": ("dollar index", "en"),
     "JPY=X": ("円相場", "ja"), "GC=F": ("gold prices", "en"), "BTC-USD": ("bitcoin", "en"), "^VIX": ("VIX volatility", "en"),
 }
 STOCK_MOVE = 3.0     # 個別株: これ以上動いたら理由を探す(%)
-SECTOR_Z = 1.0       # 業種: 1日の動きが普段の1σ(z1)以上
+SECTOR_Z = 1.0       # 業種: 1日の動きが普段の1σ(z1)以上、または
+SECTOR_ABS = 2.0     #   1日に±2%以上、または
+SECTOR_REL = 1.5     #   市場との差が±1.5%以上(12/11 半導体ETF +3.27%・市場との差 +3.02 は z1 0.81 で対象から漏れた)
 MACRO_Z = 1.5        # 金利・原油など: 普段の1.5σ以上
-MAX_QUERIES = 12
+MAX_QUERIES = 14
 PER_QUERY = 4
 
 
@@ -111,7 +138,8 @@ def _gnews(q, lang):
     return "https://news.google.com/rss/search?q=" + urllib.parse.quote(q + " when:1d") + "&hl=en-US&gl=US&ceid=US:en"
 
 
-QUOTA = {"us_stock": 5, "jp_stock": 2, "us_sector": 2, "jp_sector": 1, "macro": 2}
+# 種類ごとの上限。並び順 = 探す順(大きい枠から)
+QUOTA = {"index": 2, "us_sector": 3, "jp_sector": 2, "macro": 2, "us_stock": 3, "jp_stock": 1}
 
 
 def movers_of(movers=None, contrib=None, feat=None, quota=None):
@@ -152,19 +180,33 @@ def movers_of(movers=None, contrib=None, feat=None, quota=None):
         if isinstance(r, (int, float)) and (abs(r) >= STOCK_MOVE or c >= 0.15):
             nm = it.get("name") or ""
             add(it["sym"], "jp_stock", f"{nm} {r:+.2f}%", short_names(nm), abs(r) + 40 * c, "ja", f"{nm} 株価")
+    for k, (label, names, q, lang) in INDEX.items():   # 市場全体は動きの大小にかかわらず必ず探す
+        f = feat.get(k) or {}
+        c = f.get("c1")
+        if isinstance(c, (int, float)) or not feat:
+            add(k, "index", f"{label} {c:+.2f}%" if isinstance(c, (int, float)) else label, names,
+                abs(c or 0) * 10 + 100, lang, q)
+    idx = {"us": (feat.get("SPY") or {}).get("c1"), "jp": (feat.get("^N225") or {}).get("c1")}
     for k, f in feat.items():
         z, c = f.get("z1"), f.get("c1")
-        if not isinstance(z, (int, float)) or abs(z) < SECTOR_Z:
+        if not isinstance(c, (int, float)):
             continue
-        if k in SECTOR_QUERY:
-            add(k, "us_sector", f"{f.get('name', k)}(米国) {c:+.2f}%", [], abs(z) * abs(c or 0), "en", SECTOR_QUERY[k])
-        elif re.match(r"16(1[7-9]|2\d|3[0-3])\.T$", k):
-            add(k, "jp_sector", f"{f.get('name', k)}(日本) {c:+.2f}%", [f.get("name")], abs(z) * abs(c or 0), "ja", f"{f.get('name')} 株")
+        jp = bool(re.match(r"16(1[7-9]|2\d|3[0-3])\.T$", k))
+        if k not in SECTOR_QUERY and not jp:
+            continue
+        rel = c - (idx["jp" if jp else "us"] or 0)
+        if not ((isinstance(z, (int, float)) and abs(z) >= SECTOR_Z) or abs(c) >= SECTOR_ABS or abs(rel) >= SECTOR_REL):
+            continue
+        size = max(abs(z or 0), abs(rel)) * abs(c)
+        if jp:
+            add(k, "jp_sector", f"{f.get('name', k)}(日本) {c:+.2f}%", [f.get("name")], size, "ja", f"{f.get('name')} 株")
+        else:
+            add(k, "us_sector", f"{f.get('name', k)}(米国) {c:+.2f}%", SECTOR_NAMES.get(k, []), size, "en", SECTOR_QUERY[k])
     for k, (q, lang) in MACRO_QUERY.items():
         f = feat.get(k) or {}
         z = f.get("z1")
         if isinstance(z, (int, float)) and abs(z) >= MACRO_Z:
-            add(k, "macro", f"{f.get('name', k)} {f.get('c1', 0):+.2f}{f.get('unit') or ''}", [], abs(z), lang, q)
+            add(k, "macro", f"{f.get('name', k)} {f.get('c1', 0):+.2f}{f.get('unit') or ''}", MACRO_NAMES.get(k, []), abs(z), lang, q)
     out = []
     for kind, n in quota.items():
         out += sorted((t for t in cand.values() if t["kind"] == kind), key=lambda x: -x["size"])[:n]
@@ -234,6 +276,24 @@ def entity_hits(a, targets):
     return hits
 
 
+def tag_of(a):
+    """記事の枠のタグ(市場全体 / 業種・市場 / 動いた銘柄)"""
+    lv, h = a.get("level"), a.get("hits") or []
+    if lv == 3:
+        return "市場全体" + (": " + "・".join(h[:2]) if h else "")
+    if lv == 2 and h:
+        return "業種・市場: " + "・".join(h[:2])
+    if h:
+        return "動いた銘柄: " + "・".join(h[:2])
+    return None
+
+
+def level_of(hits, targets):
+    """触れている対象のうち、いちばん大きい枠(LEVEL)"""
+    kind = {tg["label"]: tg.get("kind") for tg in targets or []}
+    return max([LEVEL.get(kind.get(h), 0) for h in hits] or [0])
+
+
 def score(a, targets=None, coverage=1):
     if is_noise(a):
         return -10.0
@@ -243,8 +303,14 @@ def score(a, targets=None, coverage=1):
     s += min(len(_MARKET.findall(t)), 3) * 0.7
     hits = entity_hits(a, targets)
     if hits:
+        # 大きい枠(市場全体・業種)に触れる記事ほど高く。個別銘柄は値動きの大きさで少し足すだけ(2026-12-12)
+        lv = level_of(hits, targets)
         size = {tg["label"]: tg["size"] for tg in targets or []}
-        s += 3 + min(max(size.get(h, 0) for h in hits), 10) * 0.3
+        s += 2 + lv * 1.2
+        if lv == 0:
+            s += min(max(size.get(h, 0) for h in hits), 10) * 0.15
+    if is_market_wide(a) or a.get("topic") == "市場の総括":
+        s += 2.0   # 市場全体の動きを報じた記事
     if a.get("hunt"):
         s += 1.5
     s += (min(coverage, 5) - 1) * 1.5
@@ -262,6 +328,15 @@ def score(a, targets=None, coverage=1):
 _WRAP_US = re.compile(r"\b(?:Dow|S&P|Nasdaq|Russell 2000|Stock Market Today|Wall St(?:reet)?|U\.?S\.? stocks|Stocks|stocks|equities)\b")
 _WRAP_US_NOT = re.compile(r"['’]s (?:stock|shares)\b|delisting|\bIPO\b", re.IGNORECASE)
 _WRAP_JP = re.compile(r"日経平均|TOPIX|東証|株式市況|日本株")
+
+
+_WIDE_MKT = re.compile(r"\b(?:S&P 500|S&P|Nasdaq|Dow|Wall Street|Wall St|U\.?S\.? stocks|stock market|global stocks|world stocks|"
+                       r"equities|Nikkei)\b|日経平均|TOPIX|東証|株式市場|株式市況|日本株|米国株|米株")
+
+
+def is_market_wide(a):
+    """見出しが市場全体(指数・株式市場)を指す記事か"""
+    return bool(_WIDE_MKT.search(str(a.get("title") or "")))
 
 
 def is_wrap(a, market):
@@ -343,7 +418,9 @@ def rank(arts, targets=None):
     scored = []
     for a, c in zip(arts, cov):
         b = dict(a)
-        b.update({"score": score(a, targets, c), "coverage": c, "hits": entity_hits(a, targets)})
+        h = entity_hits(a, targets)
+        b.update({"score": score(a, targets, c), "coverage": c, "hits": h,
+                  "level": 3 if is_market_wide(a) else (level_of(h, targets) if h else None)})
         scored.append(b)
     scored.sort(key=lambda x: -x["score"])
     return dedupe_near(scored)
@@ -366,6 +443,7 @@ def is_soft(a):
 
 
 KEY_MIN = 5.0     # 「重要な出来事」に入れる点の下限
+KEY_STOCKS = 2    # 個別銘柄だけの出来事の上限
 KEY_COVER = 3     # 動いた対象に触れず、値動きから探した記事でもない時は、これ以上の媒体が報じた出来事だけ
 KEY_MAX = 5
 
@@ -374,7 +452,7 @@ def key_events(ranked, n=KEY_MAX, targets=None):
     """必ず検討させる出来事: 点が高く、動いた対象に触れているか・3社以上が報じたか・値動きから探した記事。見方・特集の記事は除く。
     同じ出来事(珍しい固有名詞を共有する)は1つだけ"""
     common = {x.lower() for t in targets or [] for x in t.get("names") or []}
-    out, used, used_hits = [], set(), set()
+    out, used, used_hits, stocks = [], set(), set(), 0
     for a in ranked:
         if len(out) >= n:
             break
@@ -385,6 +463,10 @@ def key_events(ranked, n=KEY_MAX, targets=None):
         # (2026-12-12: ブロードコムの記事2本が両方入り、ニュース欄に同じ要約が2回並んだ)
         if (p & used) or (h and h <= used_hits):
             continue
+        single = bool(h) and level_of(h, targets) == 0 and not is_market_wide(a)
+        if single and stocks >= KEY_STOCKS:   # 個別銘柄だけの出来事は2つまで(大きい枠の出来事の場所を取らないように)
+            continue
+        stocks += single
         used |= p
         used_hits |= h
         out.append(a)
