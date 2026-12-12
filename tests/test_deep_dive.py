@@ -181,7 +181,10 @@ def fake_ai(reviews_ok=False, fail=()):
                                "sectors": [{"name": "不動産", "why": "金利に敏感。"}], "debate": "弱気が優勢。",
                                "outlook_short": "条件つきで弱含み。", "outlook_mid": "金利しだい。",
                                "watch": [{"what": "CPI", "why": "金利の行方を決める。"}], "change": ["金利が下がれば見直す。"],
-                               "confidence": "中", "lesson": "金利と成長株の関係を見る。"})
+                               "confidence": "中", "lesson": "金利と成長株の関係を見る。",
+                               "root_cause": {"summary": "金利の上昇で不動産が売られた。", "chain": [{"kind": "現象", "text": "不動産が下げた", "status": "推測"}],
+                                              "why": [{"layer": l, "q": f"なぜ{l}?", "a": "10年債が30bp上昇した", "evidence": ["^TNX"], "status": "データで確認"}
+                                                      for l in ("引き金", "仕組み", "土台", "環境")]}})
         return json.dumps({"view": f"{label}の結論。", "items": [
             {"title": "金利", "explain": "10年債が30bp上昇した。", "impact": "下落要因", "confidence": "高", "evidence": ["^TNX", "N1"]},
             {"title": "作り話", "explain": "売上が77.7%減った。", "impact": "下落要因", "evidence": []}], "watch": ["CPI"]})
@@ -797,3 +800,38 @@ class NewsDedupeTest(unittest.TestCase):
         self.assertEqual(txt.count("Nscale halts"), 1)
         self.assertIn("N3 (市場の総括(米国)", txt)
         self.assertNotIn("N4 ", txt)
+
+
+class WhyDepthTest(unittest.TestCase):
+    """2026-12-12 Shio「なぜこうなったかまで。すべて構造的に」"""
+    SHALLOW = {"root_cause": {"summary": "高値警戒感や投資負担への不透明感をきっかけにポジション解消の売りが噴出した",
+                              "chain": [{"kind": "根本の原因", "text": "過熱したポジションの巻き戻し"}],
+                              "why": [{"layer": "引き金", "q": "なぜ半導体株が下げたのか?", "a": "AI投資への懸念が広がったため", "status": "推測"}]}}
+    DEEP = {"root_cause": {"summary": "高値警戒感をきっかけにポジション解消が起きた",
+                           "chain": [{"kind": "根本の原因", "text": "持ち高の偏り"}],
+                           "why": [
+                               {"layer": "引き金", "q": "なぜ半導体株は5%下げたのか?", "a": "Nscaleがデータセンターの建設を止めた", "evidence": ["N1"], "status": "ニュースで確認"},
+                               {"layer": "仕組み", "q": "なぜ高値警戒感とポジション解消がこれほど売りを広げたのか?", "a": "半導体は1年で+98%上げ、相関が0.21から0.49に上がった", "evidence": ["SMH"], "status": "データで確認"},
+                               {"layer": "土台", "q": "なぜそこまで買われていたのか?", "a": "AIの設備投資が借入で賄われ、利益の回収は数年先", "evidence": ["N3"], "status": "ニュースで確認"},
+                               {"layer": "環境", "q": "なぜ今その前提が揺らいだのか?", "a": "物価3.7%で利上げ観測が強まり資金調達の費用が上がる", "evidence": ["N2", "^TNX"], "status": "ニュースで確認"}]}}
+
+    def test_shallow_root_cause_gets_issues(self):
+        iss = dd.depth_issues(self.SHALLOW)
+        probs = " ".join(i["problem"] for i in iss)
+        self.assertIn("1段しかない", probs)
+        self.assertIn("土台", probs)
+        self.assertIn("「高値警戒感」", probs)
+        self.assertIn("「ポジション解消」", probs)
+
+    def test_deep_root_cause_passes(self):
+        self.assertEqual(dd.depth_issues(self.DEEP), [])
+
+    def test_clean_why_keeps_layers_and_downgrades_status(self):
+        out = dd.clean_why([{"layer": "土台", "q": "なぜ?", "a": "借入で賄われた", "evidence": [], "status": "データで確認"},
+                            {"layer": "変な層", "q": "なぜ?", "a": "x", "status": "推測"}], None, set(), [])
+        self.assertEqual(out[0]["status"], "推測")
+        self.assertEqual(out[1]["layer"], "仕組み")
+
+    def test_keep_draft_restores_why(self):
+        out = dd.keep_draft({"root_cause": {"summary": "s", "chain": [{"kind": "現象", "text": "t"}]}}, self.DEEP)
+        self.assertEqual(len(out["root_cause"]["why"]), 4)
