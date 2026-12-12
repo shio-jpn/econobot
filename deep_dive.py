@@ -1382,6 +1382,15 @@ COMMON = """あなたは米国株と日本株の両方を扱う、実績のあ�
 - 下地・増幅の段には、具体的な数字や事実(どれだけ上げていたか、相関や変動率がいくつからいくつになったか等)を必ず入れる。
   『構造の材料』の『因果の段の下書き』をそのまま使ってよい
 - 根本の原因は、現象や名前の言い換え(「過熱感の解消による下落」など)にしない。「なぜその下地ができ、なぜ今それが崩れたのか」を1文で書く
+- 「なぜ」を重ねる(2026-12-12 Shio「なぜこうなったかまで。すべて構造的に」): 「高値警戒感」「投資負担への不透明感」「ポジション解消」
+  「利益確定」「リスク回避」「地合いの悪化」のような言葉は、それ自体が説明を要する結果。使ったら必ず
+  「それは具体的に何か(どの数字・どの出来事・だれの行動)」と「なぜそれが今起きたのか」を答える。
+  例: 「高値警戒感」→ 何が高いのか(1年の上昇率・高値からの距離・指数への寄与。PERなどは表にある時だけ)→ なぜそこまで買われたのか(AIの利益への期待と資金の集中)
+      → なぜその期待が今揺らいだのか(設備投資の回収・資金繰りの報道、金利の上昇で将来の利益の価値が下がる)
+- 構造の4つの層で考える。表面の出来事ほど一時的で、下の層ほど長く続く:
+  ①引き金(その日の出来事) ②仕組み(売り・買いが広がる市場の仕組み: 持ち高の偏り、借入・信用買い、変動率で量を決める運用、相関)
+  ③土台(経済の構造: 企業の利益と投資の回収、資金調達と金利、資金の流れと集中) ④環境(政策と大きな流れ: 金融政策、物価、技術の投資サイクル)
+  今日の動きがどの層から来ているかを見分け、下の層ほど「続くか・解消するか」を見通しに結び付ける
 """
 CHAIN = {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {
     "kind": {"type": "STRING", "enum": ["現象", "きっかけ", "下地", "増幅", "根本の原因"]},
@@ -1402,6 +1411,11 @@ ANALYST_SCHEMA = {"type": "OBJECT", "properties": {
 CHAIN_LITE = {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {
     "kind": {"type": "STRING"}, "text": {"type": "STRING"}, "evidence": {"type": "ARRAY", "items": {"type": "STRING"}},
     "status": {"type": "STRING"}}, "required": ["kind", "text", "status"]}}
+WHY_LAYERS = ("引き金", "仕組み", "土台", "環境")
+WHY = {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {
+    "layer": {"type": "STRING", "enum": list(WHY_LAYERS)}, "q": {"type": "STRING"}, "a": {"type": "STRING"},
+    "evidence": {"type": "ARRAY", "items": {"type": "STRING"}},
+    "status": {"type": "STRING", "enum": ["データで確認", "ニュースで確認", "推測"]}}, "required": ["layer", "q", "a", "status"]}}
 CAUSE = {"type": "OBJECT", "properties": {
     "title": {"type": "STRING"}, "weight": {"type": "INTEGER"}, "explain": {"type": "STRING"},
     "evidence": {"type": "ARRAY", "items": {"type": "STRING"}}, "chain": CHAIN_LITE}, "required": ["title", "weight", "explain", "evidence", "chain"]}
@@ -1413,7 +1427,7 @@ CHIEF_SCHEMA = {"type": "OBJECT", "properties": {
     "headline": {"type": "STRING"}, "us": MKT, "jp": MKT,
     "sectors": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {
         "name": {"type": "STRING"}, "why": {"type": "STRING"}, "root": {"type": "STRING"}}, "required": ["name", "why", "root"]}},
-    "root_cause": {"type": "OBJECT", "properties": {"summary": {"type": "STRING"}, "chain": CHAIN_LITE},
+    "root_cause": {"type": "OBJECT", "properties": {"summary": {"type": "STRING"}, "chain": CHAIN_LITE, "why": WHY},
                    "required": ["summary", "chain"]},
     "debate": {"type": "STRING"},
     "outlook_short": {"type": "STRING"}, "outlook_mid": {"type": "STRING"},
@@ -1556,7 +1570,12 @@ def _chief_prompt(data_txt, news_txt, passes, rules, issues=None, draft=None):
 出力(JSON):
 - headline: 今日の相場を一言で(40字以内)
 - root_cause: 今日の相場の根本の原因。summary(2〜3文。データの『動きの型』を踏まえ、なぜその型の動きが起きたのかまで)と
-  chain(現象→きっかけ→下地→増幅→根本の原因の5段。各段にevidenceとstatus)
+  chain(現象→きっかけ→下地→増幅→根本の原因の5段。各段にevidenceとstatus)と
+  why(「なぜ」を4〜6回重ねた掘り下げ。各項目は layer(引き金・仕組み・土台・環境)・q(「なぜ〜なのか?」)・a(答え。具体的な数字・会社名・
+  政策の名前で、60〜150字)・evidence・status。1つ目は今日の動きそのものを問い、次の q は前の a に出てきた言葉(「高値警戒感」
+  「投資負担」「ポジション解消」など)を問う。引き金から始めて、仕組み → 土台 → 環境 の層まで降りる。
+  summary や chain で使った抽象的な言葉は、必ずどれかの q で「なぜ」「何が」を問う。データやニュースで答えられない段は status を推測にし、
+  何が分かれば確かめられるかを a に書く)
 - us / jp: direction(直近5日の方向)、summary(なぜそう動いたかを3〜5文)、causes(主因を3〜4個。weightは説明できる割合の目安で合計100、
   explainは仕組みまで120〜200字、evidence、chain=因果の段を3〜5段で根本の原因まで)
 - sectors: 大きく動いた業種を米日あわせて4〜6個、name と why(なぜその業種が買われた・売られたか、80〜140字)と root(その根本の原因を1文)
@@ -1592,6 +1611,47 @@ def _chief_prompt(data_txt, news_txt, passes, rules, issues=None, draft=None):
 
 ATT = {}   # 直近の run_ai の原因の照合(改訂の指摘を作るため)
 
+# 説明を止めてしまう抽象的な言葉(使ったら「なぜ」「何が」を掘り下げる)
+VAGUE = ["高値警戒感", "警戒感", "過熱感", "割高感", "不透明感", "先行き不安", "投資負担", "懸念", "ポジション解消", "持ち高の解消",
+         "巻き戻し", "利益確定", "リスク回避", "リスクオフ", "地合い", "センチメント", "投資家心理", "需給の悪化", "失望", "思惑", "様子見"]
+WHY_MIN = 4
+
+
+def _vague_in(text):
+    return [w for w in VAGUE if w in str(text or "")]
+
+
+def depth_issues(chief):
+    """根本の原因の掘り下げが足りない所を、改訂の指摘の形で返す(プログラムで判定する)。
+    - why が WHY_MIN 段に満たない、または 土台・環境 の層まで降りていない
+    - summary・chain で使った抽象的な言葉を、why のどの q も問うていない
+    - why の答えに数字も根拠も無い"""
+    rc = (chief or {}).get("root_cause") if isinstance(chief, dict) else None
+    rc = rc if isinstance(rc, dict) else {}
+    why = [w for w in rc.get("why") or [] if isinstance(w, dict) and w.get("q") and w.get("a")]
+    out = []
+    if len(why) < WHY_MIN:
+        out.append({"where": "root_cause.why", "problem": f"「なぜ」の掘り下げが {len(why)}段しかない",
+                    "fix": f"今日の動きから始めて「なぜ」を{WHY_MIN}〜6回重ね、引き金 → 仕組み → 土台 → 環境 の層まで降りる"})
+    layers = {w.get("layer") for w in why}
+    if why and not layers & {"土台", "環境"}:
+        out.append({"where": "root_cause.why", "problem": "掘り下げが引き金・仕組みの層で止まり、経済の構造(土台)や政策・大きな流れ(環境)まで届いていない",
+                    "fix": "企業の利益と投資の回収、資金調達と金利、資金の集中、金融政策・物価のどれが今日の動きの土台かを問い、データとニュースで答える"})
+    used = _vague_in(rc.get("summary")) + [x for st in rc.get("chain") or [] if isinstance(st, dict) for x in _vague_in(st.get("text"))]
+    qs = " ".join(str(w.get("q", "")) for w in why)
+    used = list(dict.fromkeys(used))
+    used = [w for w in used if not any(w != u and w in u for u in used)]   # 「警戒感」と「高値警戒感」は長い方だけ
+    left = [w for w in used if w not in qs]
+    if left:
+        out.append({"where": "root_cause", "problem": "抽象的な言葉で説明が止まっている: " + "・".join(f"「{w}」" for w in left[:6]),
+                    "fix": "それぞれについて why に「何が(どの数字・出来事・だれの行動)」「なぜ今それが起きたのか」を問う段を加え、"
+                           "具体的な数字や名前で答える。答えられなければ推測と書き、何が分かれば確かめられるかを書く"})
+    thin = [w for w in why if not re.search(r"\d", str(w.get("a"))) and not (w.get("evidence") or [])]
+    if len(thin) >= 2:
+        out.append({"where": "root_cause.why", "problem": f"数字も根拠も無い答えが {len(thin)}段ある(例: 「{str(thin[0].get('a'))[:40]}」)",
+                    "fix": "データの表(上昇率・相関・変動率・持ち高・利回り)やニュースの番号を根拠にして答える"})
+    return out
+
 
 def miss_issues(miss):
     """取りこぼした重要な出来事と、主因に無い「最も裏付けのあるテーマ」を、改訂の指摘の形にする"""
@@ -1626,7 +1686,7 @@ def _review_prompt(data_txt, news_txt, draft, evid="", flags=None, miss=None):
 「売り越しが増加」と書く等。大口の持ち高はデータの文言と一字一句照らす)、規則の判定(投資・待機)と違う記述、
 表やニュースに無い数字、根拠の無い断定、ニュースに無い出来事、
 米国と日本の取り違え、weightの合計が100でない、見通しが条件なしの断定になっている、
-因果の段(chain)が「リスク回避」「過熱感」「懸念」などの名前で止まり、なぜそれが起きたのかまで届いていない、
+因果の段(chain)が「リスク回避」「過熱感」「懸念」などの名前で止まり、なぜそれが起きたのかまで届いていない、根本の原因の「なぜ」の掘り下げ(why)が引き金の層で止まり、仕組み・土台・環境の層まで降りていない、
 データで確かめられない段の確かさ(status)を「データで確認」にしている、『動きの型』の証拠と食い違う説明、
 データの先頭の『事実の確認』と逆の方向の記述(金利が下がったのに「金利上昇」、円高なのに「円安で」など)、
 規則の判定と違う記述(判定が「投資」なのに「待機が推奨」と書く等)、米国債先物の持ち高を金利の方向への賭けとして書くこと。
@@ -1788,6 +1848,26 @@ def clean_chain(chain, allowed, known, dropped):
     return out
 
 
+def clean_why(why, allowed, known, dropped):
+    """「なぜ」の掘り下げを確かめる: 数字の照合、根拠の記号、層と確かさ"""
+    out = []
+    for w in (why or [])[:7]:
+        if not isinstance(w, dict):
+            continue
+        q, a = scrub(w.get("q"), allowed, dropped), scrub(w.get("a"), allowed, dropped)
+        if not q or not a:
+            continue
+        ev = _evid(w.get("evidence"), known)
+        status = w.get("status") if w.get("status") in CHAIN_STATUS else "推測"
+        if status == "データで確認" and not [e for e in ev if not re.fullmatch(r"N\d{1,2}", e)]:
+            status = "推測"
+        if status == "ニュースで確認" and not [e for e in ev if re.fullmatch(r"N\d{1,2}", e)]:
+            status = "推測"
+        layer = w.get("layer") if w.get("layer") in WHY_LAYERS else "仕組み"
+        out.append({"layer": layer, "q": q, "a": a, "evidence": ev, "status": status})
+    return out
+
+
 def clean_items(items, allowed, known, dropped, limit=6):
     out = []
     for it in (items or [])[:limit]:
@@ -1827,7 +1907,8 @@ def clean_chief(c, allowed, known, dropped):
     return {
         "headline": s("headline"), "us": mkt(c.get("us")), "jp": mkt(c.get("jp")),
         "root_cause": {"summary": scrub((c.get("root_cause") or {}).get("summary"), allowed, dropped),
-                       "chain": clean_chain((c.get("root_cause") or {}).get("chain"), allowed, known, dropped)},
+                       "chain": clean_chain((c.get("root_cause") or {}).get("chain"), allowed, known, dropped),
+                       "why": clean_why((c.get("root_cause") or {}).get("why"), allowed, known, dropped)},
         "sectors": [{"name": str(x.get("name", ""))[:30], "why": scrub(x.get("why"), allowed, dropped),
                      "root": scrub(x.get("root"), allowed, dropped)}
                     for x in (c.get("sectors") or [])[:8] if isinstance(x, dict) and x.get("name")],
@@ -1862,7 +1943,9 @@ def keep_draft(revised, draft):
             out[m] = dict(r, causes=d["causes"])
     r, d = out.get("root_cause") if isinstance(out.get("root_cause"), dict) else {}, draft.get("root_cause") or {}
     if not r.get("chain") and isinstance(d, dict) and d.get("chain"):
-        out["root_cause"] = dict(r, chain=d["chain"], summary=r.get("summary") or d.get("summary"))
+        out["root_cause"] = r = dict(r, chain=d["chain"], summary=r.get("summary") or d.get("summary"))
+    if not r.get("why") and isinstance(d, dict) and d.get("why"):
+        out["root_cause"] = dict(r, why=d["why"])
     for k in ("sectors", "watch", "change", "forecast"):
         if not out.get(k) and draft.get(k):
             out[k] = draft[k]
@@ -1958,6 +2041,7 @@ def run_ai(feat, sigs, rules, macro, out, contrib=None, movers=None, saved_news=
     chief = None
     import verify as V
     verify_info = {}
+    depth = {}
     try:
         draft = _ask(_chief_prompt(data_txt, news_txt, passes, rules), CHIEF_SCHEMA, "深掘り:チーフ", models=CHIEF_MODELS)
         steps.append("チーフアナリスト")
@@ -1975,23 +2059,27 @@ def run_ai(feat, sigs, rules, macro, out, contrib=None, movers=None, saved_news=
             print(f"  原因の照合: 最も裏付けのある「{A.NAME[lead]}」が主因に無い → 改訂させる")
         if flags:
             print(f"  裏取り: データと食い違う方向の記述 {len(flags)}件 → " + " / ".join(f"{f['where']}: {f['claim']}" for f in flags[:4]))
+        deep = depth_issues(draft)   # 2026-12-12: 「なぜ」の掘り下げが足りなければ改訂させる
+        depth = {"before": len(deep)}
+        if deep:
+            print(f"  掘り下げ: 足りない所 {len(deep)}件 → " + " / ".join(i["problem"][:50] for i in deep))
         try:
             if eb._gemini_left() < REVIEW_MIN:
                 raise RuntimeError("残り時間が少ないため査読を飛ばした")
             rv = _ask(_review_prompt(data_txt, news_txt, draft, V.table(draft, feat, news_txt), flags, miss), REVIEW_SCHEMA, "深掘り:査読", models=CHIEF_MODELS)
             steps.append("査読")
             issues = [i for i in (rv.get("issues") or []) if isinstance(i, dict) and i.get("problem")]
-            issues = V.issues(flags) + miss_issues(miss) + issues
-            if issues and (not rv.get("ok") or flags or miss):
+            issues = V.issues(flags) + miss_issues(miss) + deep + issues
+            if issues and (not rv.get("ok") or flags or miss or deep):
                 print(f"  査読の指摘 {len(issues)}件 → チーフが改訂")
-                revised = _ask(_chief_prompt(data_txt, news_txt, passes, rules, issues[:8], draft), CHIEF_SCHEMA, "深掘り:改訂", models=CHIEF_MODELS)
+                revised = _ask(_chief_prompt(data_txt, news_txt, passes, rules, issues[:10], draft), CHIEF_SCHEMA, "深掘り:改訂", models=CHIEF_MODELS)
                 chief = keep_draft(revised, draft)
                 steps.append(f"改訂(指摘{len(issues)}件)")
         except Exception as e:   # 査読・改訂の失敗は、チーフの案をそのまま使う
             errors.append(f"査読・改訂: {type(e).__name__}: {e}")
-            if (flags or miss) and "改訂" not in " ".join(steps) and eb._gemini_left() >= REVIEW_MIN:
-                try:   # 査読が失敗しても、データとの食い違いと重要な出来事の取りこぼしだけは直させる
-                    revised = _ask(_chief_prompt(data_txt, news_txt, passes, rules, V.issues(flags) + miss_issues(miss), draft), CHIEF_SCHEMA, "深掘り:改訂", models=CHIEF_MODELS)
+            if (flags or miss or deep) and "改訂" not in " ".join(steps) and eb._gemini_left() >= REVIEW_MIN:
+                try:   # 査読が失敗しても、データとの食い違い・重要な出来事の取りこぼし・掘り下げ不足だけは直させる
+                    revised = _ask(_chief_prompt(data_txt, news_txt, passes, rules, V.issues(flags) + miss_issues(miss) + deep, draft), CHIEF_SCHEMA, "深掘り:改訂", models=CHIEF_MODELS)
                     chief = keep_draft(revised, draft)
                     steps.append(f"改訂(食い違い{len(flags)}件・取りこぼし{len(miss)}件)")
                 except Exception as e2:
@@ -2032,6 +2120,11 @@ def run_ai(feat, sigs, rules, macro, out, contrib=None, movers=None, saved_news=
                         b = A.basis(c, att)
                         if b and isinstance(c.get("check"), dict):
                             c["check"]["basis"] = b
+            da = depth_issues(result["chief"])
+            depth.update({"after": len(da), "left": [i["problem"] for i in da][:4],
+                          "steps": len((result["chief"].get("root_cause") or {}).get("why") or [])})
+            if da:
+                print(f"  [WARN] 掘り下げ: 改訂の後も足りない所が {len(da)}件 → " + " / ".join(i["problem"][:50] for i in da))
             if left:
                 print(f"  [WARN] 取りこぼし: 改訂の後も重要な出来事 {len(left)}件に触れていない")
             if after:
@@ -2039,6 +2132,7 @@ def run_ai(feat, sigs, rules, macro, out, contrib=None, movers=None, saved_news=
         except Exception as e:
             errors.append(f"裏取り: {type(e).__name__}: {e}")
         result["verify"] = verify_info
+        result["depth"] = depth
         if flow_views:
             result["flow_views"] = flow_views
     result["dropped"] = dropped

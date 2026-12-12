@@ -1036,6 +1036,19 @@
       return '<li class="k-' + esc(x.kind) + '"><div class="chain-h"><span class="chain-k">' + (CH_ICON[x.kind] || '') + ' ' + esc(x.kind) + '</span><span class="pill ' + (x.status === '推測' ? 'warn' : 'flat') + '">' + esc(x.status) + '</span></div><p>' + esc(x.text) + '</p>' + evChips(x.evidence) + '</li>';
     }).join('') + '</ol></details>';
   }
+  /* 2026-12-12: 「なぜ」を重ねた掘り下げ。層(引き金 → 仕組み → 土台 → 環境)ごとに色分けし、下の層ほど長く続く原因 */
+  var WHY_NOTE = { '引き金': 'その日の出来事', '仕組み': '売り買いが広がる市場の仕組み', '土台': '経済の構造(利益・資金・金利)', '環境': '政策と大きな流れ' };
+  function whyHTML(w) {
+    if (!w || !w.length) return '';
+    var lay = [];
+    w.forEach(function (x) { if (lay.indexOf(x.layer) < 0) lay.push(x.layer); });
+    return '<details class="chain why-ladder" open><summary>「なぜ?」を重ねて構造までたどる(' + w.length + '回)</summary>' +
+      '<p class="sub">上ほどその日だけの出来事、下ほど長く続く構造です。層: ' + lay.map(function (l) { return esc(l) + '(' + esc(WHY_NOTE[l] || '') + ')'; }).join(' → ') + '</p><ol class="chain-l">' +
+      w.map(function (x) {
+        return '<li class="why-' + esc(x.layer) + '"><div class="chain-h"><span class="chain-k">' + esc(x.layer) + '</span><span class="pill ' + (x.status === '推測' ? 'warn' : 'flat') + '">' + esc(x.status) + '</span></div>' +
+          '<p class="why-q"><b>Q. ' + esc(x.q) + '</b></p><p>' + esc(x.a) + '</p>' + evChips(x.evidence) + '</li>';
+      }).join('') + '</ol></details>';
+  }
   function typesHTML() {
     var ty = AN.structure && AN.structure.types; if (!ty || !ty.length) return '';
     if (ty.length === 1 && ty[0].type === 'はっきりした型なし') return '<h3 class="mini-h">動きの型<span class="sub mini-s">直近5日・データの判定(AIを使わない計算)</span></h3><p class="sub">はっきりした型はありません。' + esc((ty[0].evidence || [])[0] || '') + '</p>';   // 証拠が弱い日は割合を出さない
@@ -1246,7 +1259,7 @@
     // 1. 何が起きたか(見出しと数字)
     h += briefHTML(false);
     // 2. 原因を根本までたどる
-    if (rc || typesHTML()) h += '<section class="root-card" id="why-root"><h2>' + ico('flow') + '原因を根本までたどる</h2>' + (rc ? '<p class="why-head small">' + esc(rc.summary) + '</p>' + chainHTML(rc.chain, true) : '') + typesHTML() + '</section>';
+    if (rc || typesHTML()) h += '<section class="root-card" id="why-root"><h2>' + ico('flow') + '原因を根本までたどる</h2>' + (rc ? '<p class="why-head small">' + esc(rc.summary) + '</p>' + whyHTML(rc.why) + chainHTML(rc.chain, !(rc.why && rc.why.length)) : '') + typesHTML() + '</section>';
     // 2b. これまでとのつながり(分析の記録)
     var mem = AN.memory;
     if ((c && c.continuity) || (mem && mem.changes && mem.changes.length)) h += '<section><h2>' + ico('redo') + 'これまでとのつながり<a class="h-r" href="#track">記録 ›</a></h2>' + (c && c.continuity ? bullets(c.continuity) : '') +
