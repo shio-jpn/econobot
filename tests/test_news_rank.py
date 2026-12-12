@@ -64,7 +64,7 @@ class TargetsTest(unittest.TestCase):
 
     def test_fetch_hunt_filters_and_survives_failures(self):
         now = datetime(2026, 12, 11, 0, 0, tzinfo=timezone.utc)
-        t = R.movers_of(MOVERS, CONTRIB, FEAT)[:2]
+        t = [x for x in R.movers_of(MOVERS, CONTRIB, FEAT) if x["kind"] == "us_stock"][:2]
 
         def get(url, label):
             if "Intel" in url:
@@ -109,7 +109,7 @@ class DeepDiveNewsTest(unittest.TestCase):
         t = R.movers_of(MOVERS, CONTRIB, FEAT)
         out = {"econ": {}, "major": {}, "econ_articles": ARTS[:3] + ARTS[5:], "major_articles": [ARTS[4]]}
         txt, _ = dd.news_block(out, hunted=[ARTS[3]], targets=t)
-        self.assertIn("■大きく動いた銘柄・業種・市場", txt)
+        self.assertIn("■大きく動いた市場・業種・銘柄", txt)
         self.assertIn("■重要な出来事", txt)
         self.assertNotIn("brother", txt)
         first = next(x for x in txt.split("\n") if x.startswith("N1 "))
@@ -165,7 +165,8 @@ class EconobotNewsTest(unittest.TestCase):
         with mock.patch.object(dd, "fetch_movers", return_value=(MOVERS, [])), mock.patch.object(dd, "fetch_hunt_news", hunt), \
                 mock.patch.object(dd, "fetch_wraps", return_value=wraps):
             targets, arts = eb.fetch_market_news(datetime(2026, 12, 11, 0, 0, tzinfo=timezone.utc))
-        self.assertEqual(targets[0]["key"], "NVDA")
+        self.assertEqual(targets[0]["kind"], "index")            # 市場全体を先に探す
+        self.assertEqual([t for t in targets if t["kind"] == "us_stock"][0]["key"], "NVDA")
         self.assertIn("金利・FRB", seen["labels"])        # 幅広い話題も毎回探す
         self.assertIn("日本の相場", seen["labels"])
         self.assertEqual(len(arts), 2)                     # 信頼できない媒体の総括記事は使わない
@@ -300,3 +301,40 @@ class SameMoverDedupeTest(unittest.TestCase):
                                            {"text": "FRB高官が利上げを示唆", "sources": [3]}]}
         top = eb.top_news(econ, ea)
         self.assertEqual([x.get("ja") for x in top], ["ブロードコム、AIチップ株として注目", "FRB高官が利上げを示唆"])
+
+
+class BigPictureFirstTest(unittest.TestCase):
+    """2026-12-12 Shio「個々の銘柄より、相場全体・半導体ETFのような大きい枠のほうが大事」"""
+    FEAT = {"SPY": {"name": "S&P 500", "c1": 0.25, "z1": 0.19}, "^N225": {"name": "日経平均", "c1": -3.76, "z1": -1.94},
+            "SMH": {"name": "半導体", "c1": 3.27, "z1": 0.81}, "XLE": {"name": "エネルギー", "c1": -4.81, "z1": -3.14},
+            "XLV": {"name": "ヘルスケア", "c1": -0.1, "z1": -0.08}}
+    CONTRIB = {"us": {"d1": {"items": [{"sym": "AVGO", "name": "ブロードコム", "ret": 8.72, "contrib": 0.6}]}}}
+
+    def setUp(self):
+        self.t = R.movers_of([], self.CONTRIB, self.FEAT)
+
+    def test_market_then_sectors_then_stocks(self):
+        kinds = [x["kind"] for x in self.t]
+        self.assertEqual(kinds[:2], ["index", "index"])
+        self.assertLess(kinds.index("us_sector"), kinds.index("us_stock"))
+        keys = {x["key"] for x in self.t}
+        self.assertIn("SMH", keys)          # z1 0.81 でも、市場との差 +3% の半導体ETFは探す
+        self.assertNotIn("XLV", keys)
+
+    def test_broad_articles_rank_above_single_stock(self):
+        arts = [{"title": "Broadcom shares jump after earnings beat", "description": "stock rally", "source": "CNBC"},
+                {"title": "Chip stocks rally as Broadcom results revive AI trade", "description": "semiconductor shares rise", "source": "Reuters"},
+                {"title": "S&P 500 ends higher as oil slides, Nasdaq bounces", "description": "stocks rise", "source": "AP News"}]
+        r = R.rank(arts, self.t)
+        self.assertEqual([a["source"] for a in r], ["AP News", "Reuters", "CNBC"])
+        self.assertEqual(r[0]["level"], 3)
+        self.assertTrue(R.tag_of(r[1]).startswith("業種・市場"))
+        self.assertTrue(R.tag_of(r[2]).startswith("動いた銘柄"))
+
+    def test_single_stock_key_events_capped(self):
+        t = [{"key": k, "kind": "us_stock", "label": f"{k} +9%", "names": [k], "size": 9, "lang": "en", "query": "x"}
+             for k in ("Alpha", "Bravo", "Charlie")]
+        arts = [{"title": "Alpha shares surge after earnings beat and raised guidance", "description": "stock rally", "source": "Reuters"},
+                {"title": "Bravo stock jumps on record quarterly revenue forecast", "description": "shares rise", "source": "CNBC"},
+                {"title": "Charlie soars as regulators approve merger deal", "description": "stock rally", "source": "Bloomberg"}]
+        self.assertEqual(len(R.key_events(R.rank(arts, t), targets=t)), R.KEY_STOCKS)
