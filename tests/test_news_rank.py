@@ -283,3 +283,20 @@ class MorningFixTest(unittest.TestCase):
         a = {"title": "シカゴ日経平均先物 大取終値比 810円高 （12月11日） 投稿日時： 2026/12/12 07:55[株探]"}
         b = {"title": "シカゴ日経平均先物 大取終値比 810円高 （12月11日）"}
         self.assertEqual(len(D._dedupe([a, b])), 1)
+
+
+class SameMoverDedupeTest(unittest.TestCase):
+    def test_one_key_event_per_mover(self):
+        t = [{"key": "AVGO", "kind": "us_stock", "label": "Broadcom Inc. +8.72%", "names": ["Broadcom"], "size": 9, "lang": "en", "query": "x"}]
+        arts = [{"title": "Broadcom shares jump after earnings beat and raised AI guidance", "description": "stock rally", "source": "Reuters"},
+                {"title": "Broadcom stock surges as AI chip sales top forecasts", "description": "shares rally", "source": "CNBC"}]
+        self.assertEqual(len(R.key_events(R.rank(arts, t), targets=t)), 1)
+
+    def test_top_news_skips_same_summary(self):
+        import econobot as eb
+        ea = [{"title": "A Broadcom", "source": "CNBC", "key": True}, {"title": "B Broadcom", "source": "Barron's", "key": True},
+              {"title": "C Fed", "source": "Reuters", "key": True}]
+        econ = {"ok": True, "key_points": [{"text": "ブロードコム、AIチップ株として注目", "sources": [1, 2]},
+                                           {"text": "FRB高官が利上げを示唆", "sources": [3]}]}
+        top = eb.top_news(econ, ea)
+        self.assertEqual([x.get("ja") for x in top], ["ブロードコム、AIチップ株として注目", "FRB高官が利上げを示唆"])

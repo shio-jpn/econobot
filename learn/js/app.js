@@ -1812,14 +1812,28 @@
     var N = NEWS;
     if (!N) return h + '<section><p>ニュースのデータはまだありません。次の朝の更新(8:00)から表示されます。</p></section>';
     var e = N.econ, M = N.market || {};
+    // 同じ出来事の記事は1つにまとめ、出典を並べる(2026-12-12: ブロードコムの記事2本が同じ要約文で2回並んだ)
+    // 同じ = 日本語の要約文が同じ、または同じ「動いた銘柄」の記事
+    function topMerged(list) {
+      var out = [], by = {};
+      list.forEach(function (a) {
+        var mover = (a.tags || []).filter(function (t) { return t.indexOf('動いた銘柄') === 0; })[0];
+        var keys = [a.ja ? 'ja:' + a.ja : '', mover ? 'mv:' + mover : ''].filter(Boolean);
+        var hit = keys.map(function (k) { return by[k]; }).filter(Boolean)[0];
+        if (hit) { hit.srcs.push(a); keys.forEach(function (k) { by[k] = hit; }); return; }
+        var x = Object.assign({}, a, { srcs: [a] });
+        out.push(x); keys.forEach(function (k) { by[k] = x; });
+      });
+      return out;
+    }
     // 0. 相場を動かしたニュース(2026-12-11: 大きく動いた銘柄の理由・市場の総括・幅広い話題から集め、重要度の順に機械で選んだもの)
     if ((N.top || []).length) {
       h += '<section class="brief"><h2>' + ico('pulse') + '相場を動かしたニュース</h2><p class="sub">大きく動いた銘柄に関わる記事や、複数の報道機関が伝えた出来事を、重要度の高い順に選んでいます。日本語の文は要約から、英語は元記事の見出しです。</p><ol class="nw-kp">' +
-        N.top.map(function (a) {
+        topMerged(N.top).map(function (a) {
           var tags = (a.tags || []).map(function (t) { return '<span class="pill down">' + esc(t) + '</span> '; }).join('');
           var body = a.ja ? '<b>' + esc(a.ja) + '</b>' + (a.ja_sub ? '<p class="kp-detail">' + esc(a.ja_sub) + '</p>' : '') + '<p class="sub">元記事: ' + esc(a.title) + '</p>'
             : '<b>' + esc(a.title) + '</b>' + (a.desc ? '<p class="kp-detail">' + esc(a.desc) + '</p>' : '');
-          return '<li>' + tags + body + srcLinks([a]) + '</li>';
+          return '<li>' + tags + body + srcLinks(a.srcs) + '</li>';
         }).join('') + '</ol></section>';
     }
     // 1. 今日の要点
