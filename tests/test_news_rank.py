@@ -338,3 +338,13 @@ class BigPictureFirstTest(unittest.TestCase):
                 {"title": "Bravo stock jumps on record quarterly revenue forecast", "description": "shares rise", "source": "CNBC"},
                 {"title": "Charlie soars as regulators approve merger deal", "description": "stock rally", "source": "Bloomberg"}]
         self.assertEqual(len(R.key_events(R.rank(arts, t), targets=t)), R.KEY_STOCKS)
+
+
+class MarketWideNeedsMoveTest(unittest.TestCase):
+    """2026-12-13: 「Nasdaq CEO Pushes for Global Effort to Fight Fraud」が市場全体の記事として先頭に出た"""
+
+    def test_exchange_company_is_not_market(self):
+        self.assertFalse(R.is_market_wide({"title": "Nasdaq CEO Pushes for Global Effort to Fight Fraud"}))
+        self.assertTrue(R.is_market_wide({"title": "S&P 500 rises 0.28% Friday but posts weekly loss"}))
+        t = R.movers_of([], {}, {"SPY": {"name": "S&P 500", "c1": 0.25, "z1": 0.2}})
+        self.assertEqual(R.entity_hits({"title": "Nasdaq CEO Pushes for Global Effort to Fight Fraud"}, t), [])
