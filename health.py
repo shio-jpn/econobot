@@ -87,10 +87,10 @@ def check_analysis(a, now, r, max_age_h=30, since=None):
         vf = ai.get("verify") or {}
         if vf.get("after"):   # 2026-12-11: 改訂の後もデータと逆の方向の記述が残った
             r.warn(area, f"データと食い違う記述が{vf['after']}件残った: " + " / ".join(f"{x.get('where')}: {x.get('claim')}" for x in (vf.get("flags") or [])[:3])[:200])
-        cv = ai.get("coverage") or {}
+        cv = {} if ai.get("reused_from") else (ai.get("coverage") or {})   # 使い回した見解は、元の日に知らせ済み
         if cv.get("missed_after"):   # 2026-12-11: 改訂の後も重要な出来事に触れていない
             r.warn(area, f"重要な出来事{len(cv['missed_after'])}件を分析が扱っていない: " + " / ".join(cv["missed_after"][:2])[:200])
-        dp = ai.get("depth") or {}
+        dp = {} if ai.get("reused_from") else (ai.get("depth") or {})
         if dp.get("after"):   # 2026-12-12: 改訂の後も「なぜ」の掘り下げが足りない
             r.warn(area, "根本の原因の掘り下げが足りない: " + " / ".join(dp.get("left") or [])[:200])
         if cv.get("lead_after"):   # 報道と値動きの両方で最も裏付けのあるテーマが、改訂の後も主因に無い

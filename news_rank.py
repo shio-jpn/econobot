@@ -266,6 +266,8 @@ def entity_hits(a, targets):
     t = _text(a)
     hits = []
     for tg in targets or []:
+        if tg.get("kind") == "index" and not is_market_wide(a):
+            continue   # 指数は、見出しが市場全体の値動きを報じている時だけ
         for n in tg.get("names") or []:
             if not n or len(n) < 2:
                 continue
@@ -334,9 +336,21 @@ _WIDE_MKT = re.compile(r"\b(?:S&P 500|S&P|Nasdaq|Dow|Wall Street|Wall St|U\.?S\.
                        r"equities|Nikkei)\b|日経平均|TOPIX|東証|株式市場|株式市況|日本株|米国株|米株")
 
 
+# 値動きの言葉。指数の名前だけでは市場全体の記事と言えない(2026-12-13「Nasdaq CEO Pushes for Global Effort to Fight Fraud」は取引所の会社の話)
+_MOVE = re.compile(r"\b(?:rise[sn]?|rising|rose|fall[sn]?|falling|fell|gain[sed]*|los[est]+|slip[sped]*|slid[es]?|sliding|rall[yiesd]+|"
+                   r"jump[sed]*|surg[esd]+|soar[sed]*|tumbl[esd]+|plung[esd]+|sink[s]?|sank|drop[sped]*|climb[sed]*|rebound[sed]*|"
+                   r"bounc[esd]+|clos[esd]+|end[s]?|ended|record|high[s]?|low[s]?|sell-?off|selloff|higher|lower|flat|mixed|"
+                   r"rout|slump[sed]*|retreat[sed]*|advance[sd]?|halt[sed]*|stock market today|week(?:ly)?)\b|"
+                   r"上昇|下落|反発|反落|続伸|続落|急落|急騰|急伸|大幅|終値|大引け|最高値|安値|高値|円高|円安|[0-9０-９]+円(?:高|安)",
+                   re.IGNORECASE)
+_NOT_MKT = re.compile(r"\bNasdaq(?:'s|’s)? (?:CEO|chief|Inc|exchange|listing|delisting|Private|board)\b|\bDow (?:Inc|Chemical|Jones & Co)\b",
+                      re.IGNORECASE)
+
+
 def is_market_wide(a):
-    """見出しが市場全体(指数・株式市場)を指す記事か"""
-    return bool(_WIDE_MKT.search(str(a.get("title") or "")))
+    """見出しが市場全体(指数・株式市場)の値動きを指す記事か。指数の名前と値動きの言葉の両方が要る"""
+    t = str(a.get("title") or "")
+    return bool(_WIDE_MKT.search(t)) and bool(_MOVE.search(t)) and not _NOT_MKT.search(t)
 
 
 def is_wrap(a, market):

@@ -130,3 +130,17 @@ class TopNewsHealthTest(unittest.TestCase):
         r = H.Report()
         H.check_news({"updated": "2026-12-11T08:00+09:00", "econ": {"headline": "x"}, "top": [{"title": "a", "ja": "あ"}]}, now, r)
         self.assertEqual([x["level"] for x in r.items], ["正常"])
+
+
+class ReusedAnalysisHealthTest(unittest.TestCase):
+    def test_reused_analysis_does_not_repeat_coverage_warning(self):
+        import health
+        from datetime import datetime, timezone, timedelta
+        now = datetime(2026, 12, 13, 8, 2, tzinfo=timezone(timedelta(hours=9)))
+        a = {"updated": "2026-12-13T08:00+09:00", "ai": {"ok": True, "reused_from": "2026-12-12T08:00+09:00",
+             "steps": ["チーフアナリスト"], "coverage": {"missed_after": ["x"]}, "depth": {"after": 2, "left": ["y"]},
+             "chief": {"headline": "h", "root_cause": {"summary": "s"}}}}
+        r = health.build({"analysis": a}, now=now)
+        txt = " ".join(i["text"] for i in r["items"] if i["area"] == "深掘り分析")
+        self.assertNotIn("重要な出来事", txt)
+        self.assertNotIn("掘り下げ", txt)
