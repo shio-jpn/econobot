@@ -3606,6 +3606,8 @@ def top_news(econ, ea):
         ja = next(((t, sub) for srcs, t, sub in lines if i in srcs and t), None)
         if ja:
             d["ja"], d["ja_sub"] = ja[0], ja[1]
+        if ja and any(o.get("ja") == ja[0] for o in out):   # 同じ要約文(同じ出来事)は1本だけ
+            continue
         out.append(d)
         if len(out) >= TOP_MAX:
             break

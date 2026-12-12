@@ -374,16 +374,19 @@ def key_events(ranked, n=KEY_MAX, targets=None):
     """必ず検討させる出来事: 点が高く、動いた対象に触れているか・3社以上が報じたか・値動きから探した記事。見方・特集の記事は除く。
     同じ出来事(珍しい固有名詞を共有する)は1つだけ"""
     common = {x.lower() for t in targets or [] for x in t.get("names") or []}
-    out, used = [], set()
+    out, used, used_hits = [], set(), set()
     for a in ranked:
         if len(out) >= n:
             break
         if a["score"] < KEY_MIN or not (a.get("hits") or a.get("coverage", 1) >= KEY_COVER or a.get("hunt")) or is_soft(a):
             continue
-        p = _proper(a) - common
-        if p & used:
+        p, h = _proper(a) - common, set(a.get("hits") or [])
+        # 動いた銘柄の名前は固有名詞の比較から除くため、同じ銘柄の記事は「動いた対象」で同じ出来事とみなす
+        # (2026-12-12: ブロードコムの記事2本が両方入り、ニュース欄に同じ要約が2回並んだ)
+        if (p & used) or (h and h <= used_hits):
             continue
         used |= p
+        used_hits |= h
         out.append(a)
     return out
 
