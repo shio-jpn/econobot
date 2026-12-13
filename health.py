@@ -218,10 +218,27 @@ def collect(get_file, fetch=_fetch_json):
     return docs
 
 
-def run(get_file, put_file, now=None, fetch=_fetch_json, since=None):
-    """点検して health.json を書く。結果を返す(呼ぶ側が異常の知らせを決める)。失敗しても例外を出さない"""
+STOCK_WAIT = 600   # 朝: 銘柄の判断(7:40開始・8:01〜8:05ごろ終わる)が未着なら、この秒数まで待って点検し直す
+
+
+def _stocks_pending(h):
+    return any(x["area"] == "銘柄の判断" and "まだ届いていない" in x["text"] for x in h["items"])
+
+
+def run(get_file, put_file, now=None, fetch=_fetch_json, since=None, wait=0, sleep=None):
+    """点検して health.json を書く。結果を返す(呼ぶ側が異常の知らせを決める)。失敗しても例外を出さない。
+    wait 秒: 銘柄の判断が「まだ届いていない」時だけ、60秒ごとに点検し直す(2026-12-14: 分析を使い回した朝は8:00に点検し、
+    8:03に届いた銘柄の判断を「未着」と知らせた)"""
+    import time
+    sleep = sleep or time.sleep
     try:
         h = build(collect(get_file, fetch), now, since)
+        waited = 0
+        while wait and waited < wait and _stocks_pending(h):
+            print(f"  点検: 銘柄の判断がまだ届いていないため60秒待つ({waited // 60 + 1}回目)")
+            sleep(60)
+            waited += 60
+            h = build(collect(get_file, fetch), now, since)
         for x in h["items"]:
             if x["level"] != "正常":
                 print(f"  [点検 {x['level']}] {x['area']}: {x['text']}")
