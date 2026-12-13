@@ -681,6 +681,9 @@ ECON_SCHEMA = {
                            "quote": {"type": "STRING"}, "source": {"type": "INTEGER"}},
             "required": ["event", "quote", "source"]}},
         "markets": ECON_MARKETS_ITEM_ARRAY,
+        # 2026-12-14: 【重要】の英語の記事の見出しの日本語訳(要約で使わなかった記事も、ニュース欄に日本語で出すため)
+        "titles_ja": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {
+            "n": {"type": "INTEGER"}, "ja": {"type": "STRING"}}, "required": ["n", "ja"]}},
     },
     "required": ["headline", "key_points", "sections"],
 }
@@ -833,7 +836,10 @@ sections.stock の1項目:
   "upcoming": [{{"date_iso": "YYYY-MM-DD または null", "event": "40字以内", "forecast": "40字以内 または null", "quote": "元の文(英語または日本語)をそのまま", "source": 記事番号}}],
   "markets": [{{"name": "S&P 500|ナスダック総合|ダウ平均|VIX(恐怖指数)|米10年債利回り|米2年債利回り|ドル円|WTI原油|ビットコイン",
                "value_text": "記事にある値 または null", "change_value": 変動の数値 または null,
-               "change_unit": "%|bp", "quote": "その数値が書かれた英語の文をそのまま", "source": 記事番号}}]}}
+               "change_unit": "%|bp", "quote": "その数値が書かれた英語の文をそのまま", "source": 記事番号}}],
+  "titles_ja": [{{"n": 記事番号, "ja": "見出しの日本語訳(40字以内)"}}]}}
+
+titles_ja:【重要】の付いた英語の記事すべてについて、見出しを自然な日本語に訳します(要約で使った記事も使わなかった記事も)。見出しに無い情報や数字を足さず、会社名・人名はカタカナか一般的な日本語表記にします。日本語の記事は不要です。
 
 【記事】
 {numbered_news_text}
@@ -2196,12 +2202,22 @@ def parse_summary(raw, econ_articles, trade_date=None, series=None):
     print(f"  upcoming: AI出力{len(up)}件 → 照合通過{len(upcoming)}件・日付なし{len(nodate)}件(公式の予定と合えばアプリに出す)")
     print(f"  [filler] {_FILLER_COUNT['n']}文を削除")
 
+    titles = {}
+    for t in data.get("titles_ja") if isinstance(data.get("titles_ja"), list) else []:
+        n, ja = (t or {}).get("n"), str((t or {}).get("ja") or "").strip()
+        if not isinstance(n, int) or not 0 < n <= len(econ_articles) or not ja or len(ja) > 60:
+            continue
+        if not re.search(r"[ぁ-んァ-ヶ一-龠]", ja) or _nums_problem(ja, [n], econ_articles):
+            continue   # 日本語でない・見出しに無い数字を足した訳は使わない
+        titles[n] = ja
+    print(f"  見出しの日本語訳: AI出力{len(data.get('titles_ja') or [])}件 → 照合通過{len(titles)}件")
+
     if not key_points and not markets and not any(sections.values()) and not mm:
         # 照合ですべて捨てられた日は、見出しだけの空のページにせず「要約準備中」に切り替える
         print("  [WARN] summary items all dropped by validation")
         return _pending()
     return {"ok": True, "headline": headline, "market_move": mm, "key_points": key_points,
-            "markets": markets, "sections": sections, "upcoming": upcoming, "upcoming_nodate": nodate}
+            "markets": markets, "sections": sections, "upcoming": upcoming, "upcoming_nodate": nodate, "titles_ja": titles}
 
 
 def econ_used_urls(econ, econ_articles):
@@ -3613,6 +3629,10 @@ def top_news(econ, ea):
             d["ja"], d["ja_sub"] = ja[0], ja[1]
         if ja and any(o.get("ja") == ja[0] for o in out):   # 同じ要約文(同じ出来事)は1本だけ
             continue
+        tjs = ((econ or {}).get("titles_ja") or {}) if econ and econ.get("ok") else {}
+        tj = tjs.get(i) or tjs.get(str(i))   # 保存して読み直すとキーが文字列になる
+        if not ja and tj:   # 要約で使わなかった英語の記事は、見出しの日本語訳を出す(2026-12-14)
+            d["ja"], d["ja_title"] = tj, True
         out.append(d)
         if len(out) >= TOP_MAX:
             break
@@ -3675,8 +3695,16 @@ def build_news_json(out, official, prev=None, now=None):
     now = now or datetime.now(JST)
     ea, ma = out.get("econ_articles") or [], out.get("major_articles") or []
     econ, major = out.get("econ"), out.get("major")
+    tjs = (econ.get("titles_ja") or {}) if isinstance(econ, dict) and econ.get("ok") else {}
+    tj = {id(ea[int(n) - 1]): t for n, t in tjs.items() if str(n).isdigit() and 0 < int(n) <= len(ea)}
+
+    def art_ja(a):   # 元記事一覧にも、訳した見出しがあれば添える(2026-12-14)
+        d = _art(a)
+        if id(a) in tj:
+            d["ja"] = tj[id(a)]
+        return d
     doc = {"updated": now.strftime("%Y-%m-%dT%H:%M+09:00"), "official": official,
-           "articles": {"econ": [_art(a) for a in (_per_source(ea, 40) if any("score" in a for a in ea) else _round_robin(ea, 40))],
+           "articles": {"econ": [art_ja(a) for a in (_per_source(ea, 40) if any("score" in a for a in ea) else _round_robin(ea, 40))],
                         "major": [_art(a) for a in _round_robin(ma, 20)]}}
     # 2026-12-11: 相場を動かした可能性の高いニュース(重要度の順。要約がその記事を使っていれば日本語の文も)
     if ea:
