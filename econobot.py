@@ -3958,7 +3958,8 @@ def main():
 
         # 2026-12-10: 出来上がったデータの中身を点検する(成功でも空・偏り・古い、を見つける)。異常は失敗の知らせに出す
         import health
-        h = health.run(_gh_get_file, _gh_put_file, since=started)   # 今朝の実行より前の分析・ニュースは「古い」とする
+        h = health.run(_gh_get_file, _gh_put_file, since=started,   # 今朝の実行より前の分析・ニュースは「古い」とする
+                       wait=health.STOCK_WAIT)                       # 銘柄の判断が未着なら少し待つ
         if h and h["status"] == "異常":
             notify_failure(stage="データの点検(処理は成功したが中身に異常)",
                            error=" / ".join(f"{x['area']}: {x['text']}" for x in h["items"] if x["level"] == "異常"))

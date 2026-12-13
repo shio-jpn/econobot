@@ -144,3 +144,26 @@ class ReusedAnalysisHealthTest(unittest.TestCase):
         txt = " ".join(i["text"] for i in r["items"] if i["area"] == "深掘り分析")
         self.assertNotIn("重要な出来事", txt)
         self.assertNotIn("掘り下げ", txt)
+
+
+class StockWaitTest(unittest.TestCase):
+    def test_waits_until_stock_judgment_arrives(self):
+        import health
+        from datetime import datetime, timezone, timedelta
+        now = datetime(2026, 12, 14, 8, 0, tzinfo=timezone(timedelta(hours=9)))
+        docs = [{"stocks": {"updated": "2026-12-13T08:02+09:00", "n": 447, "stocks": []}},
+                {"stocks": {"updated": "2026-12-14T08:03+09:00", "n": 447, "stocks": []}}]
+        calls, slept, put = [], [], []
+
+        def collect(get_file, fetch):
+            calls.append(1)
+            return docs[min(len(calls) - 1, 1)]
+        orig = health.collect
+        health.collect = collect
+        try:
+            h = health.run(None, lambda *a: put.append(a), now=now, since=now, wait=600, sleep=slept.append)
+        finally:
+            health.collect = orig
+        self.assertEqual(len(slept), 1)
+        self.assertFalse(health._stocks_pending(h))
+        self.assertEqual(len(put), 1)
