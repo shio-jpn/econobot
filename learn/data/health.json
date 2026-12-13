@@ -1,21 +1,21 @@
 {
- "checked": "2026-12-13T08:00+09:00",
- "status": "注意",
+ "checked": "2026-12-13T17:31+09:00",
+ "status": "正常",
  "items": [
   {
    "area": "深掘り分析",
-   "level": "注意",
-   "text": "重要な出来事2件を分析が扱っていない: Investor Stephanie Link sees opportunities in Broadcom and other stocks after Thursday's sell-off / Fintech With Venezuelan Oil Stakes Is in IPO Talks With Banks"
+   "level": "正常",
+   "text": "2026-12-13T17:30+09:00 更新・AIの段 11"
   },
   {
    "area": "ニュース",
-   "level": "注意",
-   "text": "「相場を動かしたニュース」を要約が1本も使っていない(要約が重要な出来事を取りこぼした可能性)"
+   "level": "正常",
+   "text": "2026-12-13T17:30+09:00 更新・指標の見立て 3件"
   },
   {
    "area": "銘柄の判断",
    "level": "正常",
-   "text": "2026-12-13T01:05+09:00 更新・447件・判断の分布 割安 83・やや割安 124・妥当 130・割高 26・やや割高 55"
+   "text": "2026-12-13T08:02+09:00 更新・447件・判断の分布 割安 83・やや割安 124・妥当 130・割高 26・やや割高 55"
   },
   {
    "area": "判断の検証",
