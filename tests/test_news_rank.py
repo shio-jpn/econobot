@@ -348,3 +348,27 @@ class MarketWideNeedsMoveTest(unittest.TestCase):
         self.assertTrue(R.is_market_wide({"title": "S&P 500 rises 0.28% Friday but posts weekly loss"}))
         t = R.movers_of([], {}, {"SPY": {"name": "S&P 500", "c1": 0.25, "z1": 0.2}})
         self.assertEqual(R.entity_hits({"title": "Nasdaq CEO Pushes for Global Effort to Fight Fraud"}, t), [])
+
+
+class TitleTranslationTest(unittest.TestCase):
+    """2026-12-14: 「相場を動かしたニュース」に英語の見出しのまま出る記事があった"""
+
+    def test_parse_and_use_titles_ja(self):
+        import econobot as eb
+        ea = [{"title": "U.S. Stocks Up Ahead of Fed Decision", "source": "WSJ", "key": True, "description": "stocks rose"},
+              {"title": "BP weathered takeover talk. Now investors want to know what it'll do with its Iran war windfall",
+               "source": "CNBC", "key": True, "description": "BP"},
+              {"title": "Oil falls 6%", "source": "Reuters", "key": True, "description": "oil"}]
+        raw = json.dumps({"headline": "FRB会合を前に米国株が上昇", "key_points": [{"category": "株式", "text": "FRBの決定を前に米国株が上昇した", "sources": [1]}],
+                          "sections": {"stock": [], "fed": [], "jobs": [], "earnings": []},
+                          "titles_ja": [{"n": 1, "ja": "FRBの決定を前に米国株が上昇"},
+                                        {"n": 2, "ja": "買収観測を乗り越えたBP、投資家はイラン戦争の特需の使い道に注目"},
+                                        {"n": 3, "ja": "原油が8%下落"},          # 見出しに無い数字 → 使わない
+                                        {"n": 9, "ja": "範囲外"}]})
+        econ = eb.parse_summary(raw, ea)
+        self.assertEqual(set(econ["titles_ja"]), {1, 2})
+        top = eb.top_news(econ, ea)
+        self.assertEqual(top[0]["ja"], "FRBの決定を前に米国株が上昇した")      # 要約の文があればそれを使う
+        self.assertTrue(top[1]["ja"].startswith("買収観測を乗り越えたBP"))
+        self.assertTrue(top[1].get("ja_title"))
+        self.assertNotIn("ja", top[2])
