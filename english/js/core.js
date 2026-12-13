@@ -145,16 +145,38 @@
     var p = Object.assign({}, PLAN, opts.plan || {});
     var day = opts.day, introduced = opts.introduced, dueCount = opts.dueCount || 0;
     var newDays = p.days - p.finalDays;
-    var remainDays = Math.max(1, newDays - day);
+    var remainDays = Math.max(1, opts.remainDays != null ? opts.remainDays : newDays - day);   // remainDays: 休みの曜日を除いた、残りの学習日
     var remainWords = Math.max(0, p.target - p.known - introduced);   // 中学英語と当たり前の語(約1,500語)は最初から知っている数に入れる
     if (day >= newDays) return { n: 0, base: 0, reason: '仕上げの期間のため、新しい語は出しません。復習とアウトプットに集中しましょう' };
     var base = Math.ceil(remainWords / remainDays);
     var n = Math.max(p.minNew, Math.min(p.maxNew, base));
-    var reason = '残り' + remainWords + '語 ÷ 残り' + remainDays + '日';
+    var reason = '残り' + remainWords + '語 ÷ 残り' + remainDays + (opts.remainDays != null ? '学習日' : '日');
     if (dueCount > p.reviewCap) { n = Math.max(0, Math.round(n * 0.3)); reason += '(復習が' + dueCount + '枚たまっているため、新しい語を減らしています)'; }
     else if (dueCount > p.reviewCap * 0.6) { n = Math.round(n * 0.6); reason += '（復習が多めのため、新しい語を控えめにしています）'; }
     if (remainWords === 0) { n = 0; reason = '目標の語数に到達しました。復習で「完全習得」を増やしましょう'; }
     return { n: n, base: base, reason: reason };
+  }
+  /* ---------- 休みの曜日(週5日など) ----------
+     off: 休みの曜日の配列(0=日 … 6=土)。学習日だけで逆算し、復習の予定日が休みに当たる時は学習日へずらす */
+  function isOff(ms, off) { return !!off && off.indexOf(new Date(ms).getDay()) >= 0; }
+  function studyDays(fromMs, toMs, off) {   // [from, to) の日のうち、休みでない日の数
+    var n = 0, d = startOfDay(fromMs), end = startOfDay(toMs);
+    if (!off || !off.length) return Math.max(0, Math.round((end - d) / DAY));
+    if (off.length >= 7) return 0;
+    for (var x = new Date(d); x.getTime() < end; x.setDate(x.getDate() + 1)) if (!isOff(x.getTime(), off)) n++;
+    return n;
+  }
+  function adjustDue(card, off) {
+    // 1日以上あとの復習が休みの日に当たる時: 間隔が短い(3日未満)ものは次の学習日へ、長いものは前の学習日へ寄せる
+    // (休み明けに復習がたまらないように。前に寄せても間隔はほぼ同じで、記憶には不利にならない)
+    if (!off || !off.length || off.length >= 7 || card.state !== 'review' || !isOff(card.due, off)) return card;
+    var c = Object.assign({}, card), back = c.ivl >= 3, d = new Date(c.due);
+    var lastDay = startOfDay(c.last || 0);
+    for (var i = 0; i < 7 && isOff(d.getTime(), off); i++) {
+      d.setDate(d.getDate() + (back ? -1 : 1));
+      if (back && startOfDay(d.getTime()) <= lastDay) { back = false; d = new Date(c.due); i = -1; }   // 前に寄せると復習した日以前になる時は後ろへ
+    }
+    c.due = d.getTime(); return c;
   }
   function estimateReviews(nNew) {     // 定常状態の目安: 1日の復習 ≒ 新出 × 8(2方向で) 。1枚 6〜8秒
     var reviews = nNew * 8; return { reviews: reviews, minutes: Math.round((reviews * 7 + nNew * 20) / 60) };
@@ -210,7 +232,7 @@
   var api = { DAY: DAY, STEPS: STEPS, MASTER_DAYS: MASTER_DAYS, PLAN: PLAN, PHASES: PHASES,
     parseWords: parseWords, parseCsv: parseCsv, parseSentences: parseSentences, parseExamples: parseExamples, exParts: exParts, exPlain: exPlain, exAnswer: exAnswer,
     newCard: newCard, review: review, missFactor: missFactor, markKnown: markKnown, preview: preview, fmtIvl: fmtIvl, wordLevel: wordLevel,
-    dayIndex: dayIndex, startOfDay: startOfDay, newPerDay: newPerDay, estimateReviews: estimateReviews, phaseOf: phaseOf,
+    dayIndex: dayIndex, startOfDay: startOfDay, isOff: isOff, studyDays: studyDays, adjustDue: adjustDue, newPerDay: newPerDay, estimateReviews: estimateReviews, phaseOf: phaseOf,
     tokens: tokens, diffWords: diffWords, bestMatch: bestMatch, gradeFromScore: gradeFromScore };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Core = api;
 })(this);

@@ -10,7 +10,7 @@
   var S = load();
   function blank() {
     return { v: 1, start: C.startOfDay(Date.now()), cards: {}, sent: {}, log: {}, extra: [], mine: [],
-      settings: { target: 4000, known: 1500, dataVer: 2, rate: 0.9, maxNew: 35, sentNew: 5, theme: '', train: false, mute: false } };
+      settings: { target: 3500, known: 1500, dataVer: 3, off: [0, 6], rate: 0.9, maxNew: 35, sentNew: 5, theme: '', train: false, mute: false } };
   }
   function load() {
     try { var s = JSON.parse(localStorage.getItem(KEY)); if (s && s.v) { var b = blank(); s.settings = migrate(Object.assign(b.settings, s.settings || {})); return Object.assign(b, s); } } catch (e) {}
@@ -22,6 +22,8 @@
   function shardOf(id) { var h = 0; for (var i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) | 0; return Math.abs(h) % SHARDS; }
   function migrate(st) {   // 単語のレベルを上げた版(2): 目標 4,000語・既知 1,500語に
     if ((st.dataVer || 1) < 2) { st.target = 4000; st.known = 1500; st.dataVer = 2; }
+    // 版3: 週5日(土日は休み)を前提にする。学習日が約7割になるので、既定の目標 4,000語は 3,500語に(1日の負担を今と同じくらいに保つ)
+    if (st.dataVer < 3) { if (+st.target === 4000) st.target = 3500; if (!st.off) st.off = [0, 6]; st.dataVer = 3; }
     return st;
   }
   function save(changedIds) {
@@ -63,6 +65,7 @@
           var parts = await Promise.all(Array.from({ length: SHARDS }, function (_, i) { return home.doc('cards' + i).get(); }));
           parts.forEach(function (p) { if (p.exists) Object.assign(s.cards, p.data().cards || {}); });
           S = s; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
+          CAP.home = home; weekdayMigrate();
           buildData(); CAP.home = home; applyTheme(); route(); toast('クラウドの記録を読み込みました');
         } else { CAP.home = home; if (S.updated) save('all'); }
         setSync('クラウドに保存されます');
@@ -117,7 +120,22 @@
   function dkey(ms) { var d = new Date(ms || now()); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
   function L() { var k = dkey(); if (!S.log[k]) S.log[k] = { newW: 0, rev: 0, newS: 0, sRev: 0, mat: {}, diary: '', speak: 0, talk: false, ms: 0 }; return S.log[k]; }
   function endOfToday() { return C.startOfDay(now()) + C.DAY - 1; }
-  function plan() { return { target: +S.settings.target || 4000, known: S.settings.known == null ? 1500 : +S.settings.known, maxNew: +S.settings.maxNew || 35 }; }
+  function off() { return S.settings.off || []; }
+  function offToday() { return C.isOff(now(), off()); }
+  function newEnd() { return C.startOfDay(S.start) + (C.PLAN.days - C.PLAN.finalDays) * C.DAY; }   // 新出を出す最後の日の翌日
+  function planEnd() { return C.startOfDay(S.start) + C.PLAN.days * C.DAY; }
+  /* 週5日に切り替えた時の1回だけの調整:
+     ・素材は今日と同じ文章が出るように、学習日の数え方とのずれを覚えておく(すでにやった素材がもう一度出ないように)
+     ・すでに休みの日に予定されている復習を、学習日に寄せる */
+  function weekdayMigrate() {
+    if (S.settings.pShift != null) return;
+    S.settings.pShift = Math.max(0, today()) - C.studyDays(S.start, now(), off());
+    Object.keys(S.cards).forEach(function (k) { S.cards[k] = C.adjustDue(S.cards[k], off()); });
+    Object.keys(S.sent).forEach(function (k) { S.sent[k] = C.adjustDue(S.sent[k], off()); });
+    if (Object.keys(S.cards).length) save('all'); else save();
+  }
+  weekdayMigrate();
+  function plan() { return { target: +S.settings.target || 3500, known: S.settings.known == null ? 1500 : +S.settings.known, maxNew: +S.settings.maxNew || 35 }; }
   /* 電車モード: 声を出さず「口パク」で言う前提に切り替える。マイクは使わない。
      音を出さない(イヤホンなし)の時は、自動の発音も止める */
   function train() { return !!S.settings.train; }
@@ -271,7 +289,9 @@
   }
   function quota() {
     var due = dueCards(endOfToday()).length;
-    return C.newPerDay({ day: today(), introduced: introducedCount() - L().newW, dueCount: due, plan: plan() });
+    var t0 = C.startOfDay(now());
+    return C.newPerDay({ day: today(), introduced: introducedCount() - L().newW, dueCount: due, plan: plan(),
+      remainDays: C.studyDays(t0, newEnd(), off()) + (offToday() ? 1 : 0) });   // 休みの日に開いた時は、その日も1日として数える
   }
   function unlockProduction() {    // 英→日 が3日以上の間隔に育った語に、日→英(言える・書ける)のカードを足す(1日40枚まで)
     var added = 0, t = now();
@@ -332,7 +352,11 @@
     var n = 0, d = new Date(); d.setHours(12);
     var act = function (l) { return l && (l.rev + l.newW + l.sRev + l.newS > 0); };
     if (!act(S.log[dkey(d.getTime())])) d.setDate(d.getDate() - 1);   // 今日はまだ始めていないだけなら、昨日までの連続を出す
-    for (;;) { var l = S.log[dkey(d.getTime())]; if (l && (l.rev + l.newW + l.sRev + l.newS > 0)) { n++; d.setDate(d.getDate() - 1); } else break; }
+    for (var guard = 0; guard < 400; guard++) {   // 休みの曜日は、やらなくても連続が途切れない(やった日は数に入る)
+      var l = S.log[dkey(d.getTime())];
+      if (act(l)) n++; else if (!C.isOff(d.getTime(), off()) || d.getTime() < S.start) break;
+      d.setDate(d.getDate() - 1);
+    }
     return n;
   }
   function unseenWords() { return WORDS.filter(function (w) { return !S.cards[w.id + ':r']; }).length; }
@@ -347,7 +371,9 @@
     if (n < 50 || now() - last < 14 * C.DAY) return '';
     return '<div class="note">💾 記録はこの端末だけに保存されています。機種変更や故障に備えて、<a href="#plan">計画 › 記録を書き出す</a>でファイルに保存しておきましょう（2週間に1回が目安です）。</div>';
   }
-  function passageOfDay() { var d = Math.max(0, today()); return { i: d % PASSAGES.length, p: PASSAGES[d % PASSAGES.length] }; }
+  function passageOfDay() {   // 学習日ごとに1本進める(休みの日を飛ばしても、素材を取りこぼさない)
+    var d = Math.max(0, C.studyDays(S.start, now(), off()) + (+S.settings.pShift || 0)); return { i: d % PASSAGES.length, p: PASSAGES[d % PASSAGES.length] };
+  }
 
   function todayTasks() {
     var d = Math.max(0, today()), ph = C.phaseOf(d), log = L(), q = quota(), est = C.estimateReviews(q.n), pd = passageOfDay();
@@ -375,7 +401,8 @@
       '<div class="card hero"><div class="row"><span class="tag">' + esc(ph.name.split(':')[0]) + '</span></div>' +
       '<div class="herotitle">' + (d + 1) + '日目</div><div class="herosub">' + esc(ph.name.split(': ')[1] || '') + '</div>' +
       '<div class="phase">' + C.PHASES.map(function (p, i) { return '<i class="' + (i < ph.index ? 'past' : i === ph.index ? 'now' : '') + '"></i>'; }).join('') + '</div>' +
-      '<div class="kpi"><div><b>' + Math.max(0, 182 - d - 1) + '</b><span>残りの日数</span></div><div><b>' + streak() + '</b><span>日連続</span></div><div><b>' + lv[3] + '</b><span>完全習得の語</span></div></div></div>' +
+      '<div class="kpi"><div><b>' + C.studyDays(now() + C.DAY, planEnd(), off()) + '</b><span>残りの学習日</span></div><div><b>' + streak() + '</b><span>日連続</span></div><div><b>' + lv[3] + '</b><span>完全習得の語</span></div></div></div>' +
+      (offToday() && !allDone ? '<div class="note">🌿 今日は休みの日です。やらなくても連続記録は途切れず、復習も次の学習日に回ります。時間がある時は、いつもどおり進められます。</div>' : '') +
       '<div class="card' + (allDone ? ' alldone' : '') + '"><h2>今日のメニュー <span class="muted small">' + doneN + '/' + tasks.length + '</span></h2>' +
       (allDone ? '<div class="donebanner">🏆 今日のメニューはすべて完了しました。お疲れさまでした！</div><a class="nextgo ghost" href="#listen">🎧 時間があれば、耳で復習 ›</a>' : '<a class="nextgo" href="' + nextT.href + '">▶ 次をやる: ' + esc(nextT.t.replace(/^[①-⑳]\s*/, '')) + '</a>') +
       tasks.map(function (x) { if (x.aloud) return '<div class="task' + (x.done ? ' done' : '') + '" id="aloudTask" style="cursor:pointer"><span class="chk">' + (x.done ? '✓' : '') + '</span><span class="grow"><span class="t">' + esc(x.t) + '</span><br><span class="d">' + esc(x.d) + '</span></span></div>'; return '<a class="task' + (x.done ? ' done' : '') + '" href="' + x.href + '" style="color:inherit;text-decoration:none"><span class="chk">' + (x.done ? '✓' : '') + '</span><span class="grow"><span class="t">' + esc(x.t) + '</span><br><span class="d">' + esc(x.d) + '</span></span><span class="muted">›</span></a>'; }).join('') +
@@ -462,11 +489,11 @@
     }
     $('#show').onclick = show;
     if (isP) { $('#ans').focus(); $('#ans').onkeydown = function (e) { if (e.key === 'Enter') show(); }; }
-    if ($('#known')) $('#known').onclick = function () { S.cards[c.id] = C.markKnown(c, now()); log.newW++; save([c.id]); route(); };
+    if ($('#known')) $('#known').onclick = function () { S.cards[c.id] = C.adjustDue(C.markKnown(c, now()), off()); log.newW++; save([c.id]); route(); };
     el.querySelectorAll('.grades button').forEach(function (b) {
       b.onclick = function () {
         var g = +b.dataset.g;
-        S.cards[c.id] = C.review(c, g, now());
+        S.cards[c.id] = C.adjustDue(C.review(c, g, now()), off());
         if (item.kind === 'new') log.newW++; else if (c.state === 'review') log.rev++;
         save([c.id]); route();
       };
@@ -561,7 +588,7 @@
     };
     el.querySelectorAll('.grades button').forEach(function (b) {
       b.onclick = function () {
-        S.sent[c.id] = C.review(c, +b.dataset.g, now());
+        S.sent[c.id] = C.adjustDue(C.review(c, +b.dataset.g, now()), off());
         if (item.kind === 'new') log.newS++; else log.sRev++;
         save(); route();
       };
@@ -906,15 +933,17 @@
   /* ---------- 計画 ---------- */
   views.plan = function (el) {
     var d = Math.max(0, today()), ph = C.phaseOf(d), q = quota(), est = C.estimateReviews(q.n), lv = vocabLevels(), tg = plan().target;
-    var perDay = Math.ceil((tg - plan().known) / (C.PLAN.days - C.PLAN.finalDays));
+    var sdAll = C.studyDays(S.start, newEnd(), off()), sdTotal = C.studyDays(S.start, planEnd(), off()), wk = 7 - off().length;
+    var perDay = Math.ceil((tg - plan().known) / Math.max(1, sdAll));
     el.innerHTML =
       '<div class="card"><h2>半年の逆算</h2>' +
       '<table><tr><th>目標</th><td>半年（182日）で「日常の話題を、止まりながらでも自分の言葉で話し続けられる」= CEFR A2〜B1</td></tr>' +
       '<tr><th>語彙</th><td>' + tg + '語（話し言葉の約95%に必要な 3,000語族を超え、日常会話・ドラマを無理なく追える水準）</td></tr>' +
-      '<tr><th>1日の新出</th><td><b>' + perDay + '語</b>((' + tg + '語 − 既に知っている' + plan().known + '語) ÷ 168日。最後の14日は新しい語を出さずに仕上げます)<br><span class="muted small">今日の値: ' + q.n + '語 — ' + esc(q.reason) + '</span></td></tr>' +
+      '<tr><th>学習日</th><td>週' + wk + '日 ・ 半年で' + sdTotal + '日（休み: ' + (off().length ? off().slice().sort().map(function (x) { return '日月火水木金土'[x]; }).join('・') : 'なし') + '）<br><span class="muted small">休みの日は、やらなくても連続記録は途切れず、復習の予定も学習日に寄せます。開けばいつもどおり進められます</span></td></tr>' +
+      '<tr><th>1日の新出</th><td><b>' + perDay + '語</b>（(' + tg + '語 − 既に知っている' + plan().known + '語) ÷ 新出を出す' + sdAll + '学習日。最後の2週間は新しい語を出さずに仕上げます）<br><span class="muted small">今日の値: ' + q.n + '語 — ' + esc(q.reason) + '</span></td></tr>' +
       '<tr><th>1日の復習</th><td>約' + est.reviews + '枚（英→日・日→英の2方向） ・ 約' + est.minutes + '分</td></tr>' +
-      '<tr><th>1日の時間</th><td>約60分（単語25・瞬間英作文10・素材15・アウトプット10）+ 3か月目から英会話25分</td></tr>' +
-      '<tr><th>半年の合計</th><td>約200〜250時間（学校で習った英語の下地に上乗せする前提です）</td></tr></table>' +
+      '<tr><th>1日の時間</th><td>約' + (est.minutes + 25) + '分（単語' + est.minutes + '・瞬間英作文10・素材15）' + (train() ? '。すべて電車の中でできます' : '+ 3か月目から英会話25分') + '</td></tr>' +
+      '<tr><th>半年の合計</th><td>約' + Math.round(sdTotal * (est.minutes + 25) / 60) + '時間（学校で習った英語の下地に上乗せする前提です）</td></tr></table>' +
       '<p class="muted small">日本語話者が英語で仕事ができる水準（B2）になるには、一般に1,000時間以上かかると言われています。この半年は、その入口（話すことへの抵抗がなくなり、日常会話が続けられる状態）を目標にしています。</p></div>' +
       '<div class="card"><h2>6か月のロードマップ</h2><table>' + C.PHASES.map(function (p, i) {
         return '<tr' + (i === ph.index ? ' style="background:var(--accent-soft)"' : '') + '><td><b>' + esc(p.name.split(': ')[0]) + '</b><br><span class="small">' + esc(p.name.split(': ')[1]) + '</span></td><td class="small">文法の型: 1〜' + p.grammar[1] + '<br>出す: ' + esc(p.out) + '<br>話す: ' + esc(p.speak) + '</td></tr>';
@@ -942,18 +971,29 @@
       'iPhone で端末の声を使う時は、設定 › アクセシビリティ › 読み上げコンテンツ › 声 › 英語 で「Ava（拡張）」などの高品質の声をダウンロードすると、発音が大きく良くなります。Android は Google の音声データ（英語・米国）を入れてください。</p>' +
       '<div class="row" style="margin-top:8px"><label class="grow">読み上げの速さ<input type="number" id="rate" value="' + S.settings.rate + '" min="0.5" max="1.3" step="0.05"></label><label class="grow">表示<select id="theme"><option value="">暗い（標準）</option><option value="light"' + (S.settings.theme === 'light' ? ' selected' : '') + '>明るい</option><option value="auto"' + (S.settings.theme === 'auto' ? ' selected' : '') + '>端末・claude.ai に合わせる</option></select></label></div>' +
       '<div class="row" style="margin-top:8px"><label class="row grow" style="gap:6px"><input type="checkbox" id="train"' + (train() ? ' checked' : '') + '> 電車モード（口パク・マイクを使わない）</label><label class="row grow" style="gap:6px"><input type="checkbox" id="mute"' + (S.settings.mute ? ' checked' : '') + '> 電車モードでは音も出さない（イヤホンなし）</label></div>' +
+      '<div style="margin-top:10px"><span class="small">休みの曜日（この曜日は出題の予定に数えません）</span><div class="row" id="offDays" style="margin-top:4px">' +
+        [1, 2, 3, 4, 5, 6, 0].map(function (x) { return '<label class="row small" style="gap:4px"><input type="checkbox" value="' + x + '"' + (off().indexOf(x) >= 0 ? ' checked' : '') + '>' + '日月火水木金土'[x] + '</label>'; }).join('') + '</div></div>' +
       '<div class="row" style="margin-top:8px"><label class="grow">既に知っている語の数（中学英語+当たり前の語）<input type="number" id="known" value="' + plan().known + '" min="0" max="3000" step="50"></label></div>' +
       '<div class="row" style="margin-top:12px"><button id="exp">記録を書き出す</button><label class="btn">記録を読み込む<input type="file" id="imp" accept=".json" class="hide"></label><button id="reset" class="ghost" style="color:var(--warn)">最初からやり直す</button></div>' +
       '<h3>スマホで使う</h3><p class="muted small">スマホのブラウザ（Safari / Chrome）で claude.ai にログインしてこのページを開けば、パソコンと同じ記録の続きから使えます。毎日開くなら、共有ボタン › 「ホーム画面に追加」でアプリのように開けます。マイク（音声入力）はスマホでは使えない場合があり、その時は入力か電車モード（口パク）で答えてください。</p>' +
       '<p class="muted small">保存先: <b id="sync">' + (CAP.home ? 'クラウド（claude.ai のあなたのアカウント。本人だけが読める）と、この端末' : 'この端末のブラウザ') + '</b>。念のための保存や機種変更の際は、「記録を書き出す」を使ってください。</p></div>';
     function set(id, fn) { $('#' + id).onchange = function () { fn(this.value); save(); toast('保存しました'); }; }
     set('start', function (v) { var t = new Date(v + 'T00:00:00').getTime(); if (t) S.start = t; route(); });
-    set('target', function (v) { S.settings.target = Math.max(1000, +v || 4000); });
+    set('target', function (v) { S.settings.target = Math.max(1000, +v || 3500); });
     set('maxNew', function (v) { S.settings.maxNew = Math.max(5, +v || 35); });
     set('sentNew', function (v) { S.settings.sentNew = Math.max(1, +v || 5); });
     $('#train').onchange = function () { S.settings.train = this.checked; save(); route(); };
     $('#mute').onchange = function () { S.settings.mute = this.checked; save(); toast('保存しました'); };
     set('known', function (v) { S.settings.known = Math.max(0, +v || 0); });
+    el.querySelectorAll('#offDays input').forEach(function (cb) { cb.onchange = function () {
+      var o = [].map.call(el.querySelectorAll('#offDays input:checked'), function (x) { return +x.value; });
+      if (o.length >= 7) { this.checked = false; toast('少なくとも1日は学習日にしてください'); return; }
+      var pi = passageOfDay().i;   // 休みを変えても、今日の素材は変わらないようにする
+      S.settings.off = o; S.settings.pShift = (+S.settings.pShift || 0) + pi - passageOfDay().i;
+      Object.keys(S.cards).forEach(function (k) { S.cards[k] = C.adjustDue(S.cards[k], o); });
+      Object.keys(S.sent).forEach(function (k) { S.sent[k] = C.adjustDue(S.sent[k], o); });
+      save('all'); toast('休みの曜日を保存しました'); route();
+    }; });
     $('#voiceSrc').value = S.settings.voiceSrc || 'claude'; $('#cvoice').value = S.settings.cvoice || 'buttery'; $('#accent').value = S.settings.accent || 'us';
     function vnow() { $('#vnow').textContent = '今の声: ' + (claudeVoice() ? 'Claude(' + (S.settings.cvoice || 'buttery') + ')' : voice ? voice.name + '(' + voice.lang + ')' : '英語の声が見つかりません'); }
     vnow();

@@ -82,4 +82,21 @@ test('CSV', function () {
   assert.deepStrictEqual(w.map(function (x) { return x.en; }), ['suggest', 'run out of', 'convenient']);
 });
 test('表示用の間隔', function () { assert.strictEqual(C.fmtIvl(60000), '1分'); assert.strictEqual(C.fmtIvl(3 * D), '3日'); assert.strictEqual(C.fmtIvl(90 * D), '3か月'); });
+test('週5日: 学習日だけで数え、復習の予定日を休みからずらす', function () {
+  var off = [0, 6], mon = new Date(2026, 11, 14).getTime();   // 2026-12-14 は月曜
+  assert.strictEqual(C.studyDays(mon, mon + 7 * D, off), 5);
+  assert.strictEqual(C.studyDays(mon, mon + 14 * D, []), 14);
+  assert.strictEqual(C.newPerDay({ day: 0, introduced: 0, remainDays: 120 }).n, 21);
+  var fri = mon + 4 * D + 9 * 3600000;
+  var a = C.adjustDue({ state: 'review', ivl: 1, due: fri + D, last: fri }, off);       // 土曜 → 月曜
+  assert.strictEqual(new Date(a.due).getDay(), 1);
+  var wed = mon + 2 * D + 9 * 3600000;
+  var b = C.adjustDue({ state: 'review', ivl: 4, due: wed + 4 * D, last: wed }, off);  // 日曜 → 金曜
+  assert.strictEqual(new Date(b.due).getDay(), 5);
+  var thu = mon + 3 * D + 9 * 3600000;
+  var c2 = C.adjustDue({ state: 'review', ivl: 3, due: thu + 2 * D, last: thu }, off); // 土曜、前に寄せると木曜以前 → 金曜
+  assert.strictEqual(new Date(c2.due).getDay(), 5);
+  var e = { state: 'learning', ivl: 0, due: fri + D, last: fri };
+  assert.strictEqual(C.adjustDue(e, off), e);
+});
 console.log(n + ' tests passed');
