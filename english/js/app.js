@@ -336,6 +336,23 @@
   var origTheme = document.documentElement.getAttribute('data-theme');   // claude.ai が付ける表示テーマは、設定で選ばない限り触らない
   function applyTheme() { var t = S.settings.theme === 'auto' ? (origTheme || (window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')) : (S.settings.theme || 'dark'); if (t) document.documentElement.setAttribute('data-theme', t); else document.documentElement.removeAttribute('data-theme'); }
   applyTheme();
+  /* 文字の形。標準は端末の文字(Claude アプリと同じく、スマホに入っている標準の日本語の文字で表示する)。
+     ほかの形は Google Fonts から、選んだ時だけ読み込む(一度読んだものはサービスワーカーが手元に保存) */
+  var FONTS = {
+    system: { name: '標準（Claude アプリと同じ文字）', css: 'system-ui,-apple-system,"Hiragino Sans",sans-serif' },
+    serif: { name: '明朝（Claude の回答風・ひげのある文字）', css: '"Source Serif 4","Noto Serif JP",serif', url: 'Source+Serif+4:wght@400;600;700&family=Noto+Serif+JP:wght@400;600;700' },
+    gmail: { name: 'Gmail 風（Google Sans）', css: '"Google Sans","Noto Sans JP",sans-serif', url: 'Google+Sans:wght@400;500;700&family=Noto+Sans+JP:wght@400;500;700' },
+    round: { name: '丸ゴシック（やわらかい文字）', css: '"M PLUS Rounded 1c",sans-serif', url: 'M+PLUS+Rounded+1c:wght@400;500;700' }
+  };
+  function applyFont() {
+    var f = FONTS[S.settings.font] || FONTS.system;
+    if (f.url && !document.getElementById('font-' + S.settings.font)) {
+      var l = document.createElement('link'); l.rel = 'stylesheet'; l.id = 'font-' + S.settings.font;
+      l.href = 'https://fonts.googleapis.com/css2?family=' + f.url + '&display=swap'; document.head.appendChild(l);
+    }
+    document.documentElement.style.setProperty('--font', f.css);
+  }
+  applyFont();
 
   /* ---------- 今日 ---------- */
   function vocabLevels() {
@@ -970,6 +987,8 @@
       '<p class="muted small">' + (CAP.tts ? 'Claude の声は自然なネイティブの発音です。1時間あたりの量に上限があり、超えた時だけ自動で端末の声になります。' : 'Claude の声は、claude.ai でこのページを開いた時に使えます。今は端末の声で読み上げます。') +
       'iPhone で端末の声を使う時は、設定 › アクセシビリティ › 読み上げコンテンツ › 声 › 英語 で「Ava（拡張）」などの高品質の声をダウンロードすると、発音が大きく良くなります。Android は Google の音声データ（英語・米国）を入れてください。</p>' +
       '<div class="row" style="margin-top:8px"><label class="grow">読み上げの速さ<input type="number" id="rate" value="' + S.settings.rate + '" min="0.5" max="1.3" step="0.05"></label><label class="grow">表示<select id="theme"><option value="">暗い（標準）</option><option value="light"' + (S.settings.theme === 'light' ? ' selected' : '') + '>明るい</option><option value="auto"' + (S.settings.theme === 'auto' ? ' selected' : '') + '>端末・claude.ai に合わせる</option></select></label></div>' +
+      '<div style="margin-top:8px"><label>文字の形<select id="font">' + Object.keys(FONTS).map(function (k) { return '<option value="' + k + '">' + esc(FONTS[k].name) + '</option>'; }).join('') + '</select></label>' +
+        '<p class="muted small" style="margin:4px 0 0">見本: The first thing I do is drink a glass of water. 最初にするのは水を1杯飲むこと。</p></div>' +
       '<div class="row" style="margin-top:8px"><label class="row grow" style="gap:6px"><input type="checkbox" id="train"' + (train() ? ' checked' : '') + '> 電車モード（口パク・マイクを使わない）</label><label class="row grow" style="gap:6px"><input type="checkbox" id="mute"' + (S.settings.mute ? ' checked' : '') + '> 電車モードでは音も出さない（イヤホンなし）</label></div>' +
       '<div style="margin-top:10px"><span class="small">休みの曜日（この曜日は出題の予定に数えません）</span><div class="row" id="offDays" style="margin-top:4px">' +
         [1, 2, 3, 4, 5, 6, 0].map(function (x) { return '<label class="row small" style="gap:4px"><input type="checkbox" value="' + x + '"' + (off().indexOf(x) >= 0 ? ' checked' : '') + '>' + '日月火水木金土'[x] + '</label>'; }).join('') + '</div></div>' +
@@ -1003,6 +1022,8 @@
     set('devVoice', function (v) { S.settings.devVoice = v; pickVoice(); vnow(); });
     $('#vtest').onclick = function () { speak("I usually commute by train, but today it was packed, so I couldn't even get on."); };
     set('rate', function (v) { S.settings.rate = +v || 0.9; });
+    $('#font').value = FONTS[S.settings.font] ? S.settings.font : 'system';
+    $('#font').onchange = function () { S.settings.font = this.value; save(); applyFont(); toast('文字の形を変えました'); };
     set('theme', function (v) { S.settings.theme = v; applyTheme(); });
     function addCsv(text) {
       var list = C.parseCsv(text, 'X').filter(function (w) { return !WMAP[w.id]; });
