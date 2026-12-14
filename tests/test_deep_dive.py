@@ -848,6 +848,8 @@ class TimeOrderTest(unittest.TestCase):
         self.assertIn("米国の取引日は2026-12-11(S&P 500 +0.25%、半導体 +3.27%)", t)
         self.assertIn("米国の2026-12-14の動き(S&P 500 -1.11%、半導体 -2.85%)は日本の2026-12-14の取引が終わった後", t)
         self.assertIn("時間の順番", dd.facts(feat))
+        self.assertIn("米国(2026-12-11)から持ち越した分の目安は +0.15%", t)
+        self.assertIn("残りの +1.79% が日本独自の動き", t)
 
     def test_features_keep_recent_days(self):
         rows = {"SPY": [(f"2026-11-{d:02d}", 100 + d) for d in range(1, 30)]}

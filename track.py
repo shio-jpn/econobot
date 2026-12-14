@@ -146,6 +146,9 @@ def evaluate(track, closes, rows, names, groups):
         pr = it.get("prior") or {}
         if pr.get("上昇") is not None:
             it["prior_hit"] = it["actual"] == max(DIRS, key=lambda k: pr.get(k, 0))
+        cy = it.get("carry") or {}
+        if cy.get("dir"):   # 前夜の米国の持ち越し分だけで答えた場合
+            it["carry_hit"] = it["actual"] == cy["dir"]
         it["facts"] = window_facts(rows, names, it["base_date"], it["eval_date"], groups)
         it.pop("remaining", None)
         n += 1
@@ -178,6 +181,12 @@ BENCH = {"us": {"dir": 45.4, "always_up": 46.7, "range68": 68.3, "range90": 89.4
 # 値幅の予想: ふだんの値動き = (直近60日の1日のばらつき + VIX÷√252) ÷ 2。その √5 倍 × 係数が、約7割・約9割が入る幅。
 # 係数は 2001〜2026年の実際の5営業日の騰落から(VIX が無い時は60日のばらつきだけの係数)
 RANGE_K = {"us": {"mix": (0.809, 1.355), "sd": (0.923, 1.604)}, "jp": {"mix": (0.997, 1.706), "sd": (0.96, 1.712)}}
+# 2026-12-15 Shio「夜の米国が大きく下げた翌日の日本株は、その下げに大きく影響を受ける」の検証(2008〜2026年、毎年その年より前だけで
+# 学んで当てる)。日本の予想は朝8時に前の日の日本の終値から出すので、その後に終わった米国の取引は分かっているが、日経平均にはまだ入っていない。
+# 持ち越し分の目安 = CARRY_BETA × 前夜のS&P 500。これがもみ合いの幅を超えたらその向きを答えると、5日後の的中が「いつも上昇」の43.5%から
+# 46.8%に上がり、19年中17年で上回った(重なりの無い5日おきの検定で p<0.005)。米国が大きく下げた夜の後は5日後に下落が59%、
+# 大きく上げた夜の後は上昇が59%。翌日だけの上げ下げは前夜の米国の向きで66%当たる(いつも上げは53%)。係数は2008年以降で約0.6
+CARRY_BETA = 0.6
 AI_BONUS = {"高": 15, "中": 10, "低": 5}   # AIの見立てに足す点(%ポイント)。統計の差を覆すには強い確信が要る
 SHAPE_WORD = {"down": "直前5日に大きく下げた", "mid": "直前5日の動きはふだんの範囲", "up": "直前5日に大きく上げた"}
 
@@ -233,6 +242,36 @@ def vol_range(market, closes):
             "lo90": _r(c * (1 - w90 / 100), 0), "hi90": _r(c * (1 + w90 / 100), 0), "how": how}
 
 
+def carry(closes):
+    """前夜の米国から日本へ持ち越す分の目安。日本の最後の終値より後に終わった米国の取引(S&P 500)の動き × CARRY_BETA。
+    {"us_date", "spx": %, "exp": %, "band": もみ合いの幅 %, "dir": 幅を超えた向き(超えなければ None)}。データが無ければ None"""
+    jp, us = closes.get("jp") or [], closes.get("us") or []
+    if not jp or not us:
+        return None
+    d = jp[-1][0]
+    before = [v for t, v in us if t < d and v]
+    after = [(t, v) for t, v in us if t >= d and v]
+    bd = band(daily_sd(jp))
+    if not before or not after or not bd:
+        return None
+    spx = (after[-1][1] / before[-1] - 1) * 100
+    exp = CARRY_BETA * spx
+    return {"us_date": after[-1][0], "spx": _r(spx), "exp": _r(exp), "band": bd,
+            "dir": "下落" if exp < -bd else "上昇" if exp > bd else None}
+
+
+def carry_line(closes):
+    """チーフに渡す、前夜の米国の持ち越し分の文"""
+    cy = carry(closes)
+    if not cy:
+        return ""
+    s = (f"- 日経平均: 最後の終値({(closes.get('jp') or [['']])[-1][0]})の後に終わった米国の取引({cy['us_date']})でS&P 500は{cy['spx']:+.2f}%。"
+         f"日本への持ち越し分の目安は {cy['exp']:+.2f}%(S&P 500 × {CARRY_BETA}。日経平均にはまだ入っていない)。もみ合いの幅は ±{cy['band']}%。")
+    if cy["dir"]:
+        s += (f"持ち越し分が幅を超えているので、日本の予想は「{cy['dir']}」にする(過去19年の検証で、この時の5日後は{cy['dir']}が約6割)。")
+    return s
+
+
 def blend(ai_dir, conf, pr):
     """AIの見立てと統計を合わせた最終の予想。統計の割合にAIの方向へ確信度に応じた点を足し、いちばん高いものを選ぶ"""
     if not pr:
@@ -251,6 +290,9 @@ def prior_lines(closes):
         v = vol_range(m, closes)
         if v:
             out.append(f"  {nm}の次の5営業日の値幅の目安: 約7割の確率で ±{v['p68']}%以内、約9割で ±{v['p90']}%以内(ふだんの値動きとVIXから)")
+    cl = carry_line(closes)
+    if cl:
+        out.append(cl)
     if not out:
         return ""
     return ("■過去25年の同じ形の相場での5営業日後(統計。予想の出発点にする)\n" + "\n".join(out) +
@@ -276,6 +318,11 @@ def adjust(res, closes):
         if pr:
             f["prior"] = {k: pr[k] for k in DIRS + ("n", "shape")}
             f["dir"] = blend(f["dir"], c.get("confidence", "中"), pr)
+        cy = carry(closes) if m == "jp" else None
+        if cy:   # 2026-12-15: 前夜の米国の持ち越し分が幅を超えたら、日本はその向き(検証は CARRY_BETA の説明)
+            f["carry"] = cy
+            if cy["dir"]:
+                f["dir"] = cy["dir"]
 
 
 def _reflect_prompt(it):
@@ -347,7 +394,7 @@ def record(track, res, closes, bnds):
         if old and old.get("status") != "pending":
             continue
         it = {"id": key, "market": m, "base_date": d, "base_close": _r(r[-1][1]), "made": res.get("updated", ""),
-              "dir": f["dir"], "ai_dir": f.get("ai_dir", f["dir"]), "prior": f.get("prior"), "range": f.get("range") or vol_range(m, closes), "reason": f.get("reason", ""), "confidence": c.get("confidence", ""), "band": bnds.get(m),
+              "dir": f["dir"], "ai_dir": f.get("ai_dir", f["dir"]), "prior": f.get("prior"), "carry": f.get("carry"), "range": f.get("range") or vol_range(m, closes), "reason": f.get("reason", ""), "confidence": c.get("confidence", ""), "band": bnds.get(m),
               "headline": c.get("headline", ""), "root": (c.get("root_cause") or {}).get("summary", ""), "status": "pending"}
         if old:
             old.clear()
@@ -396,7 +443,7 @@ def summary(track):
         if k:
             kinds[k] = kinds.get(k, 0) + 1
     out["baseline"] = baseline(ev)
-    for k, f in (("ai_only", "ai_hit"), ("prior_only", "prior_hit")):   # 補正前のAIだけ・統計だけで答えた場合の成績
+    for k, f in (("ai_only", "ai_hit"), ("prior_only", "prior_hit"), ("carry_only", "carry_hit")):   # 補正前のAIだけ・統計だけで答えた場合の成績
         xs = [x for x in ev if f in x]
         h = sum(1 for x in xs if x[f])
         out[k] = {"n": len(xs), "hit": h, "pct": round(100 * h / len(xs)) if xs else None}
