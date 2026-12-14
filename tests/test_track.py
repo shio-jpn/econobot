@@ -275,3 +275,45 @@ class RangeTest(unittest.TestCase):
         self.assertIn("range", f)
         self.assertIn(f["range"]["p68"], T.numbers({"us": 0.7}, c))
         self.assertIn("値幅の目安", T.prior_lines(c))
+
+
+class CarryTest(unittest.TestCase):
+    """2026-12-15: 夜の米国が大きく動いた翌朝の日本の予想は、その持ち越し分の向きにする"""
+
+    @staticmethod
+    def closes(spx_last):
+        days = [(date(2026, 1, 1) + timedelta(days=i)).isoformat() for i in range(80)]
+        jp = [(d, 100 + (i % 2) * 0.5) for i, d in enumerate(days)]          # ふだんの1日の値動き 約0.5%
+        us = [(d, 100.0) for d in days] + [((date(2026, 1, 1) + timedelta(days=80)).isoformat(), 100 + spx_last)]
+        us[-2] = (days[-1], 100.0)
+        return {"jp": jp, "us": us}
+
+    def test_big_us_drop_turns_jp_down(self):
+        cl = self.closes(-3.0)
+        cy = T.carry(cl)
+        self.assertEqual(cy["dir"], "下落")
+        self.assertAlmostEqual(cy["exp"], -1.8)
+        res = {"ai": {"chief": {"confidence": "中", "forecast": {"jp": {"dir": "上昇"}, "us": {"dir": "上昇"}}}}}
+        T.adjust(res, cl)
+        f = res["ai"]["chief"]["forecast"]
+        self.assertEqual(f["jp"]["dir"], "下落")
+        self.assertEqual(f["jp"]["ai_dir"], "上昇")
+        self.assertNotIn("carry", f["us"])
+        self.assertIn("「下落」にする", T.carry_line(cl))
+
+    def test_small_us_move_keeps_forecast(self):
+        cl = self.closes(0.3)
+        self.assertIsNone(T.carry(cl)["dir"])
+        res = {"ai": {"chief": {"confidence": "中", "forecast": {"jp": {"dir": "もみ合い"}}}}}
+        T.adjust(res, cl)
+        self.assertEqual(res["ai"]["chief"]["forecast"]["jp"]["dir"], "もみ合い")
+
+    def test_no_us_session_after_jp_close(self):
+        cl = self.closes(-3.0)
+        cl["us"] = cl["us"][:-2]
+        self.assertIsNone(T.carry(cl))
+
+    def test_carry_hit_scored(self):
+        tr = T.empty()
+        tr["items"].append({"carry": {"dir": "下落"}, "actual": "下落", "status": "evaluated", "hit": True, "market": "jp", "base_date": "2026-01-01", "eval_date": "2026-01-08", "carry_hit": True})
+        self.assertEqual(T.summary(tr)["carry_only"], {"n": 1, "hit": 1, "pct": 100})

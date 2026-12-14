@@ -1131,6 +1131,12 @@ def time_order(feat):
     moves = "、".join(f"{n} {_fmt(on(sym, du))}" for sym, n in ORDER_SYMS if on(sym, du) is not None)
     lines = [f"■時間の順番(日本と米国。必ず守る): 日本の{dj}の取引の前に終わった米国の取引日は{du}({moves})。"
              f"日本の{dj}の値動き(日経平均 {_fmt(jp.get('c1'))})の原因には、この{du}の米国の動きを使う。"]
+    spx, c1 = on("SPY", du), jp.get("c1")
+    if spx is not None and c1 is not None:   # 2026-12-15: 米国から持ち越した分と日本独自の分に分ける(係数は track.CARRY_BETA)
+        import track as T
+        carry = T.CARRY_BETA * spx
+        lines.append(f"日経平均 {_fmt(c1)} のうち、米国({du})から持ち越した分の目安は {_fmt(carry)}(S&P 500 × {T.CARRY_BETA}、過去19年の平均的な効き方)、"
+                     f"残りの {_fmt(c1 - carry)} が日本独自の動き。米国の持ち越し分は米国の原因で説明し、日本独自の分は日本の材料(円相場・日銀・国内の業種や銘柄)で説明する。")
     after = [d for d in us_days if d >= dj]
     if after:
         da = after[-1]
