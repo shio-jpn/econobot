@@ -497,6 +497,7 @@ def features(rows, close=None, stale=None):
         cr = close.get(sym) or r
         lastv = cr[-1][1]
         f = {"sym": sym, "name": name, "group": group, "date": r[-1][0], "last": _r(lastv, 4),
+             "recent": [[d, _r(x)] for d, x in daily[-6:]],   # 直近の日ごとの変化(日本と米国の時間の順番に使う)
              "prev": _r(cr[-2][1], 4) if len(cr) > 1 else None,   # 前日の実際の終値(電光掲示板の値幅に使う)
              "unit": "bp" if sym in YIELD_SYMS else "%", "sd": _r(sd, 3)}
         for h in (1, 5, 20, 60):
@@ -1103,7 +1104,39 @@ def facts(feat):
                 w = "上昇" if c > tol(0.1) else "下落" if c < -tol(0.1) else "ほぼ横ばい"
                 words.append(f"{h}日 {c:+.2f}%({w})")
         out.append(f"{name}({f['date']}): " + "、".join(words))
-    return "■事実の確認(方向をこのとおりに書く。これと逆の記述は誤り)\n" + "\n".join(out)
+    order = time_order(feat)
+    return "■事実の確認(方向をこのとおりに書く。これと逆の記述は誤り)\n" + "\n".join(out) + ("\n" + order if order else "")
+
+
+ORDER_SYMS = [("SPY", "S&P 500"), ("SMH", "半導体"), ("XLK", "テクノロジー")]
+
+
+def time_order(feat):
+    """日本と米国の時間の順番(2026-12-15: 日経平均が+1.94%(12/14)の日に、その後に起きた米国の12/14の下落を
+    日本の主因に書いた)。日本の取引日Dに効くのは、Dより前に終わった米国の取引日。米国のDの動きは翌日の日本に響く"""
+    jp = feat.get("^N225") or {}
+    dj = jp.get("date")
+    if not dj:
+        return ""
+    def on(sym, d):
+        for x in (feat.get(sym) or {}).get("recent") or []:
+            if x[0] == d:
+                return x[1]
+        return None
+    us_days = sorted({x[0] for x in (feat.get("SPY") or {}).get("recent") or []})
+    prev = [d for d in us_days if d < dj]
+    if not prev:
+        return ""
+    du = prev[-1]
+    moves = "、".join(f"{n} {_fmt(on(sym, du))}" for sym, n in ORDER_SYMS if on(sym, du) is not None)
+    lines = [f"■時間の順番(日本と米国。必ず守る): 日本の{dj}の取引の前に終わった米国の取引日は{du}({moves})。"
+             f"日本の{dj}の値動き(日経平均 {_fmt(jp.get('c1'))})の原因には、この{du}の米国の動きを使う。"]
+    after = [d for d in us_days if d >= dj]
+    if after:
+        da = after[-1]
+        am = "、".join(f"{n} {_fmt(on(sym, da))}" for sym, n in ORDER_SYMS if on(sym, da) is not None)
+        lines.append(f"米国の{da}の動き({am})は日本の{dj}の取引が終わった後に起きたので、日本の{dj}の原因にしない(次の日本の取引に響く)。")
+    return "".join(lines)
 
 
 def data_block(feat, sigs, macro=None, contrib=None, movers=None, flow=None, strat=None, st=None):
@@ -1355,6 +1388,8 @@ COMMON = """あなたは米国株と日本株の両方を扱う、実績のあ�
 - 数字はデータの表とニュースにあるものだけを使う。表に無い数字(PER、決算の数字、目標株価など)を作らない
 - 根拠(evidence)には、表の記号(例 XLK, ^TNX, cyc_def)かニュースの番号(例 N3)を入れる
 - 文章(title・explain・summaryなど)には記号や番号を書かない。「テクノロジー株」「半導体株」「ハイイールド債」「ニュース」のように日本語の名前で書く
+- 時間の順番: 日本の取引日の値動きの原因には、その前に終わった米国の取引日の動きを使う(先頭の『時間の順番』)。
+  同じ日付の米国の動きは日本の取引の後に起きたので、日本のその日の原因にしない
 - 日本の金利(国債利回り)のデータは無い。日本の銀行株を米国の金利だけで説明しない。データから原因を特定できない時は、そう書く
 - ニュースに無い出来事を事実として書かない。推測は「〜の可能性」と書く
 - 上昇要因・下落要因は、データの実際の向き(1日・5日。先頭の『事実の確認』)とニュースの本文の両方で確かめる。ニュースが「利上げ観測」と書いていても
@@ -1611,6 +1646,23 @@ def _chief_prompt(data_txt, news_txt, passes, rules, issues=None, draft=None):
 
 ATT = {}   # 直近の run_ai の原因の照合(改訂の指摘を作るため)
 
+ROOT_SCHEMA = {"type": "OBJECT", "properties": {"summary": {"type": "STRING"}, "why": WHY}, "required": ["summary", "why"]}
+
+
+def _root_prompt(data_txt, news_txt, chief, issues):
+    rc = (chief or {}).get("root_cause") or {}
+    return COMMON + """
+あなたの役割: チーフアナリスト。チームの結論(下の主因)は変えずに、「根本の原因」の summary と why(「なぜ」の階段)だけを書き直す。
+- why は4〜6段。1段目は今日の動きそのものを問い、次の q は前の a に出てきた言葉を問う。引き金 → 仕組み → 土台 → 環境 の層まで降りる
+- 各 a は、具体的な数字(データの表)・出来事の名前(ニュースの番号)・だれが何をしたか、で答える。「懸念」「不透明感」「巻き戻し」
+  「リスクオフ」「過熱感」のような言葉で答えを終えない。その言葉を使ったら、次の q で「何が」「なぜ今」を問う
+- summary(2〜3文)は why の答えを要約する。抽象的な言葉ではなく、why で明らかにした中身(数字・出来事)で書く
+- データやニュースで答えられない段は status を推測にし、何が分かれば確かめられるかを書く
+""" + "\n■今の根本の原因\n" + json.dumps(rc, ensure_ascii=False) + \
+        "\n\n■チームの主因\n" + json.dumps({m: [c.get("title") for c in (chief.get(m) or {}).get("causes") or []] for m in ("us", "jp")}, ensure_ascii=False) + \
+        "\n\n■直すところ\n" + "\n".join(f"- {i['problem']} → {i['fix']}" for i in issues) + \
+        "\n\n■データ\n" + data_txt + "\n\n■ニュース\n" + news_txt
+
 # 説明を止めてしまう抽象的な言葉(使ったら「なぜ」「何が」を掘り下げる)
 VAGUE = ["高値警戒感", "警戒感", "過熱感", "割高感", "不透明感", "先行き不安", "投資負担", "懸念", "ポジション解消", "持ち高の解消",
          "巻き戻し", "利益確定", "リスク回避", "リスクオフ", "地合い", "センチメント", "投資家心理", "需給の悪化", "失望", "思惑", "様子見"]
@@ -1687,6 +1739,7 @@ def _review_prompt(data_txt, news_txt, draft, evid="", flags=None, miss=None):
 表やニュースに無い数字、根拠の無い断定、ニュースに無い出来事、
 米国と日本の取り違え、weightの合計が100でない、見通しが条件なしの断定になっている、
 因果の段(chain)が「リスク回避」「過熱感」「懸念」などの名前で止まり、なぜそれが起きたのかまで届いていない、根本の原因の「なぜ」の掘り下げ(why)が引き金の層で止まり、仕組み・土台・環境の層まで降りていない、
+日本の原因に、日本の取引が終わった後に起きた米国の動きを使っている(データの『時間の順番』と照らす)、
 データで確かめられない段の確かさ(status)を「データで確認」にしている、『動きの型』の証拠と食い違う説明、
 データの先頭の『事実の確認』と逆の方向の記述(金利が下がったのに「金利上昇」、円高なのに「円安で」など)、
 規則の判定と違う記述(判定が「投資」なのに「待機が推奨」と書く等)、米国債先物の持ち高を金利の方向への賭けとして書くこと。
@@ -2086,6 +2139,18 @@ def run_ai(feat, sigs, rules, macro, out, contrib=None, movers=None, saved_news=
                     errors.append(f"改訂: {type(e2).__name__}: {e2}")
     except Exception as e:
         errors.append(f"チーフ: {type(e).__name__}: {e}")
+    if chief is not None and depth_issues(chief) and eb._gemini_left() >= REVIEW_MIN:
+        # 2026-12-15: 改訂の後も「なぜ」の掘り下げが足りない時は、根本の原因だけを書き直させる(1回だけ)
+        di = depth_issues(chief)
+        try:
+            rr = _ask(_root_prompt(data_txt, news_txt, chief, di), ROOT_SCHEMA, "深掘り:根本の原因の掘り下げ", models=CHIEF_MODELS)
+            cand = dict(chief, root_cause=dict(chief.get("root_cause") or {}, summary=rr.get("summary") or (chief.get("root_cause") or {}).get("summary"),
+                                               why=rr.get("why") or (chief.get("root_cause") or {}).get("why")))
+            if len(depth_issues(cand)) <= len(di):
+                chief = cand
+                steps.append(f"掘り下げの書き直し(指摘{len(di)}件)")
+        except Exception as e:
+            errors.append(f"掘り下げの書き直し: {type(e).__name__}: {e}")
     flow_views = None
     if chief is not None and flow:
         try:   # 需給のデータごとの読み方と3つの立場の意見(チーフの後。枠が足りなければ飛ばす。画面は規則にもとづく読み方を出す)

@@ -835,3 +835,29 @@ class WhyDepthTest(unittest.TestCase):
     def test_keep_draft_restores_why(self):
         out = dd.keep_draft({"root_cause": {"summary": "s", "chain": [{"kind": "現象", "text": "t"}]}}, self.DEEP)
         self.assertEqual(len(out["root_cause"]["why"]), 4)
+
+
+class TimeOrderTest(unittest.TestCase):
+    """2026-12-15: 日経平均が上がった日(12/14)に、その後の米国の12/14の下落を日本の主因に書いた"""
+
+    def test_time_order_names_previous_us_day(self):
+        feat = {"^N225": {"date": "2026-12-14", "c1": 1.94, "sym": "^N225"},
+                "SPY": {"date": "2026-12-14", "c1": -1.11, "recent": [["2026-12-11", 0.25], ["2026-12-14", -1.11]]},
+                "SMH": {"recent": [["2026-12-11", 3.27], ["2026-12-14", -2.85]]}}
+        t = dd.time_order(feat)
+        self.assertIn("米国の取引日は2026-12-11(S&P 500 +0.25%、半導体 +3.27%)", t)
+        self.assertIn("米国の2026-12-14の動き(S&P 500 -1.11%、半導体 -2.85%)は日本の2026-12-14の取引が終わった後", t)
+        self.assertIn("時間の順番", dd.facts(feat))
+
+    def test_features_keep_recent_days(self):
+        rows = {"SPY": [(f"2026-11-{d:02d}", 100 + d) for d in range(1, 30)]}
+        f = dd.features(rows)["SPY"]
+        self.assertEqual(len(f["recent"]), 6)
+        self.assertEqual(f["recent"][-1][0], "2026-11-29")
+
+
+class RootRepairTest(unittest.TestCase):
+    def test_root_prompt_lists_issues(self):
+        p = dd._root_prompt("DATA", "NEWS", WhyDepthTest.SHALLOW, dd.depth_issues(WhyDepthTest.SHALLOW))
+        self.assertIn("「高値警戒感」", p)
+        self.assertIn("summary と why", p)
