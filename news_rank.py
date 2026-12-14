@@ -446,7 +446,7 @@ def rank(arts, targets=None):
 _SOFT = re.compile(
     r"\bsees? (?:opportunit|value|upside|bargains?)|\bfavou?rite\b|\bstocks? to (?:buy|watch|own|sell)\b|\btop picks?\b|"
     r"\bshould you\b|\bis (?:it )?(?:a good )?time to\b|\bhere['’]s (?:why|what|how)\b|\bwhat to (?:know|watch|expect)\b|"
-    r"\bbuy the dip\b|\bis emerging as\b|\bopinion\b|\bcolumn\b|\bpodcast\b|\bwatch:|\bvideo\b|"
+    r"\bbuy the dip\b|\bis emerging as\b|\bstocks? that explain\b|\bbiggest moves?\b|\bstocks making\b|\bmovers?\b.*\b(?:today|midday|premarket|after hours)\b|\bopinion\b|\bcolumn\b|\bpodcast\b|\bwatch:|\bvideo\b|"
     r"注目銘柄|狙い目|買い場|有望株|コラム|【(?:動画|解説|特集)",
     re.IGNORECASE,
 )

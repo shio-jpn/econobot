@@ -372,3 +372,10 @@ class TitleTranslationTest(unittest.TestCase):
         self.assertTrue(top[1]["ja"].startswith("買収観測を乗り越えたBP"))
         self.assertTrue(top[1].get("ja_title"))
         self.assertNotIn("ja", top[2])
+
+
+class RoundupNotKeyTest(unittest.TestCase):
+    def test_roundup_is_soft(self):
+        self.assertTrue(R.is_soft({"title": "Oracle, Nvidia, Anthropic, Bristol Myers, Boeing, Meta, DJT, and More Stocks That Explain Today’s Market"}))
+        self.assertTrue(R.is_soft({"title": "Stocks making the biggest moves midday: Nvidia, Tesla"}))
+        self.assertFalse(R.is_soft({"title": "Wall Street falls with chip stocks; AI concerns linger"}))
