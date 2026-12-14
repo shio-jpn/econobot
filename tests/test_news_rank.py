@@ -379,3 +379,5 @@ class RoundupNotKeyTest(unittest.TestCase):
         self.assertTrue(R.is_soft({"title": "Oracle, Nvidia, Anthropic, Bristol Myers, Boeing, Meta, DJT, and More Stocks That Explain Today’s Market"}))
         self.assertTrue(R.is_soft({"title": "Stocks making the biggest moves midday: Nvidia, Tesla"}))
         self.assertFalse(R.is_soft({"title": "Wall Street falls with chip stocks; AI concerns linger"}))
+        self.assertTrue(R.is_soft({"title": "Tesla stock gets price target cut but analyst keeps buy rating"}))
+        self.assertTrue(R.is_soft({"title": "テスラ株、目標株価引き下げ後も買い推奨"}))
