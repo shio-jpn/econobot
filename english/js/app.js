@@ -504,11 +504,12 @@
         $('#say2').onclick = function () { if (ex) speakLines([answerText, exSpoken], null, function () {}, function () {}); else speak(w.en); };
         var a2 = ($('#ans').value || '').trim();
         if (a2) {
-          var target = answerText.replace(/~|…/g, '');
-          var ok = C.tokens(a2).join(' ') === C.tokens(target).join(' ');
-          var sug = ok ? 3 : C.diffWords(target, a2).score >= 70 ? 2 : 1;
-          // 正しい時は下の「判定」に任せる(二重に表示しない)。違う時だけ、自分の答えを赤で見せる
-          $('#chk').innerHTML = ok ? '' : '<p class="small" style="margin:6px 0 0">あなた: <span class="diff"><span class="ng">' + esc(a2) + '</span></span></p>';
+          // 単語だけの問題でも穴埋めでも同じ基準: 原形・例文の形・規則的な変化(-ed など)はどれも正解
+          var jw = C.judgeWord(w.en, ex ? C.exAnswer(ex.en) : '', a2), ok = jw.ok;
+          var sug = ok ? 3 : jw.score >= 70 ? 2 : 1;
+          var same = C.tokens(a2).join(' ') === C.tokens(answerText.replace(/~|…/g, '')).join(' ');
+          // 正しい時は下の「判定」に任せる。形が違うが正解の時は、その旨だけ添える。違う時は、自分の答えを赤で見せる
+          $('#chk').innerHTML = ok ? (same ? '' : '<p class="muted small" style="margin:6px 0 0">「' + esc(a2) + '」も正解です（この問題の答えの形: ' + esc(answerText) + '）</p>') : '<p class="small" style="margin:6px 0 0">あなた: <span class="diff"><span class="ng">' + esc(a2) + '</span></span></p>';
           autoGrade(el, sug);
         }
       } else if (!isNew && ex) speak(exSpoken, null, null, true);
