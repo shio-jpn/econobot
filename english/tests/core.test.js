@@ -107,5 +107,7 @@ test('単語の答え合わせ: 原形・例文の形・規則変化を、単語
   assert(J('carry', '', 'carried')); assert(J('stop', '', 'stopped')); assert(J('make', '', 'making'));
   assert(!J('oversleep', 'overslept', 'sleep')); assert(!J('point out', '', 'point at'));
   assert(C.judgeWord('point out', '', 'point outt').score >= 50);
+  var o = C.judgeWord('oversleep', 'overslept', 'overslept', false); assert(o.ok && !o.exact); assert(C.judgeWord('oversleep', 'overslept', 'oversleep', false).exact);
+  assert(C.judgeWord('save up', 'saving up', 'saving up', true).exact); o = C.judgeWord('save up', 'saving up', 'save up', true); assert(o.ok && !o.exact);
 });
 console.log(n + ' tests passed');

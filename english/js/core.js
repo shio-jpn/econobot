@@ -218,7 +218,7 @@
     if (/ie$/.test(w)) v.push(w.slice(0, -2) + 'ying');
     return v;
   }
-  function judgeWord(base, exForm, said) {
+  function judgeWord(base, exForm, said, cloze) {   // exForm: 例文の形(あれば)。cloze: 穴埋めの問題か
     var b = tokens(String(base).replace(/~|…/g, ' ')), x = exForm ? tokens(String(exForm).replace(/~|…/g, ' ')) : null, a = tokens(said), aj = a.join(' ');
     var ok = aj === b.join(' ') || (x && aj === x.join(' '));
     if (!ok && a.length === b.length) {
@@ -227,7 +227,9 @@
       if (diff >= 0 && inflect(b[diff]).indexOf(a[diff]) >= 0) ok = true;
     }
     var score = ok ? 100 : Math.max(diffWords(b.join(' '), said).score, x ? diffWords(x.join(' '), said).score : 0);
-    return { ok: ok, score: score };
+    // exact: 問題が求める形(単語だけの問題は原形、穴埋めは例文の形)と同じか。ok は形が違っても同じ語なら true
+    var want = cloze && x ? x : b;
+    return { ok: ok, exact: aj === want.join(' '), score: score };
   }
   function diffWords(target, said) {             // 単語単位の最長共通部分列で、手本の語ごとに 合っている/抜けた を返す
     var a = tokens(target), b = tokens(said), n = a.length, m = b.length, dp = [], i, j;
