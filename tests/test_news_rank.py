@@ -381,3 +381,40 @@ class RoundupNotKeyTest(unittest.TestCase):
         self.assertFalse(R.is_soft({"title": "Wall Street falls with chip stocks; AI concerns linger"}))
         self.assertTrue(R.is_soft({"title": "Tesla stock gets price target cut but analyst keeps buy rating"}))
         self.assertTrue(R.is_soft({"title": "テスラ株、目標株価引き下げ後も買い推奨"}))
+
+
+class RateLimitRetryTest(unittest.TestCase):
+    """2026-12-16: 朝の分析で検索11本中5本が 429 で取れなかった。待ってやり直す"""
+
+    def test_retry_on_429_then_success(self):
+        import urllib.error
+        calls, waits = [], []
+
+        def get(url, label):
+            calls.append(url)
+            if len(calls) == 1:
+                raise urllib.error.HTTPError(url, 429, "Too Many Requests", None, None)
+            return [{"title": "S&P 500 falls as stocks slide", "publishedAt": "2099-01-01T00:00:00Z", "source": "Reuters"}]
+        tg = [{"label": "米国株全体(S&P 500)", "kind": "index", "names": ["S&P 500"], "query": "S&P 500 stocks", "lang": "en", "level": 3}]
+        out = R.fetch_hunt(tg, get, lambda a: True, limit=1, sleep=waits.append)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(waits, [5])
+        self.assertEqual(len(out), 1)
+
+    def test_other_errors_not_retried(self):
+        waits = []
+
+        def bad():
+            raise ValueError("boom")
+        with self.assertRaises(ValueError):
+            R.with_retry(bad, sleep=waits.append)
+        self.assertEqual(waits, [])
+
+    def test_gives_up_after_waits(self):
+        waits = []
+
+        def bad():
+            raise RuntimeError("HTTP Error 429: Too Many Requests")
+        with self.assertRaises(RuntimeError):
+            R.with_retry(bad, sleep=waits.append)
+        self.assertEqual(waits, [5, 15])

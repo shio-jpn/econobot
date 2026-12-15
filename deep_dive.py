@@ -1212,9 +1212,11 @@ def fetch_wraps(hours=30, now=None):
     out = []
     for source, url in WRAP_FEEDS:
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": eb._UA})
-            with urllib.request.urlopen(req, timeout=20) as res:
-                items = eb._rss_items(res.read(), source)
+            def get(url=url, source=source):
+                req = urllib.request.Request(url, headers={"User-Agent": eb._UA})
+                with urllib.request.urlopen(req, timeout=20) as res:
+                    return eb._rss_items(res.read(), source)
+            items = R.with_retry(get)
             mk = "jp" if "日本" in source else "us"
             got = sorted([a for a in items if a.get("publishedAt", "") >= cutoff and R.is_wrap(a, mk)],
                          key=lambda x: x["publishedAt"], reverse=True)
@@ -1663,6 +1665,9 @@ def _root_prompt(data_txt, news_txt, chief, issues):
 - 各 a は、具体的な数字(データの表)・出来事の名前(ニュースの番号)・だれが何をしたか、で答える。「懸念」「不透明感」「巻き戻し」
   「リスクオフ」「過熱感」のような言葉で答えを終えない。その言葉を使ったら、次の q で「何が」「なぜ今」を問う
 - summary(2〜3文)は why の答えを要約する。抽象的な言葉ではなく、why で明らかにした中身(数字・出来事)で書く
+- 「直すところ」に挙がった言葉(「」の中)は、summary から消して中身(数字・出来事・だれの行動)に言い換える。
+  どうしても使うなら、why の q にその言葉をそのまま書いて問う(例: 「なぜ巻き戻しが起きたのか」「その懸念は何の数字から来たのか」)。
+  言い換えた別の言葉(例: 巻き戻し→ポジション解消)も抽象的な言葉なので同じように扱う
 - データやニュースで答えられない段は status を推測にし、何が分かれば確かめられるかを書く
 """ + "\n■今の根本の原因\n" + json.dumps(rc, ensure_ascii=False) + \
         "\n\n■チームの主因\n" + json.dumps({m: [c.get("title") for c in (chief.get(m) or {}).get("causes") or []] for m in ("us", "jp")}, ensure_ascii=False) + \
@@ -1677,6 +1682,18 @@ WHY_MIN = 4
 
 def _vague_in(text):
     return [w for w in VAGUE if w in str(text or "")]
+
+
+ROOT_TRIES = 2
+
+
+def depth_score(issues):
+    """掘り下げ不足の重さ。指摘の数 + 残った抽象的な言葉の数(言葉が減れば良くなったと数える)"""
+    n = 0
+    for i in issues:
+        p = i.get("problem", "")
+        n += 1 + (p.count("「") if p.startswith("抽象的な言葉") else 0)
+    return n
 
 
 def depth_issues(chief):
@@ -2145,18 +2162,23 @@ def run_ai(feat, sigs, rules, macro, out, contrib=None, movers=None, saved_news=
                     errors.append(f"改訂: {type(e2).__name__}: {e2}")
     except Exception as e:
         errors.append(f"チーフ: {type(e).__name__}: {e}")
-    if chief is not None and depth_issues(chief) and eb._gemini_left() >= REVIEW_MIN:
-        # 2026-12-15: 改訂の後も「なぜ」の掘り下げが足りない時は、根本の原因だけを書き直させる(1回だけ)
+    for _ in range(ROOT_TRIES):
+        # 2026-12-15: 改訂の後も「なぜ」の掘り下げが足りない時は、根本の原因だけを書き直させる
+        # 2026-12-16: 1回では抽象的な言葉が3つ残ったので、残っていれば最大 ROOT_TRIES 回まで
+        if chief is None or not depth_issues(chief) or eb._gemini_left() < REVIEW_MIN:
+            break
         di = depth_issues(chief)
         try:
             rr = _ask(_root_prompt(data_txt, news_txt, chief, di), ROOT_SCHEMA, "深掘り:根本の原因の掘り下げ", models=CHIEF_MODELS)
             cand = dict(chief, root_cause=dict(chief.get("root_cause") or {}, summary=rr.get("summary") or (chief.get("root_cause") or {}).get("summary"),
                                                why=rr.get("why") or (chief.get("root_cause") or {}).get("why")))
-            if len(depth_issues(cand)) <= len(di):
-                chief = cand
-                steps.append(f"掘り下げの書き直し(指摘{len(di)}件)")
+            if depth_score(depth_issues(cand)) > depth_score(di):
+                break   # 悪くなったら元のまま
+            chief = cand
+            steps.append(f"掘り下げの書き直し(指摘{len(di)}件)")
         except Exception as e:
             errors.append(f"掘り下げの書き直し: {type(e).__name__}: {e}")
+            break
     flow_views = None
     if chief is not None and flow:
         try:   # 需給のデータごとの読み方と3つの立場の意見(チーフの後。枠が足りなければ飛ばす。画面は規則にもとづく読み方を出す)
