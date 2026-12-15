@@ -484,7 +484,7 @@
       (c.lapses ? '<span class="tag warn" title="間違えた回数が多い語ほど、次に出るまでの間隔を短くしています">✕' + c.lapses + '回 → 間隔 ×' + C.missFactor(c.lapses).toFixed(1) + '</span>' : '') +
       '<span class="tag">' + (cloze ? '穴埋め（使える？）' : isP ? '日→英（言える？）' : '英→日（わかる？）') + '</span><span class="muted small">' + esc(stageName(w.stage)) + '</span></div>' +
       front +
-      (isP ? '<input type="text" id="ans" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="' + (train() ? '口パクで言ってから、つづりを入力してください' : '英語を入力（または口で言ってから「答え」を押す）') + '" style="margin-top:14px;text-align:center">' : '') +
+      (isP ? '<input type="text" id="ans" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="' + (cloze ? '例文に合う形で' : '原形で') + (train() ? '入力（口パクで言ってから）' : '入力（または口で言ってから「答え」）') + '" style="margin-top:14px;text-align:center">' : '') +
       '<div id="back" class="hide"><div class="ans">' + back + '</div>' +
       '<div class="grades">' + ['もう一度', '難しい', 'できた', '簡単'].map(function (g, i) { return '<button class="g' + (i + 1) + '" data-g="' + (i + 1) + '">' + g + '<small>' + C.fmtIvl(pv[i]) + '</small></button>'; }).join('') + '</div>' +
       (isNew ? '<p class="muted small" style="margin:8px 0 0">知らなかった語は「もう一度」を押してください。1分後と10分後にもう一度出るので、そこで自分で思い出します。</p>' : '') + '</div>' +
@@ -505,11 +505,12 @@
         var a2 = ($('#ans').value || '').trim();
         if (a2) {
           // 単語だけの問題でも穴埋めでも同じ基準: 原形・例文の形・規則的な変化(-ed など)はどれも正解
-          var jw = C.judgeWord(w.en, ex ? C.exAnswer(ex.en) : '', a2), ok = jw.ok;
-          var sug = ok ? 3 : jw.score >= 70 ? 2 : 1;
-          var same = C.tokens(a2).join(' ') === C.tokens(answerText.replace(/~|…/g, '')).join(' ');
-          // 正しい時は下の「判定」に任せる。形が違うが正解の時は、その旨だけ添える。違う時は、自分の答えを赤で見せる
-          $('#chk').innerHTML = ok ? (same ? '' : '<p class="muted small" style="margin:6px 0 0">「' + esc(a2) + '」も正解です（この問題の答えの形: ' + esc(answerText) + '）</p>') : '<p class="small" style="margin:6px 0 0">あなた: <span class="diff"><span class="ng">' + esc(a2) + '</span></span></p>';
+          /* 決まり: 単語だけの問題は原形、穴埋めは例文に合う形で答える(どちらの問題でも同じ基準)。
+             形だけ違う時(同じ語の -ed / -ing など)は、語は思い出せているので「もう一度」ではなく「難しい」にする */
+          var jw = C.judgeWord(w.en, ex ? C.exAnswer(ex.en) : '', a2, cloze), ok = jw.exact;
+          var sug = ok ? 3 : jw.ok || jw.score >= 70 ? 2 : 1;
+          $('#chk').innerHTML = ok ? '' : '<p class="small" style="margin:6px 0 0">あなた: <span class="diff"><span class="ng">' + esc(a2) + '</span></span>' +
+            (jw.ok ? '<br><span class="muted">語は合っています。' + (cloze ? '穴埋めは例文に合う形（' + esc(answerText) + '）' : '単語の問題は原形（' + esc(w.en) + '）') + 'で答えます</span>' : '') + '</p>';
           autoGrade(el, sug);
         }
       } else if (!isNew && ex) speak(exSpoken, null, null, true);
