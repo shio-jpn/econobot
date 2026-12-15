@@ -863,3 +863,18 @@ class RootRepairTest(unittest.TestCase):
         p = dd._root_prompt("DATA", "NEWS", WhyDepthTest.SHALLOW, dd.depth_issues(WhyDepthTest.SHALLOW))
         self.assertIn("「高値警戒感」", p)
         self.assertIn("summary と why", p)
+
+
+class DepthScoreTest(unittest.TestCase):
+    """2026-12-16: 書き直しで抽象的な言葉が5つから3つに減っても、指摘の数(1件)は同じだった。言葉の数も数える"""
+
+    def test_fewer_words_scores_better(self):
+        five = [{"problem": "抽象的な言葉で説明が止まっている: 「a」・「b」・「c」・「d」・「e」"}]
+        three = [{"problem": "抽象的な言葉で説明が止まっている: 「a」・「b」・「c」"}]
+        self.assertLess(dd.depth_score(three), dd.depth_score(five))
+        self.assertEqual(dd.depth_score([]), 0)
+        self.assertEqual(dd.depth_score([{"problem": "「なぜ」の掘り下げが 2段しかない"}]), 1)
+
+    def test_root_prompt_says_rephrase(self):
+        p = dd._root_prompt("DATA", "NEWS", WhyDepthTest.SHALLOW, dd.depth_issues(WhyDepthTest.SHALLOW))
+        self.assertIn("summary から消して", p)

@@ -13,6 +13,7 @@
 市場全体 > 業種・ETF > 金利・原油など > 個別銘柄 とし、探す順・点・重要な出来事の選び方をすべてこの順にする
 """
 import math
+import time
 import re
 import urllib.parse
 from datetime import datetime, timedelta, timezone
@@ -234,7 +235,26 @@ def hunt_queries(targets, limit=MAX_QUERIES):
     return [(t, _gnews(t["query"], t["lang"])) for t in targets[:limit]]
 
 
-def fetch_hunt(targets, get_items, trusted, hours=30, now=None, per=PER_QUERY, limit=MAX_QUERIES):
+RETRY_WAITS = (5, 15)   # 429(短い間に検索しすぎ)の時に待つ秒数。2026-12-16 朝の分析で検索11本中5本が429で取れなかった
+
+
+def is_rate_limited(e):
+    return getattr(e, "code", None) == 429 or "429" in str(e)
+
+
+def with_retry(fn, sleep=time.sleep, waits=RETRY_WAITS):
+    """fn() を呼ぶ。429 の時だけ waits の秒数ずつ待ってやり直す(それ以外の失敗はそのまま投げる)"""
+    for w in list(waits) + [None]:
+        try:
+            return fn()
+        except Exception as e:
+            if w is None or not is_rate_limited(e):
+                raise
+            print(f"    [待つ] 検索の回数の上限(429)。{w}秒待ってやり直す")
+            sleep(w)
+
+
+def fetch_hunt(targets, get_items, trusted, hours=30, now=None, per=PER_QUERY, limit=MAX_QUERIES, sleep=time.sleep):
     """大きく動いた対象ごとにニュースを探す。get_items(url, source) → 記事のリスト。信頼できる媒体だけ、新しい順にper本まで。
     1つの検索が失敗しても続ける。戻り値: 記事のリスト(各記事に hunt=対象のラベル を付ける)"""
     now = now or datetime.now(timezone.utc)
@@ -242,7 +262,7 @@ def fetch_hunt(targets, get_items, trusted, hours=30, now=None, per=PER_QUERY, l
     out = []
     for t, url in hunt_queries(targets, limit):
         try:
-            items = [a for a in get_items(url, t["label"]) if a.get("publishedAt", "") >= cutoff and trusted(a) and not is_noise(a)]
+            items = [a for a in with_retry(lambda: get_items(url, t["label"]), sleep=sleep) if a.get("publishedAt", "") >= cutoff and trusted(a) and not is_noise(a)]
             items.sort(key=lambda x: x.get("publishedAt", ""), reverse=True)
             got = items[:per]
             print(f"    [動いた理由: {t['label']}] {len(items)}件 → {len(got)}件")
