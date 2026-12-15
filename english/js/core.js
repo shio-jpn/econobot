@@ -206,6 +206,29 @@
     s.split(/\s+/).forEach(function (w) { if (!w) return; (CONTRACT[w] || w).split(' ').forEach(function (x) { out.push(x); }); });
     return out;
   }
+  /* 単語の答え合わせ(日→英・穴埋めで同じ基準)。
+     原形(例: oversleep)でも、例文の形(overslept)でも、規則的な変化(-s / -ed / -ing など)でも正解にする。
+     句(order in, point out など)は、どれか1語の変化を許す。 */
+  function inflect(w) {
+    var v = [w], c = w.slice(0, -1), last = w.slice(-1), vow = /[aeiou]/;
+    v.push(w + 's', w + 'es', w + 'ed', w + 'd', w + 'ing', w + 'er', w + 'est', w + 'ly');
+    if (last === 'y' && !vow.test(w.slice(-2, -1))) v.push(c + 'ies', c + 'ied', c + 'ier', c + 'iest', c + 'ily');
+    if (last === 'e') v.push(c + 'ing');
+    if (/[^aeiou][aeiou][bdgklmnprt]$/.test(w)) v.push(w + last + 'ed', w + last + 'ing', w + last + 'er', w + last + 'est');
+    if (/ie$/.test(w)) v.push(w.slice(0, -2) + 'ying');
+    return v;
+  }
+  function judgeWord(base, exForm, said) {
+    var b = tokens(String(base).replace(/~|…/g, ' ')), x = exForm ? tokens(String(exForm).replace(/~|…/g, ' ')) : null, a = tokens(said), aj = a.join(' ');
+    var ok = aj === b.join(' ') || (x && aj === x.join(' '));
+    if (!ok && a.length === b.length) {
+      var diff = -1;
+      for (var i = 0; i < b.length; i++) if (a[i] !== b[i]) { if (diff >= 0) { diff = -2; break; } diff = i; }
+      if (diff >= 0 && inflect(b[diff]).indexOf(a[diff]) >= 0) ok = true;
+    }
+    var score = ok ? 100 : Math.max(diffWords(b.join(' '), said).score, x ? diffWords(x.join(' '), said).score : 0);
+    return { ok: ok, score: score };
+  }
   function diffWords(target, said) {             // 単語単位の最長共通部分列で、手本の語ごとに 合っている/抜けた を返す
     var a = tokens(target), b = tokens(said), n = a.length, m = b.length, dp = [], i, j;
     for (i = 0; i <= n; i++) { dp.push(new Array(m + 1).fill(0)); }
@@ -230,7 +253,7 @@
   function gradeFromScore(score) { return score >= 95 ? 3 : score >= 75 ? 2 : 1; }
 
   var api = { DAY: DAY, STEPS: STEPS, MASTER_DAYS: MASTER_DAYS, PLAN: PLAN, PHASES: PHASES,
-    parseWords: parseWords, parseCsv: parseCsv, parseSentences: parseSentences, parseExamples: parseExamples, exParts: exParts, exPlain: exPlain, exAnswer: exAnswer,
+    parseWords: parseWords, parseCsv: parseCsv, judgeWord: judgeWord, parseSentences: parseSentences, parseExamples: parseExamples, exParts: exParts, exPlain: exPlain, exAnswer: exAnswer,
     newCard: newCard, review: review, missFactor: missFactor, markKnown: markKnown, preview: preview, fmtIvl: fmtIvl, wordLevel: wordLevel,
     dayIndex: dayIndex, startOfDay: startOfDay, isOff: isOff, studyDays: studyDays, adjustDue: adjustDue, newPerDay: newPerDay, estimateReviews: estimateReviews, phaseOf: phaseOf,
     tokens: tokens, diffWords: diffWords, bestMatch: bestMatch, gradeFromScore: gradeFromScore };

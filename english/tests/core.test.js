@@ -99,4 +99,13 @@ test('週5日: 学習日だけで数え、復習の予定日を休みからず�
   var e = { state: 'learning', ivl: 0, due: fri + D, last: fri };
   assert.strictEqual(C.adjustDue(e, off), e);
 });
+test('単語の答え合わせ: 原形・例文の形・規則変化を、単語だけでも穴埋めでも同じに正解', function () {
+  var J = function (b, x, a) { return C.judgeWord(b, x, a).ok; };
+  assert(J('oversleep', 'overslept', 'overslept')); assert(J('oversleep', 'overslept', 'oversleep'));
+  assert(J('point out', 'pointing out', 'point out')); assert(J('point out', 'pointing out', 'pointing out')); assert(J('point out', '', 'pointed out'));
+  assert(J('order in', '', 'ordered in')); assert(J('starving', 'starving', 'Starving'));
+  assert(J('carry', '', 'carried')); assert(J('stop', '', 'stopped')); assert(J('make', '', 'making'));
+  assert(!J('oversleep', 'overslept', 'sleep')); assert(!J('point out', '', 'point at'));
+  assert(C.judgeWord('point out', '', 'point outt').score >= 50);
+});
 console.log(n + ' tests passed');
