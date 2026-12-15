@@ -505,7 +505,7 @@
       } else if (!isNew && ex) speak(exSpoken, null, null, true);
     }
     $('#show').onclick = show;
-    if (isP) { $('#ans').focus(); $('#ans').onkeydown = function (e) { if (e.key === 'Enter') show(); }; }
+    if (isP) { $('#ans').focus(); $('#ans').onkeydown = enterTwice(el, show); }
     if ($('#known')) $('#known').onclick = function () { S.cards[c.id] = C.adjustDue(C.markKnown(c, now()), off()); log.newW++; save([c.id]); route(); };
     el.querySelectorAll('.grades button').forEach(function (b) {
       b.onclick = function () {
@@ -516,6 +516,17 @@
       };
     });
   };
+  /* 入力欄で改行(Enter): 1回目で答えを見る。2回目で、色の付いたおすすめの評価を押して次の問題へ
+     (おすすめが無い時=何も入力せずに答えを見た時は、自分で評価を選ぶ) */
+  function enterTwice(el, show) {
+    return function (e) {
+      if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;   // 日本語入力の確定の Enter は数えない
+      e.preventDefault();
+      if ($('#back', el).classList.contains('hide')) return show();
+      var b = el.querySelector('.grades button.sug');
+      if (b) b.click(); else toast('評価のボタンを選んでください');
+    };
+  }
   function stageName(id) { var s = WORD_STAGES.find(function (x) { return x.id === id; }); return s ? s.name : id === 'M' ? '自分の表現' : '追加した語'; }
   function nextDueText() {
     var ds = Object.keys(S.cards).map(function (k) { return S.cards[k].due; }).filter(function (x) { return x > now(); }).sort(function (a, b) { return a - b; });
@@ -594,7 +605,7 @@
       }
     }
     $('#show').onclick = show;
-    $('#typed').onkeydown = function (e) { if (e.key === 'Enter') show(); };
+    $('#typed').onkeydown = enterTwice(el, show);
     var micCtl = null;
     if (!canListen()) $('#mic').hidden = true;
     $('#mic').onclick = function () {
