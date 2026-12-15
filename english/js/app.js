@@ -282,10 +282,18 @@
   /* ---------- 単語の出題 ---------- */
   function cardsOfWord(w) { return { r: S.cards[w.id + ':r'], p: S.cards[w.id + ':p'] }; }
   function introducedCount() { var n = 0; WORDS.forEach(function (w) { if (S.cards[w.id + ':r']) n++; }); return n; }
+  /* 同じ語の英→日と日→英(穴埋め)を同じ日に続けて出さない。片方を今日答えたら、もう片方の復習は翌日以降に回す
+     (直前に答えを見た語をもう一度聞いても思い出す練習にならず、二重の判定になるため)。学習中(1分・10分後)のものは回さない */
+  function sibling(c) { return S.cards[c.id.slice(0, -1) + (c.dir === 'p' ? 'r' : 'p')]; }
+  function buried(c) {
+    if (c.state !== 'review') return false;
+    var sb = sibling(c); return !!sb && (sb.last || 0) >= C.startOfDay(now());
+  }
   function dueCards(limitMs) {
     var out = [];
-    Object.keys(S.cards).forEach(function (k) { var c = S.cards[k]; if (c.state !== 'new' && c.due <= limitMs && WMAP[k.slice(0, -2)]) out.push(c); });
-    return out.sort(function (a, b) { return a.due - b.due; });
+    Object.keys(S.cards).forEach(function (k) { var c = S.cards[k]; if (c.state !== 'new' && c.due <= limitMs && WMAP[k.slice(0, -2)] && !buried(c)) out.push(c); });
+    // 両方向とも期限の時は、日→英(言える・使える)を先に出す。言えれば意味もわかっているので、英→日は翌日以降に回る
+    return out.sort(function (a, b) { var sa = a.dir === 'r' && out.indexOf(sibling(a)) >= 0, sb = b.dir === 'r' && out.indexOf(sibling(b)) >= 0; return (sa - sb) || (a.due - b.due); });
   }
   function quota() {
     var due = dueCards(endOfToday()).length;
