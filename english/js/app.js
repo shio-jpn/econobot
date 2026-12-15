@@ -507,8 +507,9 @@
           var target = answerText.replace(/~|…/g, '');
           var ok = C.tokens(a2).join(' ') === C.tokens(target).join(' ');
           var sug = ok ? 3 : C.diffWords(target, a2).score >= 70 ? 2 : 1;
-          $('#chk').innerHTML = '<p class="small" style="margin:6px 0 0">' + (ok ? '✓ 正しく書けました' : 'あなた: <span class="diff"><span class="ng">' + esc(a2) + '</span></span>') + '</p>';
-          var b = el.querySelector('.grades [data-g="' + sug + '"]'); if (b) b.classList.add('sug');
+          // 正しい時は下の「判定」に任せる(二重に表示しない)。違う時だけ、自分の答えを赤で見せる
+          $('#chk').innerHTML = ok ? '' : '<p class="small" style="margin:6px 0 0">あなた: <span class="diff"><span class="ng">' + esc(a2) + '</span></span></p>';
+          autoGrade(el, sug);
         }
       } else if (!isNew && ex) speak(exSpoken, null, null, true);
     }
@@ -526,6 +527,18 @@
   };
   /* 入力欄で改行(Enter): 1回目で答えを見る。2回目で、色の付いたおすすめの評価を押して次の問題へ
      (おすすめが無い時=何も入力せずに答えを見た時は、自分で評価を選ぶ) */
+  /* 入力(または音声)で答えた時は、アプリの判定をそのまま使う。評価の4つのボタンは隠して「次へ」だけにする
+     (判定とボタンの二重になっていたため)。打ち間違いなどで判定が違う時だけ「判定を変える」でボタンを出す */
+  function autoGrade(el, sug) {
+    var g = el.querySelector('.grades'), b = g && g.querySelector('[data-g="' + sug + '"]'); if (!b || el.querySelector('.autog, .autochg')) return;
+    b.classList.add('sug');
+    var name = b.firstChild.textContent, when = b.querySelector('small') ? b.querySelector('small').textContent : '';
+    g.classList.add('hide');
+    g.insertAdjacentHTML('beforebegin', '<div class="autog g' + sug + '"><span class="grow">判定: <b>' + esc(name) + '</b>' + (when ? '<span class="muted small">（次は' + esc(when) + '後）</span>' : '') + '</span>' +
+      '<button class="primary" id="agNext">次へ ›</button></div><div class="autochg"><a href="javascript:void 0" id="agChg">判定を変える</a></div>');
+    $('#agNext', el).onclick = function () { b.click(); };
+    $('#agChg', el).onclick = function () { g.classList.remove('hide'); this.parentNode.remove(); el.querySelector('.autog').remove(); };
+  }
   function enterTwice(el, show) {
     return function (e) {
       if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;   // 日本語入力の確定の Enter は数えない
@@ -609,7 +622,7 @@
         if (m.score >= 95 && Date.now() - t0 < 4000) sug = 4;
         $('#cmp').innerHTML = '<div class="diff">' + m.words.map(function (x) { return '<span class="' + (x.ok ? 'ok' : 'ng') + '">' + esc(x.w) + '</span>'; }).join('') + '</div>' +
           '<div class="muted small">一致 ' + m.score + '%' + (m.extra.length ? ' ・ 余分: ' + esc(m.extra.join(' ')) : '') + '</div>';
-        var b = el.querySelector('.grades [data-g="' + sug + '"]'); if (b) b.classList.add('sug');
+        autoGrade(el, sug);
       }
     }
     $('#show').onclick = show;

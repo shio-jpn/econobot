@@ -181,3 +181,6 @@ nav.tabs a.fab.on{outline:3px solid var(--accent);background:linear-gradient(145
 .nextgo{display:block;text-align:center;margin:4px 0 12px;padding:14px 12px;border-radius:16px;background:var(--accent);color:var(--on-accent);font-weight:700;text-decoration:none}
 .nextgo.ghost{background:var(--accent-soft);color:var(--accent)}
 .prow{flex-wrap:nowrap;gap:6px}.prow button{padding:10px 11px;white-space:nowrap;font-size:14px}.prow #play{flex:1 1 auto;white-space:normal}
+.autog{display:flex;align-items:center;gap:10px;margin-top:12px;padding:10px 12px;border-radius:14px;background:var(--card2,var(--accent-soft));text-align:left}
+.autog.g1 b{color:var(--warn)}.autog.g2 b{color:var(--hard)}.autog.g3 b,.autog.g4 b{color:var(--ok)}
+.autochg{text-align:right;margin-top:6px;font-size:13px}.autochg a{color:var(--sub)}
