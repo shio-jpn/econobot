@@ -73,6 +73,7 @@ _FL = mock.patch.object(flows, "build", return_value=({}, {}))   # 需給と戦�
 _WR = mock.patch.object(dd, "fetch_wraps", return_value=[])   # 市場の総括記事は取りに行かない
 _VC = mock.patch("verify.check", return_value=[])         # 方向の裏取りは VerifyTest で確かめる
 _HN = mock.patch.object(dd, "fetch_hunt_news", return_value=[])   # 値動きからのニュース検索は取りに行かない
+_SW = mock.patch.object(dd, "fetch_swings", return_value=[])   # 日中の値動きは取りに行かない
 
 
 def setUpModule():
@@ -80,6 +81,7 @@ def setUpModule():
     _FL.start()
     _WR.start()
     _HN.start()
+    _SW.start()
     _VC.start()
 
 
@@ -88,6 +90,7 @@ def tearDownModule():
     _FL.stop()
     _WR.stop()
     _HN.stop()
+    _SW.stop()
     _VC.stop()
 
 
@@ -878,3 +881,29 @@ class DepthScoreTest(unittest.TestCase):
     def test_root_prompt_says_rephrase(self):
         p = dd._root_prompt("DATA", "NEWS", WhyDepthTest.SHALLOW, dd.depth_issues(WhyDepthTest.SHALLOW))
         self.assertIn("summary から消して", p)
+
+
+class LastBarTest(unittest.TestCase):
+    def test_last_bar_skips_today(self):
+        base = 1765843200   # 15分足が3日分(各2本)
+        ts = [base, base + 900, base + 86400, base + 86400 + 900, base + 172800, base + 172800 + 900]
+        j = {"meta": {"gmtoffset": 32400}, "timestamp": ts,
+             "indicators": {"quote": [{"high": [10, 10.2, 11, 11.4, 12, 12], "low": [9, 9.1, 10, 9.8, 11, 11],
+                                       "close": [9.5, 9.7, 10.5, 11.0, 11.5, None]}]}}
+        import datetime as _d
+        today = _d.datetime.fromtimestamp(ts[-1] + 32400, _d.timezone.utc).date().isoformat()
+        b = dd.last_bar(j, today)
+        self.assertEqual((b["prev"], b["close"], b["high"], b["low"]), (9.7, 11.0, 11.4, 9.8))
+        self.assertEqual(dd.last_bar(j)["close"], 11.5)
+
+    def test_swing_lines(self):
+        import news_rank as R
+        dd.SWINGS[:] = [R.swing_of("^N225", SwingBar.BAR)]
+        try:
+            self.assertIn("必ず、取引時間中に出たニュースで理由を確かめ", dd.swing_lines())
+        finally:
+            dd.SWINGS.clear()
+
+
+class SwingBar:
+    BAR = {"date": "2026-12-16", "prev": 58000.0, "high": 58200.0, "low": 56608.0, "close": 58145.0}

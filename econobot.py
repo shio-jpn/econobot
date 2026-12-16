@@ -331,7 +331,12 @@ def fetch_market_news(now=None):
     targets, arts = [], []
     try:
         movers, _ = dd.fetch_movers(dd.expected_us_date(now or datetime.now(timezone.utc)))
-        targets = R.movers_of(movers, None, None, quota={"index": 2, "us_stock": 4})   # 市場全体を先に探す
+        try:   # 2026-12-16: 取引時間中の大きな切り返し・失速も探す
+            swings = dd.fetch_swings(now)
+        except Exception as e:
+            print(f"    [WARN] 日中の値動きを取れない: {type(e).__name__}: {e}")
+            swings = []
+        targets = R.movers_of(movers, None, None, quota={"index": 2, "swing": 3, "us_stock": 4}, swings=swings)   # 市場全体を先に探す
         print(f"    探す対象(大きい枠から): " + (" / ".join(t["label"] for t in targets) or "なし"))
     except Exception as e:
         print(f"    [WARN] 値動きの大きい銘柄を取れない(話題の検索だけ続ける): {type(e).__name__}: {e}")
