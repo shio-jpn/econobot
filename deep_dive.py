@@ -1284,7 +1284,10 @@ def swing_lines():
     if not SWINGS:
         return ""
     return ("■取引時間中の大きな切り返し・失速(終値だけでは見えない。必ず、取引時間中に出たニュースで理由を確かめ、原因に含める)\n" +
-            "\n".join("- " + R.swing_text(sw) for sw in SWINGS))
+            "\n".join("- " + R.swing_text(sw) for sw in SWINGS) +
+            "\n時間の順番: 日本の取引時間中(9:00〜15:30)は米国の株式市場は閉まっている。日本の日中の切り返し・失速の理由に、"
+            "同じ日の夜の米国の株価の動きを使わない。理由は、その時間帯に出たニュース(下の『取引時間中に出た記事』)、"
+            "米国の株価指数先物、アジアの株価で説明する")
 
 
 def fetch_hunt_news(targets, hours=30, now=None, limit=None):
@@ -1353,6 +1356,20 @@ def _targets_lines(targets, hunted):
     ts = sorted(targets, key=lambda t: order.get(t.get("kind"), 4))
     return ["■大きく動いた市場・業種・銘柄(大きい枠から順に。なぜ動いたかをニュースで確かめる。記事が無いものは「理由はニュースで確認できない」と書く)"] + [
         f"- [{kind.get(t.get('kind'), 'その他')}] {t['label']}: 記事 {got.get(t['label'], 0)}本" for t in ts]
+
+
+def swing_news_lines(numbered, targets):
+    """切り返し・失速ごとに、結び付いた記事の番号を並べる(2026-12-17: 理由の記事が44番目に埋もれ、AIが使わなかった)"""
+    out = []
+    for t in targets or []:
+        if t.get("kind") != "swing":
+            continue
+        nums = [n for n, a in numbered if t["label"] in (a.get("hits") or [])]
+        if nums:
+            out.append(f"- {t['label']}: " + "、".join(f"N{n}" for n in nums[:10]))
+    if not out:
+        return []
+    return ["■取引時間中に出た記事(切り返し・失速の理由の候補。必ず読み、どれが動きを起こしたかを確かめる)"] + out
 
 
 def news_block(out, saved=None, wraps=None, hunted=None, targets=None):
@@ -1440,6 +1457,10 @@ def news_block(out, saved=None, wraps=None, hunted=None, targets=None):
             lines.append(_art_line(n, a, 300))
             texts.append(f"{a.get('title', '')} — {(a.get('description') or '')[:300]}")
             numbered.append((n, dict(a, topic="市場の総括")))
+    sl = swing_news_lines(numbered, targets)
+    if sl:
+        at = next((i for i, x in enumerate(lines) if x.startswith("■重要な出来事") or x.startswith("■そのほかのニュース")), len(lines))
+        lines[at:at] = sl
     NEWS_NUMBERED.extend(numbered)
     common = {x.lower() for t in targets for x in t.get("names") or []}
     for i, a in enumerate(keys, 1):
