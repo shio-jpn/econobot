@@ -118,7 +118,7 @@ MACRO_NAMES = {"^TNX": ["Treasury yields", "bond yields", "10-year yield", "長�
                "JPY=X": ["yen", "円相場", "円安", "円高"], "GC=F": ["gold prices", "金価格"], "BTC-USD": ["bitcoin", "ビットコイン"],
                "^VIX": ["VIX", "volatility", "恐怖指数"]}
 # 枠の大きさ。大きい枠ほど先に探し、点を高くする
-LEVEL = {"index": 3, "us_sector": 2, "jp_sector": 2, "macro": 2, "wide": 1, "us_stock": 0, "jp_stock": 0}
+LEVEL = {"index": 3, "swing": 3, "us_sector": 2, "jp_sector": 2, "macro": 2, "wide": 1, "us_stock": 0, "jp_stock": 0}
 LEVEL_NAME = {3: "市場全体", 2: "業種・市場", 0: "個別銘柄"}
 MACRO_QUERY = {
     "^TNX": ("Treasury yields", "en"), "CL=F": ("oil prices", "en"), "DX-Y.NYB": ("dollar index", "en"),
@@ -129,7 +129,7 @@ SECTOR_Z = 1.0       # 業種: 1日の動きが普段の1σ(z1)以上、また�
 SECTOR_ABS = 2.0     #   1日に±2%以上、または
 SECTOR_REL = 1.5     #   市場との差が±1.5%以上(12/11 半導体ETF +3.27%・市場との差 +3.02 は z1 0.81 で対象から漏れた)
 MACRO_Z = 1.5        # 金利・原油など: 普段の1.5σ以上
-MAX_QUERIES = 14
+MAX_QUERIES = 17
 PER_QUERY = 4
 
 
@@ -140,10 +140,48 @@ def _gnews(q, lang):
 
 
 # 種類ごとの上限。並び順 = 探す順(大きい枠から)
-QUOTA = {"index": 2, "us_sector": 3, "jp_sector": 2, "macro": 2, "us_stock": 3, "jp_stock": 1}
+QUOTA = {"index": 2, "swing": 3, "us_sector": 3, "jp_sector": 2, "macro": 2, "us_stock": 3, "jp_stock": 2}
+# 2026-12-16 Shio「昼過ぎから半導体関連が大幅に上がっている理由」: 日経平均は −2.4% から +0.25% へ切り返したが、終値どうしの比較では
+# 小さな動きに見え、昼の材料(新華社の米中の半導体協力・エヌビディアのオラクルへの融資の報道)を探していなかった。
+# 取引時間中の大きな切り返し・失速(swing)は、それ自体を探す対象にする
+SWING = {   # 記号: (名前, 照合の名前, 安値から戻した時の検索, 高値から失速した時の検索, 言語, しきい値%)
+    "^N225": ("日経平均", ["日経平均", "東証", "Nikkei", "日本株"],
+              "日経平均 (切り返し OR 下げ幅を縮小 OR 上げに転じ OR 後場 OR 一段高 OR プラス圏)",
+              "日経平均 (上げ幅を縮小 OR 下げに転じ OR 失速 OR 後場 OR マイナス圏)", "ja", 1.5),
+    "^GSPC": ("S&P 500", ["S&P 500", "Wall Street", "Nasdaq", "Dow", "U.S. stocks"],
+              '("S&P 500" OR Nasdaq OR "Wall Street") ("pare losses" OR "erase losses" OR rebound OR reverse OR comeback)',
+              '("S&P 500" OR Nasdaq OR "Wall Street") ("pare gains" OR "erase gains" OR reverse OR fade OR "turn lower")', "en", 1.5),
+    "^SOX": ("半導体(SOX)", ["chip stocks", "chipmakers", "semiconductor", "半導体"],
+             '(chip OR chipmakers OR semiconductor) stocks (rebound OR reverse OR "pare losses" OR "erase losses" OR jump)',
+             '(chip OR chipmakers OR semiconductor) stocks (reverse OR fade OR "pare gains" OR "turn lower" OR slide)', "en", 2.5),
+}
 
 
-def movers_of(movers=None, contrib=None, feat=None, quota=None):
+def swing_of(sym, o):
+    """1日の足 o={"date","prev","high","low","close"} から、取引時間中の大きな切り返し・失速を返す(無ければ None)"""
+    spec = SWING.get(sym)
+    if not spec or not o or not o.get("prev"):
+        return None
+    name, _, _, _, _, th = spec
+    pv = o["prev"]
+    up = (o["close"] - o["low"]) / pv * 100     # 安値から戻した幅
+    dn = (o["high"] - o["close"]) / pv * 100    # 高値から失速した幅
+    c1 = (o["close"] / pv - 1) * 100
+    if max(up, dn) < th:
+        return None
+    rebound = up >= dn
+    ext = (o["low"] if rebound else o["high"]) / pv * 100 - 100
+    return {"sym": sym, "name": name, "date": o.get("date"), "dir": "切り返し" if rebound else "失速", "c1": round(c1, 2),
+            "ext": round(ext, 2), "size": round(max(up, dn), 2)}
+
+
+def swing_text(sw):
+    if sw["dir"] == "切り返し":
+        return f"{sw['name']}は{sw['date']}に一時{sw['ext']:+.2f}%まで下げた後、{sw['c1']:+.2f}%で引けた(安値から{sw['size']:+.2f}ポイント戻した)"
+    return f"{sw['name']}は{sw['date']}に一時{sw['ext']:+.2f}%まで上げた後、{sw['c1']:+.2f}%で引けた(高値から{sw['size']:.2f}ポイント失速した)"
+
+
+def movers_of(movers=None, contrib=None, feat=None, quota=None, swings=None):
     """理由を探す対象。[{key, kind, label, names, size, lang, query}]。種類ごとの上限(quota)の中で、市場への影響の大きい順。
     個別株の大きさ = 値動き × 時価総額の大きさ(√)と、指数への寄与。小型株の急落より、超大型株の数%の方を先に調べる"""
     feat, quota = feat or {}, quota or QUOTA
@@ -187,6 +225,11 @@ def movers_of(movers=None, contrib=None, feat=None, quota=None):
         if isinstance(c, (int, float)) or not feat:
             add(k, "index", f"{label} {c:+.2f}%" if isinstance(c, (int, float)) else label, names,
                 abs(c or 0) * 10 + 100, lang, q)
+    for sw in swings or []:   # 取引時間中の大きな切り返し・失速
+        spec = SWING.get(sw.get("sym"))
+        if spec:
+            add("swing:" + sw["sym"], "swing", f"{sw['name']} 日中に{sw['dir']}({sw['ext']:+.1f}%→{sw['c1']:+.1f}%)", spec[1],
+                sw["size"] * 10 + 50, spec[4], spec[2] if sw["dir"] == "切り返し" else spec[3])
     idx = {"us": (feat.get("SPY") or {}).get("c1"), "jp": (feat.get("^N225") or {}).get("c1")}
     for k, f in feat.items():
         z, c = f.get("z1"), f.get("c1")
@@ -221,6 +264,8 @@ WIDE = [
     ("AI・半導体", '(AI OR chip OR semiconductor OR "data center") (stocks OR shares OR investment)', "en"),
     ("政策・地政学", '(tariff OR sanctions OR "export controls" OR war OR shutdown OR election) (markets OR stocks)', "en"),
     ("原油・為替", '(oil OR OPEC OR dollar OR yen) (prices OR markets)', "en"),
+    ("米中・半導体の政策", '(China OR Beijing OR Xi OR Trump) (chips OR semiconductor OR Nvidia) (export OR deal OR talks OR curbs OR cooperate)', "en"),
+    ("日本の政策・海外", "(米中 OR 首脳 OR 輸出規制 OR 関税 OR 制裁 OR 新華社) (半導体 OR 株価 OR 日経平均)", "ja"),
     ("日本の相場", "(日銀 OR 円相場 OR 業績 OR 株価) (急落 OR 急騰 OR 急伸 OR 下方修正 OR 上方修正 OR 利上げ OR 停止)", "ja"),
 ]
 
@@ -286,7 +331,7 @@ def entity_hits(a, targets):
     t = _text(a)
     hits = []
     for tg in targets or []:
-        if tg.get("kind") == "index" and not is_market_wide(a):
+        if (tg.get("kind") == "index" or tg.get("key") in ("swing:^N225", "swing:^GSPC")) and not is_market_wide(a):
             continue   # 指数は、見出しが市場全体の値動きを報じている時だけ
         for n in tg.get("names") or []:
             if not n or len(n) < 2:

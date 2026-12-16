@@ -21,6 +21,16 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import econobot as eb  # noqa: E402
 import deep_dive  # noqa: E402
+import deep_dive as _dd_sw  # noqa: E402
+_SW = mock.patch.object(_dd_sw, "fetch_swings", return_value=[])   # 日中の値動きは取りに行かない
+
+
+def setUpModule():
+    _SW.start()
+
+
+def tearDownModule():
+    _SW.stop()
 deep_dive.RETRY_WAITS = deep_dive.BACKUP_WAITS = ()   # 試験では、取れない銘柄の取り直しを待たない
 
 NOW = datetime(2026, 10, 8, 6, 2, tzinfo=eb.JST)

@@ -1198,7 +1198,7 @@ WRAP_FEEDS = [
         '("stock market today" OR "Wall Street" OR "S&P 500" OR "Dow" OR "Nasdaq") (falls OR rises OR slides OR rallies OR drops OR gains OR tumbles OR jumps) when:1d')
      + "&hl=en-US&gl=US&ceid=US:en"),
     ("市場の総括(日本)", "https://news.google.com/rss/search?q=" + urllib.parse.quote(
-        "日経平均 (大引け OR 終値 OR 反落 OR 続落 OR 反発 OR 続伸 OR 急落 OR 急伸) when:1d") + "&hl=ja&gl=JP&ceid=JP:ja"),
+        "日経平均 (大引け OR 終値 OR 後場 OR 反落 OR 続落 OR 反発 OR 続伸 OR 急落 OR 急伸 OR 切り返し) when:1d") + "&hl=ja&gl=JP&ceid=JP:ja"),
 ]
 WRAP_PER_FEED = 6
 
@@ -1226,6 +1226,65 @@ def fetch_wraps(hours=30, now=None):
         except Exception as e:
             print(f"    [WARN] {source} を取れない: {type(e).__name__}: {e}")
     return out
+
+
+def fetch_swings(now=None):
+    """日経平均・S&P 500・SOX の、最後に終わった取引日の取引時間中の大きな切り返し・失速(news_rank.SWING)。取れなければ空"""
+    import news_rank as R
+    import urllib.request
+    eb = _eb()
+    out = []
+    today = (now or datetime.now(eb.JST)).astimezone(eb.JST).date().isoformat()
+    for sym in R.SWING:
+        try:
+            # 日足は日が抜けたり終値が空のことがある(2026-12-16: 日経平均の12/15、S&P 500の12/15)ので15分足から作る
+            def get(host, sym=sym):
+                url = f"https://{host}.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(sym)}?range=5d&interval=15m"
+                req = urllib.request.Request(url, headers={"User-Agent": eb._UA})
+                with urllib.request.urlopen(req, timeout=20) as res:
+                    return json.loads(res.read().decode())["chart"]["result"][0]
+            try:
+                j = R.with_retry(lambda: get("query1"))
+            except Exception:
+                j = R.with_retry(lambda: get("query2"))
+            sw = R.swing_of(sym, last_bar(j, today if sym == "^N225" else None))
+            if sw:
+                out.append(sw)
+                print(f"    日中の{sw['dir']}: {R.swing_text(sw)}")
+        except Exception as e:
+            print(f"    [WARN] 日中の値動きを取れない({sym}): {type(e).__name__}: {e}")
+    return out
+
+
+def last_bar(j, skip_date=None):
+    """足(15分足など)から、最後に終わった取引日の {"date","prev","high","low","close"}。
+    prev はその前の取引日の最後の値。skip_date の足(取引中の今日)は使わない"""
+    off = (j.get("meta") or {}).get("gmtoffset") or 0
+    q = ((j.get("indicators") or {}).get("quote") or [{}])[0]
+    days = {}
+    for t, h, lo, c in zip(j.get("timestamp") or [], q.get("high") or [], q.get("low") or [], q.get("close") or []):
+        if None in (h, lo, c):
+            continue
+        d = datetime.fromtimestamp(t + off, timezone.utc).date().isoformat()
+        if d == skip_date:
+            continue
+        x = days.setdefault(d, {"date": d, "high": h, "low": lo, "close": c})
+        x["high"], x["low"], x["close"] = max(x["high"], h), min(x["low"], lo), c
+    ds = sorted(days)
+    if len(ds) < 2:
+        return None
+    return dict(days[ds[-1]], prev=days[ds[-2]]["close"])
+
+
+SWINGS = []   # 今回の実行で見つけた日中の切り返し・失速(データの表とニュースの検索に使う)
+
+
+def swing_lines():
+    import news_rank as R
+    if not SWINGS:
+        return ""
+    return ("■取引時間中の大きな切り返し・失速(終値だけでは見えない。必ず、取引時間中に出たニュースで理由を確かめ、原因に含める)\n" +
+            "\n".join("- " + R.swing_text(sw) for sw in SWINGS))
 
 
 def fetch_hunt_news(targets, hours=30, now=None, limit=None):
@@ -1289,8 +1348,8 @@ def _targets_lines(targets, hunted):
     got = {}
     for a in hunted or []:
         got[a.get("hunt")] = got.get(a.get("hunt"), 0) + 1
-    kind = {"index": "市場全体", "us_sector": "業種", "jp_sector": "業種", "macro": "金利・原油など", "us_stock": "個別銘柄", "jp_stock": "個別銘柄"}
-    order = {"index": 0, "us_sector": 1, "jp_sector": 1, "macro": 2, "us_stock": 3, "jp_stock": 3}
+    kind = {"index": "市場全体", "swing": "日中の切り返し・失速", "us_sector": "業種", "jp_sector": "業種", "macro": "金利・原油など", "us_stock": "個別銘柄", "jp_stock": "個別銘柄"}
+    order = {"index": 0, "swing": 0, "us_sector": 1, "jp_sector": 1, "macro": 2, "us_stock": 3, "jp_stock": 3}
     ts = sorted(targets, key=lambda t: order.get(t.get("kind"), 4))
     return ["■大きく動いた市場・業種・銘柄(大きい枠から順に。なぜ動いたかをニュースで確かめる。記事が無いものは「理由はニュースで確認できない」と書く)"] + [
         f"- [{kind.get(t.get('kind'), 'その他')}] {t['label']}: 記事 {got.get(t['label'], 0)}本" for t in ts]
@@ -2051,7 +2110,10 @@ def run_ai(feat, sigs, rules, macro, out, contrib=None, movers=None, saved_news=
     RULE_POS.update({v["name"]: (v.get("rule") or {}).get("position") for v in (strat or {}).values() if v.get("rule")})
     CODE_NAMES.clear()
     CODE_NAMES.update({k: v for k, v in labels.items() if k not in ("SPY",)})   # SPYはそのままでも通じる
+    SWINGS[:] = fetch_swings()
     data_txt = data_block(feat, sigs, macro, contrib, movers, flow, strat, st)
+    if SWINGS:
+        data_txt = swing_lines() + "\n\n" + data_txt
     try:
         wraps = fetch_wraps()
     except Exception as e:
@@ -2060,7 +2122,7 @@ def run_ai(feat, sigs, rules, macro, out, contrib=None, movers=None, saved_news=
     import news_rank as R
     targets, hunted = [], []
     try:   # 2026-12-11: 大きく動いた市場・業種・銘柄ごとに(大きい枠から)、動いた理由のニュースを探す
-        targets = R.movers_of(movers, contrib, feat)
+        targets = R.movers_of(movers, contrib, feat, swings=SWINGS)
         hunted = fetch_hunt_news(targets)
     except Exception as e:
         print(f"  [WARN] 値動きからニュースを探せない: {type(e).__name__}: {e}")

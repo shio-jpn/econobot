@@ -9,6 +9,16 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 os.environ.setdefault("GEMINI_API_KEY", "x")
 import news_rank as R  # noqa: E402
+import deep_dive as _dd_sw  # noqa: E402
+_SW = mock.patch.object(_dd_sw, "fetch_swings", return_value=[])   # 日中の値動きは取りに行かない
+
+
+def setUpModule():
+    _SW.start()
+
+
+def tearDownModule():
+    _SW.stop()
 
 MOVERS = [
     {"sym": "URI", "name": "United Rentals, Inc.", "chg": -10.24, "cap_b": 65, "earnings": False, "list": "day_losers"},
@@ -418,3 +428,36 @@ class RateLimitRetryTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             R.with_retry(bad, sleep=waits.append)
         self.assertEqual(waits, [5, 15])
+
+
+class SwingTest(unittest.TestCase):
+    """2026-12-16: 日経平均が −2.4% から +0.25% へ切り返した理由(昼の材料)を、終値どうしの比較では探していなかった"""
+
+    BAR = {"date": "2026-12-16", "prev": 58000.0, "high": 58200.0, "low": 56608.0, "close": 58145.0}
+
+    def test_rebound_detected(self):
+        sw = R.swing_of("^N225", self.BAR)
+        self.assertEqual(sw["dir"], "切り返し")
+        self.assertEqual(sw["ext"], -2.4)
+        self.assertIn("一時-2.40%まで下げた後、+0.25%で引けた", R.swing_text(sw))
+
+    def test_small_range_ignored(self):
+        self.assertIsNone(R.swing_of("^N225", {"date": "d", "prev": 100, "high": 100.8, "low": 99.5, "close": 100.2}))
+        self.assertIsNone(R.swing_of("^SOX", {"date": "d", "prev": 100, "high": 102, "low": 99, "close": 101}))
+
+    def test_fade_detected(self):
+        sw = R.swing_of("^GSPC", {"date": "d", "prev": 100, "high": 102, "low": 99.8, "close": 100.1})
+        self.assertEqual(sw["dir"], "失速")
+
+    def test_swing_target_searched_first_after_index(self):
+        sw = R.swing_of("^N225", self.BAR)
+        ts = R.movers_of([], None, {}, swings=[sw])
+        kinds = [t["kind"] for t in ts]
+        self.assertEqual(kinds[:3], ["index", "index", "swing"])
+        self.assertIn("切り返し", ts[2]["query"])
+        self.assertEqual(ts[2]["lang"], "ja")
+
+    def test_policy_queries_in_wide(self):
+        labels = [t["label"] for t in R.wide_targets()]
+        self.assertIn("米中・半導体の政策", labels)
+        self.assertIn("日本の政策・海外", labels)
