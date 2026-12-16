@@ -461,3 +461,37 @@ class SwingTest(unittest.TestCase):
         labels = [t["label"] for t in R.wide_targets()]
         self.assertIn("米中・半導体の政策", labels)
         self.assertIn("日本の政策・海外", labels)
+
+
+class SwingNewsTest(unittest.TestCase):
+    """2026-12-17: 日本の昼に出た新華社の記事が、日経平均の切り返しに結び付かず44番目に並んだ"""
+
+    def setUp(self):
+        sw = R.swing_of("^N225", SwingTest.BAR)
+        self.targets = R.movers_of([], None, {}, swings=[sw])
+        self.label = next(t["label"] for t in self.targets if t["kind"] == "swing")
+
+    def test_article_in_trading_hours_links_to_swing(self):
+        a = {"title": "トランプ氏、半導体の対中輸出拡大に意欲－習主席と夕食会で、新華社", "publishedAt": "2026-12-16T03:10:00Z", "source": "Bloomberg"}
+        self.assertIn(self.label, R.entity_hits(a, self.targets))
+
+    def test_article_after_close_not_linked(self):
+        a = {"title": "トランプ氏、半導体の対中輸出拡大に意欲", "publishedAt": "2026-12-16T09:10:00Z", "source": "Bloomberg"}
+        self.assertNotIn(self.label, R.entity_hits(a, self.targets))
+
+    def test_unrelated_article_in_hours_not_linked(self):
+        a = {"title": "Air Force delays tanker program", "publishedAt": "2026-12-16T03:10:00Z", "source": "Reuters"}
+        self.assertNotIn(self.label, R.entity_hits(a, self.targets))
+
+    def test_news_block_lists_swing_articles(self):
+        import deep_dive as dd
+        arts = [{"title": "トランプ氏、半導体の対中輸出拡大に意欲－習主席と夕食会で、新華社", "publishedAt": "2026-12-16T03:10:00Z",
+                 "source": "Bloomberg", "url": "https://www.bloomberg.co.jp/x"}]
+        out = {"econ": {"ok": False}, "major": {"ok": False}, "econ_articles": arts, "major_articles": []}
+        txt, _ = dd.news_block(out, hunted=[], targets=self.targets)
+        self.assertIn("■取引時間中に出た記事", txt)
+        self.assertIn(self.label + ": N1", txt)
+
+    def test_text_when_low_above_prev(self):
+        sw = R.swing_of("^SOX", {"date": "2026-12-16", "prev": 100, "high": 106.2, "low": 102.51, "close": 106})
+        self.assertIn("上げ幅が一時+2.51%まで縮んだ後", R.swing_text(sw))

@@ -157,6 +157,33 @@ SWING = {   # 記号: (名前, 照合の名前, 安値から戻した時の検�
 }
 
 
+# 取引時間(UTC)。日本 9:00〜15:30 JST、米国 9:30〜16:00 ET(夏時間・冬時間の両方を含む幅)
+SWING_HOURS = {"^N225": ("00:00", "06:30", 0), "^GSPC": ("13:30", "21:00", 0), "^SOX": ("13:30", "21:00", 0)}
+# 取引時間中に出た記事のうち、これらの言葉を含むものは、その日中の動きの候補として結び付ける(2026-12-17: 新華社の
+# 「トランプ氏、半導体の対中輸出拡大に意欲」が日本の昼に出ていたのに、日経平均の切り返しに結び付かず44番目に並んだ)
+SWING_THEMES = ["半導体", "ハイテク", "AI", "人工知能", "データセンター", "輸出", "関税", "制裁", "米中", "首脳", "新華社", "日銀", "円相場",
+                "利上げ", "利下げ", "chip", "semiconductor", "Nvidia", "エヌビディア", "export", "tariff", "Xi", "Fed", "Federal Reserve",
+                "Treasury", "oil", "原油"]
+
+
+def swing_window(sym, date):
+    h = SWING_HOURS.get(sym)
+    if not h or not date:
+        return None
+    return f"{date}T{h[0]}:00Z", f"{date}T{h[1]}:00Z"
+
+
+def in_swing(a, tg):
+    """記事が、切り返し・失速の取引時間中に出て、相場を動かしうる言葉を含むか"""
+    w = tg.get("window")
+    p = str(a.get("publishedAt") or "")
+    if not w or not p or not (w[0] <= p <= w[1]):
+        return False
+    t = _text(a)
+    return any(re.search(re.escape(x) if re.search(r"[ぁ-んァ-ヶ一-龠]", x) else r"\b" + re.escape(x) + r"\b", t, re.IGNORECASE)
+               for x in SWING_THEMES)
+
+
 def swing_of(sym, o):
     """1日の足 o={"date","prev","high","low","close"} から、取引時間中の大きな切り返し・失速を返す(無ければ None)"""
     spec = SWING.get(sym)
@@ -177,8 +204,10 @@ def swing_of(sym, o):
 
 def swing_text(sw):
     if sw["dir"] == "切り返し":
-        return f"{sw['name']}は{sw['date']}に一時{sw['ext']:+.2f}%まで下げた後、{sw['c1']:+.2f}%で引けた(安値から{sw['size']:+.2f}ポイント戻した)"
-    return f"{sw['name']}は{sw['date']}に一時{sw['ext']:+.2f}%まで上げた後、{sw['c1']:+.2f}%で引けた(高値から{sw['size']:.2f}ポイント失速した)"
+        low = f"一時{sw['ext']:+.2f}%まで下げた後" if sw["ext"] < 0 else f"上げ幅が一時{sw['ext']:+.2f}%まで縮んだ後"
+        return f"{sw['name']}は{sw['date']}に{low}、{sw['c1']:+.2f}%で引けた(安値から{sw['size']:+.2f}ポイント戻した)"
+    high = f"一時{sw['ext']:+.2f}%まで上げた後" if sw["ext"] > 0 else f"下げ幅が一時{sw['ext']:+.2f}%まで縮んだ後"
+    return f"{sw['name']}は{sw['date']}に{high}、{sw['c1']:+.2f}%で引けた(高値から{sw['size']:.2f}ポイント失速した)"
 
 
 def movers_of(movers=None, contrib=None, feat=None, quota=None, swings=None):
@@ -230,6 +259,9 @@ def movers_of(movers=None, contrib=None, feat=None, quota=None, swings=None):
         if spec:
             add("swing:" + sw["sym"], "swing", f"{sw['name']} 日中に{sw['dir']}({sw['ext']:+.1f}%→{sw['c1']:+.1f}%)", spec[1],
                 sw["size"] * 10 + 50, spec[4], spec[2] if sw["dir"] == "切り返し" else spec[3])
+            t = cand.get("swing:" + sw["sym"])
+            if t:
+                t["window"] = swing_window(sw["sym"], sw.get("date"))
     idx = {"us": (feat.get("SPY") or {}).get("c1"), "jp": (feat.get("^N225") or {}).get("c1")}
     for k, f in feat.items():
         z, c = f.get("z1"), f.get("c1")
@@ -331,6 +363,9 @@ def entity_hits(a, targets):
     t = _text(a)
     hits = []
     for tg in targets or []:
+        if tg.get("kind") == "swing" and in_swing(a, tg):
+            hits.append(tg["label"])
+            continue
         if (tg.get("kind") == "index" or tg.get("key") in ("swing:^N225", "swing:^GSPC")) and not is_market_wide(a):
             continue   # 指数は、見出しが市場全体の値動きを報じている時だけ
         for n in tg.get("names") or []:
