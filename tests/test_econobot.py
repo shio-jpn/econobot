@@ -2110,3 +2110,20 @@ class GitHubTransientTest(unittest.TestCase):
         with mock.patch.object(eb.urllib.request, "urlopen", urlopen):
             with self.assertRaises(urllib.error.HTTPError):
                 eb._gh_put_file("x.json", b"new", "msg")
+
+
+class TopNewsSimilarTest(unittest.TestCase):
+    """2026-12-18: 「AI関連株が市場を牽引、ナスダック4%高」と「AI関連株が市場全体を押し上げ、ナスダック総合は4%高となった。」が並んだ"""
+
+    def test_similar(self):
+        self.assertTrue(eb._ja_similar("AI関連株が市場を牽引、ナスダック4%高", "AI関連株が市場全体を押し上げ、ナスダック総合は4%高となった。"))
+        self.assertFalse(eb._ja_similar("Nvidiaの公聴会前に半導体株が上昇", "AI関連株が市場を牽引、ナスダック4%高"))
+        self.assertFalse(eb._ja_similar("日経平均は大幅反発、AI・半導体株に好材料重なる", "AI関連株が市場を牽引、ナスダック4%高"))
+
+    def test_top_news_drops_near_duplicate(self):
+        econ = {"ok": True, "key_points": [{"sources": [1], "text": "AI関連株が市場全体を押し上げ、ナスダック総合は4%高となった。"}],
+                "titles_ja": {"2": "AI関連株が市場を牽引、ナスダック4%高", "3": "Nvidiaの公聴会前に半導体株が上昇"}}
+        ea = [{"key": True, "title": "A", "url": "u1", "source": "Reuters"}, {"key": True, "title": "B", "url": "u2", "source": "Bloomberg"},
+              {"key": True, "title": "C", "url": "u3", "source": "CNBC"}]
+        out = eb.top_news(econ, ea)
+        self.assertEqual([o["ja"] for o in out], ["AI関連株が市場全体を押し上げ、ナスダック総合は4%高となった。", "Nvidiaの公聴会前に半導体株が上昇"])

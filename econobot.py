@@ -3612,6 +3612,17 @@ def _per_source(articles, n, cap=8):
     return out
 
 
+def _bigrams(t):
+    t = re.sub(r"[\s、。,.・「」『』()（）]", "", str(t or ""))
+    return {t[i:i + 2] for i in range(len(t) - 1)}
+
+
+def _ja_similar(a, b, th=0.6):
+    """日本語の2文がほぼ同じ内容か(2文字の組の重なり ÷ 短い方の数)"""
+    A, B = _bigrams(a), _bigrams(b)
+    return bool(A and B) and len(A & B) / min(len(A), len(B)) >= th
+
+
 def top_news(econ, ea):
     """ニュース欄の先頭「相場を動かしたニュース」: 重要度の高い出来事(key)と、それを使った要約の日本語の文"""
     lines = []
@@ -3638,6 +3649,8 @@ def top_news(econ, ea):
         tj = tjs.get(i) or tjs.get(str(i))   # 保存して読み直すとキーが文字列になる
         if not ja and tj:   # 要約で使わなかった英語の記事は、見出しの日本語訳を出す(2026-12-14)
             d["ja"], d["ja_title"] = tj, True
+        if d.get("ja") and any(_ja_similar(d["ja"], o.get("ja")) for o in out):
+            continue   # 言い回しが違うだけの同じ内容(2026-12-18 「AI関連株が市場を牽引、ナスダック4%高」と「…ナスダック総合は4%高となった。」)
         out.append(d)
         if len(out) >= TOP_MAX:
             break
