@@ -1234,7 +1234,9 @@ def fetch_swings(now=None):
     import urllib.request
     eb = _eb()
     out = []
-    today = (now or datetime.now(eb.JST)).astimezone(eb.JST).date().isoformat()
+    nj = (now or datetime.now(eb.JST)).astimezone(eb.JST)
+    # 日本の取引中(15:30より前)は今日の足が途中なので使わない。夕方の更新では今日の足を使う(2026-12-17: 夕方に前日の動きを見ていた)
+    today = nj.date().isoformat() if (nj.hour, nj.minute) < (15, 30) else None
     for sym in R.SWING:
         try:
             # 日足は日が抜けたり終値が空のことがある(2026-12-16: 日経平均の12/15、S&P 500の12/15)ので15分足から作る
@@ -2365,6 +2367,93 @@ def reuse_ai(res, prev):
     return True
 
 
+EVENING_SCHEMA = {"type": "OBJECT", "properties": {"headline": {"type": "STRING"}, "jp": MKT}, "required": ["headline", "jp"]}
+
+
+def _evening_prompt(data_txt, news_txt, chief, dj):
+    morning = {"headline": (chief or {}).get("headline"), "jp": ((chief or {}).get("jp") or {}).get("summary"),
+               "root": ((chief or {}).get("root_cause") or {}).get("summary")}
+    return COMMON + f"""
+あなたの役割: 日本株の担当。夕方の更新として、今日(日本の取引日 {dj})の日本株の動きを書き直す。
+- 下の『朝の見解』は前夜の米国の取引までの情報で書かれている。今日の日本の取引の結果(データ)と、今日の取引時間中に出たニュースで書き直す
+- 時間の順番: 日本の取引時間中、米国の株式市場は閉まっている。今日の日本の動きの理由に、今夜の米国の動きは使えない(まだ起きていない)。
+  前夜の米国の動き(持ち越し分)と、取引時間中のニュース・米国の株価指数先物・アジアの株価で説明する
+- 大きい枠から: 日経平均・業種(半導体など)の動きを先に、個別銘柄はきっかけ・例として書く
+- headline: 今日の日本株を一言で(40字以内。前夜の米国にも触れてよい)
+- jp: direction(今日の日経平均の動き)、summary(2〜3文)、causes(1〜3個。weight の合計は100。evidence はデータの記号やニュースの番号。
+  chain は 現象 → きっかけ → 根本の原因)
+■朝の見解
+{json.dumps(morning, ensure_ascii=False)}
+
+■データ
+{data_txt}
+
+■ニュース
+{news_txt}"""
+
+
+def _day_dir(c1):
+    if not isinstance(c1, (int, float)):
+        return None
+    return "上昇" if c1 > 0.3 else "下落" if c1 < -0.3 else "もみ合い"
+
+
+def evening_jp(res, out=None, saved_news=None, now=None):
+    """夕方の更新(2026-12-17 Shio「夕方は変更しないのですか? 日経大幅高だと思います」): 米国の取引日が同じで朝の見解を使い回す時も、
+    日本の終値が新しくなっていれば、日本の部分(見出し・日本の要約と原因)だけをAI 1回で今日の取引で書き直す。
+    Geminiの枠は夕方と翌朝が同じなので1回だけ。失敗したら朝の見解のまま。書き直した時は True"""
+    eb = _eb()
+    ai = res.get("ai") or {}
+    dj = (res.get("asof") or {}).get("jp")
+    nj = (now or datetime.now(eb.JST)).astimezone(eb.JST)
+    if not ai.get("reused_from") or not ai.get("chief") or not dj or (nj.hour, nj.minute) < (15, 30):
+        return False
+    if dj == ((ai.get("reused_asof") or {}).get("jp")) or (ai.get("evening") or {}).get("asof_jp") == dj:
+        return False   # 日本の終値が朝と同じ、または今日の夕方の更新は済んでいる
+    import news_rank as R
+    import flows
+    feat, sigs = res.get("features") or {}, res.get("signals") or []
+    contrib, movers, flow, strat, st = res.get("contrib"), res.get("movers"), res.get("flow"), res.get("strategy"), res.get("structure")
+    try:
+        RULE_LINES[:] = [flows.rule_sentence(v) for v in (strat or {}).values()]
+        RULE_POS.clear()
+        RULE_POS.update({v["name"]: (v.get("rule") or {}).get("position") for v in (strat or {}).values() if v.get("rule")})
+        SWINGS[:] = [sw for sw in fetch_swings(nj) if sw.get("sym") == "^N225" and sw.get("date") == dj]
+        data_txt = (swing_lines() + "\n\n" if SWINGS else "") + data_block(feat, sigs, None, contrib, movers, flow, strat, st)
+        targets = R.movers_of(movers, contrib, feat, quota={"index": 2, "swing": 1, "jp_sector": 2, "jp_stock": 2}, swings=SWINGS)
+        targets = [t for t in targets if t.get("kind") != "index" or t.get("key") == "^N225"]
+        hunted = fetch_hunt_news(targets, hours=12, now=nj, limit=len(targets))
+        try:
+            wraps = [w for w in fetch_wraps(hours=12, now=nj) if "日本" in str(w.get("source", ""))]
+        except Exception:
+            wraps = []
+        news_txt, news_texts = news_block(out, saved_news, wraps, hunted, targets)
+        allowed = allowed_numbers(feat, sigs, None, news_texts, contrib, movers, flow, strat, st)
+        known = set(feat) | {x["id"] for x in sigs} | {x for x, _ in HEAVY_US + HEAVY_JP} | {m["sym"] for m in movers or []}
+        eb._gemini_reset(DEEP_BUDGET)
+        r = _ask(_evening_prompt(data_txt, news_txt, ai["chief"], dj), EVENING_SCHEMA, "夕方の更新:日本", tries=1, models=CHIEF_MODELS)
+        dropped = []
+        c = clean_chief({"headline": r.get("headline"), "jp": r.get("jp")}, allowed, known, dropped)
+    except Exception as e:
+        print(f"  [WARN] 夕方の日本の更新に失敗(朝の見解のまま): {type(e).__name__}: {e}")
+        return False
+    if not c.get("headline") or not (c.get("jp") or {}).get("summary"):
+        print("  [WARN] 夕方の日本の更新: 見出しか要約が空(朝の見解のまま)")
+        return False
+    jp = c["jp"]
+    d = _day_dir(_f(feat, "^N225", "c1"))
+    if d:
+        jp["direction"] = d   # 方向は今日の日経平均の動きそのもの(AIの言葉より数字を優先)
+    chief = dict(ai["chief"])
+    ai["evening"] = {"updated": res.get("updated"), "asof_jp": dj, "morning_headline": chief.get("headline"),
+                     "morning_jp": chief.get("jp"), "dropped": dropped[:10], "targets": [t["label"] for t in targets], "hunted": len(hunted)}
+    chief["headline"], chief["jp"] = c["headline"], jp
+    ai["chief"] = chief
+    res["ai"] = ai
+    print(f"  夕方の日本の更新: {c['headline']}(探す対象 {len(targets)}・記事 {len(hunted)}本・捨てた文 {len(dropped)})")
+    return True
+
+
 def add_history(res, prev):
     """前回までの履歴に今日の見立てを足す(同じ日は置き換え)。答え合わせ用に指数の終値も残す"""
     hist = [h for h in ((prev or {}).get("history") or []) if isinstance(h, dict)]
@@ -2506,6 +2595,7 @@ def publish_analysis(out=None, market=None, fetch=None, prev=None, saved_news=No
         if PREV_READ_FAILED[0]:
             print("  [WARN] 前回の深掘り分析をまた読めない。見立ての履歴は今日の分だけになる")
     reuse_ai(res, prev)
+    evening_jp(res, out, saved_news)
     add_history(res, prev)
     track_after(tr, res, closes, bnds)
     memory_after(mem, res, tr)

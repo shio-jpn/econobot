@@ -595,11 +595,13 @@
     var rc = c && c.root_cause && c.root_cause.summary;
     // トップ記事(「すべて」の時): S&P 500 の推移を写真の代わりに、見出しと要約(根本の原因の最初の2文)
     if (topic) return topicFeed(an, topic, ago);
-    var sum = rc ? rc.split('。').filter(Boolean).slice(0, 2).join('。') + '。' : (c && c.us ? firstS(c.us.summary) : '');
+    var eve = eveningNow();
+    var sum = eve && c.jp && c.jp.summary ? c.jp.summary.split('。').filter(Boolean).slice(0, 2).join('。') + '。' :
+      rc ? rc.split('。').filter(Boolean).slice(0, 2).join('。') + '。' : (c && c.us ? firstS(c.us.summary) : '');
     h += '<article class="nf-top"><a href="#why">' + (MK ? '<div class="nf-hero chart" id="hero-chart" aria-label="S&amp;P 500 の半年の推移"></div>' : '') +
-      '<h1 class="nf-h1">' + esc(c ? c.headline : '今日の市場') + '</h1>' + (sum ? '<p class="nf-sum">' + esc(sum) + '</p>' : '') + '</a>' + nfMeta(ago, '今日の市場') + '</article>';
+      '<h1 class="nf-h1">' + esc(c ? c.headline : '今日の市場') + '</h1>' + (sum ? '<p class="nf-sum">' + esc(sum) + '</p>' : '') + '</a>' + nfMeta(ago, eve ? '夕方の更新(日本)' : '今日の市場') + '</article>';
     // 要点: 何が起きたか(数字)・どうするか(規則)
-    h += '<section class="nf-facts">' + ['us', 'jp'].map(function (m) { return '<p class="what-l">' + (c ? dirPill(c[m] && c[m].direction) + ' ' : '') + '<b>' + MKT_NAME[m] + '</b>' + moveNums(m) + '</p>'; }).join('') + stratTiles() + '</section>';
+    h += '<section class="nf-facts">' + ['us', 'jp'].map(function (m) { return '<p class="what-l">' + dayPill(m, c) + ' <b>' + MKT_NAME[m] + '</b>' + moveNums(m) + '</p>'; }).join('') + stratTiles() + '</section>';
     h += '<section class="nf-more"><ul class="nf-list">' + feedItems(an, ago).filter(function (x) { return x.main; }).map(function (x) { return x.html; }).join('') + '</ul></section>';
     return h;
   }
@@ -976,6 +978,11 @@
     var s = (AN.signals || []).filter(function (x) { return x.id === id; })[0]; return s ? s.name : id;
   }
   function evChips(ev) { return ev && ev.length ? '<div class="ev">' + ev.slice(0, 6).map(function (e) { return /^N\d+$/.test(e) ? '<a class="ev-c" href="#why-news" data-news="' + e + '">' + esc(anName(e)) + '</a>' : '<span class="ev-c">' + esc(anName(e)) + '</span>'; }).join('') + '</div>' : ''; }
+  /* 夕方の更新(日本の部分を今日の取引で書き直したもの)が、今表示している日本の数字と同じ日か */
+  function eveningNow() {
+    var e = AN.ai && AN.ai.evening;
+    return !!(e && AN.asof && e.asof_jp === AN.asof.jp && AN.ai.chief);
+  }
   function dirPill(d) { return '<span class="pill ' + (d === '上昇' ? 'up' : d === '下落' ? 'down' : 'flat') + '">' + esc(d || 'もみ合い') + '</span>'; }
   function wpct(x, unit) { if (x == null) return '—'; return unit === 'bp' ? (x > 0 ? '+' : '') + Math.round(x) + 'bp' : (x > 0 ? '+' : '') + x.toFixed(2) + '%'; }
   function heatBg(z) { if (z == null) return 'var(--tile)'; var a = Math.min(Math.abs(z) / 2.5, 1) * 0.5 + 0.06; return z >= 0 ? 'rgba(95, 211, 160, ' + a.toFixed(2) + ')' : 'rgba(255, 127, 115, ' + a.toFixed(2) + ')'; }
@@ -1210,7 +1217,7 @@
 
   /* 今日の要点(ホームとなぜ動いたかで同じものを出す)。本文の用語は押すと用語集が開く */
   /* 指数の騰落(1日は上部の帯と同じ計算、5日は深掘り分析の特徴量) */
-  function moveNums(m) {
+  function moveVals(m) {
     var F = AN.features || {}, S = AN.strategy || {};
     var one = null, five = null;
     if (m === 'us') {
@@ -1222,20 +1229,30 @@
       one = f ? (f.prev ? (f.last / f.prev - 1) * 100 : f.c1) : null;
       five = f && f.c5;
     }
+    return [one, five];
+  }
+  /* その日の動きの札(2026-12-17: 夕方に日経平均 +2.99% の横に朝のAIの「下落」が出ていた)。札は表示している1日の数字から決める */
+  function dayPill(m, c) {
+    var one = moveVals(m)[0];
+    if (one == null) return c ? dirPill(c[m] && c[m].direction) : '';
+    return dirPill(one > 0.3 ? '上昇' : one < -0.3 ? '下落' : 'もみ合い');
+  }
+  function moveNums(m) {
+    var v = moveVals(m), one = v[0], five = v[1];
     var cell = function (lab, v) { return v == null ? '' : '<span class="mv"><span class="sub">' + lab + '</span> <b class="' + (v > 0 ? 'up' : v < 0 ? 'down' : '') + '">' + (v > 0 ? '+' : '') + Number(v).toFixed(2) + '%</b></span>'; };
     return cell('1日', one) + cell('5日', five);
   }
   function briefHTML(home) {
     var ai = AN.ai || {}, c = ai.chief, rc = c && c.root_cause && c.root_cause.summary ? c.root_cause : null, seen = {};
     var what = '<div><dt>何が起きたか</dt><dd>' + (c ? ['us', 'jp'].map(function (m) {
-      return '<p class="what-l">' + dirPill(c[m] && c[m].direction) + ' <b>' + MKT_NAME[m] + '</b>' + moveNums(m) + '<br><span>' + inline(firstS(c[m] && c[m].summary), seen) + '</span></p>';
+      return '<p class="what-l">' + dayPill(m, c) + ' <b>' + MKT_NAME[m] + '</b>' + moveNums(m) + '<br><span>' + inline(firstS(c[m] && c[m].summary), seen) + '</span></p>';
     }).join('') : ruleList((AN.rules && AN.rules.d1 || []).slice(0, 2))) + '</dd></div>';
     if (!home) {   // なぜ動いたかの先頭: 見出しと「何が起きたか」だけ(なぜ・どうするかは下の欄と需給の画面にある)
       return '<section class="brief ai-card"><h2>' + ico('target') + '今日の見出し' + (c ? '<span class="h-r sub">確信度 ' + esc(c.confidence) + '</span>' : '') + '</h2>' +
         (c ? '<p class="why-head">' + esc(c.headline) + '</p>' : '') + '<dl class="qa">' + what + '</dl></section>';
     }
     return '<section class="brief ai-card"><h2>' + ico('target') + '今日の要点' + (c ? '<span class="h-r sub">確信度 ' + esc(c.confidence) + '</span>' : '') + '</h2>' +
-      (ai.reused_from ? '<p class="notice">' + (/翌朝/.test(ai.reuse_reason || '') ? '米国の取引日が同じなので、' : 'AIの利用枠が足りなかったため、') + esc(ai.reused_from.slice(5, 16).replace('-', '/').replace('T', ' ')) + ' 時点のAIの見解を表示しています' + (ai.reused_asof && ai.reused_asof.jp && AN.asof && ai.reused_asof.jp !== AN.asof.jp ? '(日本は' + esc(mdDate(ai.reused_asof.jp)) + 'の終値までの見解)' : '') + '。数値・需給は最新です。</p>' : '') +
+      (ai.reused_from ? '<p class="notice">' + (/翌朝/.test(ai.reuse_reason || '') ? '米国の取引日が同じなので、' : 'AIの利用枠が足りなかったため、') + esc(ai.reused_from.slice(5, 16).replace('-', '/').replace('T', ' ')) + ' 時点のAIの見解を表示しています' + (eveningNow() ? '(見出しと日本は' + esc(mdDate(AN.asof.jp)) + 'の取引で夕方に書き直し)' : ai.reused_asof && ai.reused_asof.jp && AN.asof && ai.reused_asof.jp !== AN.asof.jp ? '(日本は' + esc(mdDate(ai.reused_asof.jp)) + 'の終値までの見解)' : '') + '。数値・需給は最新です。</p>' : '') +
       (c ? '<p class="why-head">' + esc(c.headline) + '</p>' : '<p class="notice">今日はAIの分析ができなかったため、データの自動判定を表示しています。</p>') +
       '<dl class="qa">' + what +
       '<div><dt>なぜ</dt><dd>' + (rc ? '<p>' + inline(rc.summary, seen) + ' <a href="#why">根本までたどる ›</a></p>' : ruleList((AN.rules && AN.rules.d5 || []).slice(0, 2))) + '</dd></div>' +
