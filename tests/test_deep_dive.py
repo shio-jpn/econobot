@@ -283,7 +283,8 @@ class PublishTest(unittest.TestCase):
              mock.patch.object(eb, "datetime") as dt:
             dt.now.return_value = NOW
             self.assertTrue(dd.publish_analysis({}, None, fetch=fetcher(rows), prev=prev))
-        call.assert_not_called()
+        # 7人の分析・チーフは呼ばない。日本の終値が新しい時だけ、夕方の日本の更新を1回試す(2026-12-17)。ここでは失敗して朝の見解のまま
+        self.assertLessEqual(call.call_count, 2)   # 1回(モデル2つまで)
         d = json.loads(put.call_args[0][1].decode())
         self.assertEqual(d["ai"]["chief"]["headline"], "朝の見立て")
         self.assertIn("翌朝", d["ai"]["reuse_reason"])
