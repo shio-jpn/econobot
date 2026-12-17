@@ -511,7 +511,7 @@
           var sug = ok ? 3 : jw.ok || jw.score >= 70 ? 2 : 1;
           $('#chk').innerHTML = ok ? '' : '<p class="small" style="margin:6px 0 0">あなた: <span class="diff"><span class="ng">' + esc(a2) + '</span></span>' +
             (jw.ok ? '<br><span class="muted">語は合っています。' + (cloze ? '穴埋めは例文に合う形（' + esc(answerText) + '）' : '単語の問題は原形（' + esc(w.en) + '）') + 'で答えます</span>' : '') + '</p>';
-          autoGrade(el, sug);
+          autoGrade(el, C.carryGrade(sug, c.lg));
         }
       } else if (!isNew && ex) speak(exSpoken, null, null, true);
     }
@@ -521,7 +521,7 @@
     el.querySelectorAll('.grades button').forEach(function (b) {
       b.onclick = function () {
         var g = +b.dataset.g;
-        S.cards[c.id] = C.adjustDue(C.review(c, g, now()), off());
+        S.cards[c.id] = C.adjustDue(C.review(c, g, now()), off()); S.cards[c.id].lg = g;   // 前回の評価を覚えておく(次の自動判定の基準)
         if (item.kind === 'new') log.newW++; else if (c.state === 'review') log.rev++;
         save([c.id]); route();
       };
@@ -624,7 +624,7 @@
         if (m.score >= 95 && Date.now() - t0 < 4000) sug = 4;
         $('#cmp').innerHTML = '<div class="diff">' + m.words.map(function (x) { return '<span class="' + (x.ok ? 'ok' : 'ng') + '">' + esc(x.w) + '</span>'; }).join('') + '</div>' +
           '<div class="muted small">一致 ' + m.score + '%' + (m.extra.length ? ' ・ 余分: ' + esc(m.extra.join(' ')) : '') + '</div>';
-        autoGrade(el, sug);
+        autoGrade(el, C.carryGrade(sug, c.lg));
       }
     }
     $('#show').onclick = show;
@@ -639,7 +639,7 @@
     };
     el.querySelectorAll('.grades button').forEach(function (b) {
       b.onclick = function () {
-        S.sent[c.id] = C.adjustDue(C.review(c, +b.dataset.g, now()), off());
+        S.sent[c.id] = C.adjustDue(C.review(c, +b.dataset.g, now()), off()); S.sent[c.id].lg = +b.dataset.g;
         if (item.kind === 'new') log.newS++; else log.sRev++;
         save(); route();
       };

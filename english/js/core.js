@@ -218,6 +218,15 @@
     if (/ie$/.test(w)) v.push(w.slice(0, -2) + 'ying');
     return v;
   }
+  /* 自動判定は、前回の自分の評価を基準にする(前回「簡単」だった語を、正解したのに「できた」に下げない)
+     sug: 今回の答えだけで決めた評価(3以上=正解 / 2=惜しい・形違い / 1=まったく違う)。last: 前回の評価
+     正解 → 前回のまま(前回より上なら上げる)。惜しい → 前回から1つ下げる。まったく違う → もう一度 */
+  function carryGrade(sug, last) {
+    if (!last) return sug;
+    if (sug >= 3) return Math.max(sug, last);
+    if (sug === 2) return Math.max(1, last - 1);
+    return 1;
+  }
   function judgeWord(base, exForm, said, cloze) {   // exForm: 例文の形(あれば)。cloze: 穴埋めの問題か
     var b = tokens(String(base).replace(/~|…/g, ' ')), x = exForm ? tokens(String(exForm).replace(/~|…/g, ' ')) : null, a = tokens(said), aj = a.join(' ');
     var ok = aj === b.join(' ') || (x && aj === x.join(' '));
@@ -255,7 +264,7 @@
   function gradeFromScore(score) { return score >= 95 ? 3 : score >= 75 ? 2 : 1; }
 
   var api = { DAY: DAY, STEPS: STEPS, MASTER_DAYS: MASTER_DAYS, PLAN: PLAN, PHASES: PHASES,
-    parseWords: parseWords, parseCsv: parseCsv, judgeWord: judgeWord, parseSentences: parseSentences, parseExamples: parseExamples, exParts: exParts, exPlain: exPlain, exAnswer: exAnswer,
+    parseWords: parseWords, parseCsv: parseCsv, judgeWord: judgeWord, carryGrade: carryGrade, parseSentences: parseSentences, parseExamples: parseExamples, exParts: exParts, exPlain: exPlain, exAnswer: exAnswer,
     newCard: newCard, review: review, missFactor: missFactor, markKnown: markKnown, preview: preview, fmtIvl: fmtIvl, wordLevel: wordLevel,
     dayIndex: dayIndex, startOfDay: startOfDay, isOff: isOff, studyDays: studyDays, adjustDue: adjustDue, newPerDay: newPerDay, estimateReviews: estimateReviews, phaseOf: phaseOf,
     tokens: tokens, diffWords: diffWords, bestMatch: bestMatch, gradeFromScore: gradeFromScore };
