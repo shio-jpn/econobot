@@ -110,4 +110,8 @@ test('単語の答え合わせ: 原形・例文の形・規則変化を、単語
   var o = C.judgeWord('oversleep', 'overslept', 'overslept', false); assert(o.ok && !o.exact); assert(C.judgeWord('oversleep', 'overslept', 'oversleep', false).exact);
   assert(C.judgeWord('save up', 'saving up', 'saving up', true).exact); o = C.judgeWord('save up', 'saving up', 'save up', true); assert(o.ok && !o.exact);
 });
+test('自動判定は前回の評価を基準に: 正解はそのまま/上げる、惜しいは1つ下げる、まったく違うはもう一度', function () {
+  assert.strictEqual(C.carryGrade(3, 4), 4); assert.strictEqual(C.carryGrade(3, 2), 3); assert.strictEqual(C.carryGrade(4, 3), 4); assert.strictEqual(C.carryGrade(3), 3);
+  assert.strictEqual(C.carryGrade(2, 4), 3); assert.strictEqual(C.carryGrade(2, 1), 1); assert.strictEqual(C.carryGrade(1, 4), 1);
+});
 console.log(n + ' tests passed');
