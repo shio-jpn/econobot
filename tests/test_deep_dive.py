@@ -283,7 +283,8 @@ class PublishTest(unittest.TestCase):
              mock.patch.object(eb, "datetime") as dt:
             dt.now.return_value = NOW
             self.assertTrue(dd.publish_analysis({}, None, fetch=fetcher(rows), prev=prev))
-        call.assert_not_called()
+        # 7人の分析・チーフは呼ばない。日本の終値が新しい時だけ、夕方の日本の更新を1回試す(2026-12-17)。ここでは失敗して朝の見解のまま
+        self.assertLessEqual(call.call_count, 2)   # 1回(モデル2つまで)
         d = json.loads(put.call_args[0][1].decode())
         self.assertEqual(d["ai"]["chief"]["headline"], "朝の見立て")
         self.assertIn("翌朝", d["ai"]["reuse_reason"])
@@ -907,3 +908,65 @@ class LastBarTest(unittest.TestCase):
 
 class SwingBar:
     BAR = {"date": "2026-12-16", "prev": 58000.0, "high": 58200.0, "low": 56608.0, "close": 58145.0}
+
+
+class EveningJpTest(unittest.TestCase):
+    """2026-12-17 Shio「夕方は変更しないのですか? 日経大幅高だと思います」: 夕方は日本の部分だけAI 1回で書き直す"""
+
+    def res(self, jp_asof="2026-12-17", evening=None):
+        ai = {"ok": True, "reused_from": "2026-12-17T08:01+09:00", "reused_asof": {"us": "2026-12-16", "jp": "2026-12-16"},
+              "chief": {"headline": "朝の見出し", "jp": {"direction": "下落", "summary": "朝の日本。", "causes": []},
+                        "us": {"direction": "上昇", "summary": "米国。", "causes": []}}}
+        if evening:
+            ai["evening"] = evening
+        return {"updated": "2026-12-17T17:31+09:00", "asof": {"us": "2026-12-16", "jp": jp_asof},
+                "features": {"^N225": {"c1": 2.99, "date": jp_asof, "group": "global", "name": "日経平均"}}, "signals": [], "ai": ai}
+
+    def run_eve(self, res, answer, hour=17):
+        from datetime import datetime
+        now = datetime(2026, 12, 17, hour, 31, tzinfo=eb.JST)
+        with mock.patch.object(dd, "_ask", return_value=answer) as ask, mock.patch.object(dd, "data_block", return_value="DATA"), \
+                mock.patch.object(dd, "allowed_numbers", return_value={"pct": [2.99], "bp": [], "x": [], "lvl": []}):
+            ok = dd.evening_jp(res, None, ["N1 (日本経済新聞, 2026-12-17) 日経平均は大幅反発 — AI・半導体株に好材料"], now=now)
+        return ok, ask
+
+    ANSWER = {"headline": "日経平均は大幅反発、半導体株に買い", "jp": {"direction": "上昇", "summary": "日経平均は2.99%上昇した。半導体株が買われた。",
+              "causes": [{"title": "半導体株の買い", "explain": "半導体株が買われた。", "weight": 100, "evidence": ["N1"]}]}}
+
+    def test_rewrites_jp_and_headline(self):
+        r = self.res()
+        ok, ask = self.run_eve(r, self.ANSWER)
+        self.assertTrue(ok)
+        c = r["ai"]["chief"]
+        self.assertEqual(c["headline"], "日経平均は大幅反発、半導体株に買い")
+        self.assertEqual(c["jp"]["direction"], "上昇")
+        self.assertIn("2.99%上昇", c["jp"]["summary"])
+        self.assertEqual(c["us"]["summary"], "米国。")
+        self.assertEqual(r["ai"]["evening"]["asof_jp"], "2026-12-17")
+        self.assertEqual(r["ai"]["evening"]["morning_headline"], "朝の見出し")
+        self.assertIn("今夜の米国の動きは使えない", ask.call_args[0][0])
+
+    def test_direction_follows_data(self):
+        r = self.res()
+        ans = dict(self.ANSWER, jp=dict(self.ANSWER["jp"], direction="下落"))
+        self.run_eve(r, ans)
+        self.assertEqual(r["ai"]["chief"]["jp"]["direction"], "上昇")
+
+    def test_skips_when_same_jp_day_or_done_or_before_close(self):
+        ok, ask = self.run_eve(self.res(jp_asof="2026-12-16"), self.ANSWER)
+        self.assertFalse(ok)
+        ok, _ = self.run_eve(self.res(evening={"asof_jp": "2026-12-17"}), self.ANSWER)
+        self.assertFalse(ok)
+        ok, _ = self.run_eve(self.res(), self.ANSWER, hour=12)
+        self.assertFalse(ok)
+        ask.assert_not_called()
+
+    def test_failure_keeps_morning(self):
+        r = self.res()
+        from datetime import datetime
+        with mock.patch.object(dd, "_ask", side_effect=RuntimeError("429")), mock.patch.object(dd, "data_block", return_value="DATA"), \
+                mock.patch.object(dd, "allowed_numbers", return_value={"pct": [], "bp": [], "x": [], "lvl": []}):
+            ok = dd.evening_jp(r, None, [], now=datetime(2026, 12, 17, 17, 31, tzinfo=eb.JST))
+        self.assertFalse(ok)
+        self.assertEqual(r["ai"]["chief"]["headline"], "朝の見出し")
+        self.assertNotIn("evening", r["ai"])
