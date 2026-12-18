@@ -386,6 +386,22 @@ class AccuracyTest(unittest.TestCase):
         c = dd.cross_checks(rows, close)
         self.assertFalse(c[0]["ok"])
 
+    def test_cross_check_allows_spy_ex_dividend_day(self):
+        # 2026-12-18(12月の第3金曜日): SPY +1.15% / 指数 +1.46% は配当落ちの分
+        rows = {"SPY": [("2026-12-17", 719.14), ("2026-12-18", 727.39)]}
+        close = {"^GSPC": [("2026-12-17", 7196.6), ("2026-12-18", 7301.33)]}
+        c = dd.cross_checks(rows, close)[0]
+        self.assertTrue(c["ok"])
+        self.assertIn("配当落ち", c["note"])
+        # 配当落ちでない日・向きが逆・差が大きすぎる時は今まで通り食い違いにする
+        rows2 = {"SPY": [("2026-12-16", 719.14), ("2026-12-17", 727.39)]}
+        close2 = {"^GSPC": [("2026-12-16", 7196.6), ("2026-12-17", 7301.33)]}
+        self.assertFalse(dd.cross_checks(rows2, close2)[0]["ok"])
+        close3 = {"^GSPC": [("2026-12-17", 7196.6), ("2026-12-18", 7350.0)]}
+        self.assertFalse(dd.cross_checks(rows, close3)[0]["ok"])
+        self.assertTrue(dd.spy_ex_div_day("2027-03-19"))
+        self.assertFalse(dd.spy_ex_div_day("2027-03-12"))
+
 
 class HeavyAndMoversTest(unittest.TestCase):
     def test_contribution_names_the_driver(self):
