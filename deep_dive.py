@@ -410,6 +410,16 @@ def fetch_all(fetch=None, now=None, sleep=time.sleep, waits=None, fetch_movers_f
     return {"rows": rows, "close": close, "quality": q, "movers": movers}
 
 
+def spy_ex_div_day(d):
+    """SPYの配当落ちの日(3・6・9・12月の第3金曜日)か。d は YYYY-MM-DD"""
+    from datetime import date
+    try:
+        x = date.fromisoformat(d)
+    except ValueError:
+        return False
+    return x.month % 3 == 0 and x.weekday() == 4 and 15 <= x.day <= 21
+
+
 def cross_checks(rows, close):
     """別の値と照らして、取得した値が正しいかを確かめる(同じ日の騰落の差が小さいこと)"""
     out = []
@@ -425,8 +435,12 @@ def cross_checks(rows, close):
         d = rows["SPY"][-1][0]
         a, b = day_chg(rows["SPY"], d), day_chg(close["^GSPC"], d)
         if a is not None and b is not None:
-            out.append({"name": "S&P 500 ETF(SPY)とS&P 500指数", "date": d, "a": round(a, 2), "b": round(b, 2),
-                        "ok": abs(a - b) <= 0.3})
+            c = {"name": "S&P 500 ETF(SPY)とS&P 500指数", "date": d, "a": round(a, 2), "b": round(b, 2),
+                 "ok": abs(a - b) <= 0.3}
+            # SPYは3・6・9・12月の第3金曜日が配当落ち(約0.3%)。Yahooが配当を反映するまで、その日だけSPYが指数より低く出る
+            if not c["ok"] and spy_ex_div_day(d) and 0 < b - a <= 0.6:
+                c["ok"], c["note"] = True, "SPYの配当落ちの日(差は配当の分)"
+            out.append(c)
     if "^TNX" in close:
         try:
             tr = dict(_eb().treasury_rows("10 Yr"))
