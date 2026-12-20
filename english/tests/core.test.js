@@ -65,7 +65,8 @@ test('逆算: (4000語 − 既知1500語) / 168日 ≒ 15語、遅れは上乗�
   assert.strictEqual(C.newPerDay({ day: 0, introduced: 0, plan: { target: 3000, known: 0 } }).n, 18);
   assert.strictEqual(C.newPerDay({ day: 100, introduced: 1000 }).n, 23);
   assert.strictEqual(C.newPerDay({ day: 100, introduced: 0 }).n, 35);
-  assert(C.newPerDay({ day: 0, introduced: 0, dueCount: 300 }).n < 10);
+  assert(C.newPerDay({ day: 0, introduced: 0, dueCount: 400 }).n < 10);
+  assert.strictEqual(C.newPerDay({ day: 0, introduced: 0, dueCount: 150 }).n, 15);   // ふつうの量の復習では新出を減らさない
   assert.strictEqual(C.newPerDay({ day: 170, introduced: 100 }).n, 0);
   assert.strictEqual(C.newPerDay({ day: 10, introduced: 2500 }).n, 0);
 });
@@ -113,5 +114,14 @@ test('単語の答え合わせ: 原形・例文の形・規則変化を、単語
 test('自動判定は前回の評価を基準に: 正解はそのまま/上げる、惜しいは1つ下げる、まったく違うはもう一度', function () {
   assert.strictEqual(C.carryGrade(3, 4), 4); assert.strictEqual(C.carryGrade(3, 2), 3); assert.strictEqual(C.carryGrade(4, 3), 4); assert.strictEqual(C.carryGrade(3), 3);
   assert.strictEqual(C.carryGrade(2, 4), 3); assert.strictEqual(C.carryGrade(2, 1), 1); assert.strictEqual(C.carryGrade(1, 4), 1);
+});
+test('遅れの取り戻し: 予定より遅れた分を約10学習日で取り戻す', function () {
+  var o = { plan: { target: 3500, known: 1500 }, totalDays: 120, day: 20 };
+  var a = C.newPerDay(Object.assign({ introduced: 170, doneDays: 10, remainDays: 110 }, o));   // 予定 167語 → 遅れなし
+  assert.strictEqual(a.behind, 0); assert.strictEqual(a.n, 17);
+  var b = C.newPerDay(Object.assign({ introduced: 87, doneDays: 10, remainDays: 110 }, o));    // 80語遅れ → 17 + 8 = 25
+  assert.strictEqual(b.behind, 80); assert.strictEqual(b.n, 25);
+  var c = C.newPerDay(Object.assign({ introduced: 0, doneDays: 30, remainDays: 90 }, o));      // 大きく遅れても上限 35語
+  assert.strictEqual(c.n, 35);
 });
 console.log(n + ' tests passed');

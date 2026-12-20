@@ -299,7 +299,8 @@
     var due = dueCards(endOfToday()).length;
     var t0 = C.startOfDay(now());
     return C.newPerDay({ day: today(), introduced: introducedCount() - L().newW, dueCount: due, plan: plan(),
-      remainDays: C.studyDays(t0, newEnd(), off()) + (offToday() ? 1 : 0) });   // 休みの日に開いた時は、その日も1日として数える
+      remainDays: C.studyDays(t0, newEnd(), off()) + (offToday() ? 1 : 0),
+      totalDays: Math.max(1, C.studyDays(S.start, newEnd(), off())), doneDays: C.studyDays(S.start, t0, off()) });   // 予定のペースと比べた遅れを出す   // 休みの日に開いた時は、その日も1日として数える
   }
   function unlockProduction() {    // 英→日 が3日以上の間隔に育った語に、日→英(言える・書ける)のカードを足す(1日40枚まで)
     var added = 0, t = now();
@@ -313,11 +314,15 @@
   function nextWordCard() {
     var t = now(), log = L(), q = quota();
     var due = dueCards(t);
-    if (due.length) return { card: due[0], kind: 'due' };
+    /* 新出を復習の後回しにしない: 復習4枚ごとに新しい語を1つ混ぜる。復習が多い日でも、電車の短い時間で新出が進む
+       (学習中で、さっき答えた1分・10分後のカードがある時は、そちらを先に出す。まだ一度も出していない日→英の追加分は復習と同じ扱い) */
+    var mixNew = log.newW < q.n && !due.some(function (c) { return c.state !== 'review' && c.last; }) && (log.since || 0) >= 4;
+    if (due.length && !mixNew) return { card: due[0], kind: 'due' };
     if (log.newW < q.n) {
       var w = WORDS.find(function (x) { return !S.cards[x.id + ':r']; });
       if (w) return { card: C.newCard(w.id + ':r', 'r', t), kind: 'new' };
     }
+    if (due.length) return { card: due[0], kind: 'due' };
     var soon = dueCards(t + 20 * 60000).filter(function (c) { return c.state !== 'review'; });   // 学習中のものは少し早めに出してよい
     if (soon.length) return { card: soon[0], kind: 'early' };
     return null;
@@ -407,7 +412,7 @@
     var sDone = log.newS + log.sRev > 0 && (!ns || ns.kind === 'early');
     var matDone = Object.keys(log.mat).length >= 4;
     var tasks = [
-      { href: '#words', done: wordsDone, t: '① 単語（間隔反復）', d: '新出 ' + log.newW + '/' + q.n + '語・残りの復習 ' + dueCards(endOfToday()).length + '枚 ・約' + est.minutes + '分' },
+      { href: '#words', done: wordsDone, t: '① 単語（間隔反復）', d: '新出 ' + log.newW + '/' + q.n + '語・残りの復習 ' + dueCards(endOfToday()).length + '枚 ・約' + Math.max(1, Math.round((dueCards(endOfToday()).length * 7 + Math.max(0, q.n - log.newW) * 20) / 60)) + '分' },   // 今日の実際の枚数から出す
       { href: '#flash', done: sDone, t: '② 瞬間英作文', d: '日本語を見て、2〜3秒で英語を' + (train() ? '口パクで言います' : '口に出します') + '（約10分・今日 ' + (log.newS + log.sRev) + '文）' },
       { href: '#material', done: matDone, t: '③ 今日の素材「' + pd.p.t + '」', d: '聞く → 音読 → シャドーイング → 書き写し → ディクテーション（約15分）' }
     ];
@@ -427,6 +432,8 @@
       '<div class="herotitle">' + (d + 1) + '日目</div><div class="herosub">' + esc(ph.name.split(': ')[1] || '') + '</div>' +
       '<div class="phase">' + C.PHASES.map(function (p, i) { return '<i class="' + (i < ph.index ? 'past' : i === ph.index ? 'now' : '') + '"></i>'; }).join('') + '</div>' +
       '<div class="kpi"><div><b>' + C.studyDays(now() + C.DAY, planEnd(), off()) + '</b><span>残りの学習日</span></div><div><b>' + streak() + '</b><span>日連続</span></div><div><b>' + lv[3] + '</b><span>完全習得の語</span></div></div></div>' +
+      (q.behind > 0 ? '<div class="note">📈 予定のペースより<b>' + q.behind + '語</b>遅れています。約2週間（10学習日）で取り戻すよう、今日の新出を<b>' + q.n + '語</b>にしています（毎日自動で調整）。' +
+        (sentQuota() > (+S.settings.sentNew || 5) ? '瞬間英作文も、遅れの分を足して今日は新しい文' + sentQuota() + '文です。' : '') + '</div>' : '') +
       (offToday() && !allDone ? '<div class="note">🌿 今日は休みの日です。やらなくても連続記録は途切れず、復習も次の学習日に回ります。時間がある時は、いつもどおり進められます。</div>' : '') +
       '<div class="card' + (allDone ? ' alldone' : '') + '"><h2>今日のメニュー <span class="muted small">' + doneN + '/' + tasks.length + '</span></h2>' +
       (allDone ? '<div class="donebanner">🏆 今日のメニューはすべて完了しました。お疲れさまでした！</div><a class="nextgo ghost" href="#listen">🎧 時間があれば、耳で復習 ›</a>' : '<a class="nextgo" href="' + nextT.href + '">▶ 次をやる: ' + esc(nextT.t.replace(/^[①-⑳]\s*/, '')) + '</a>') +
@@ -522,7 +529,7 @@
       b.onclick = function () {
         var g = +b.dataset.g;
         S.cards[c.id] = C.adjustDue(C.review(c, g, now()), off()); S.cards[c.id].lg = g;   // 前回の評価を覚えておく(次の自動判定の基準)
-        if (item.kind === 'new') log.newW++; else if (c.state === 'review') log.rev++;
+        if (item.kind === 'new') { log.newW++; log.since = 0; } else { log.since = (log.since || 0) + 1; if (c.state === 'review') log.rev++; }   // since: 前の新出から何枚答えたか
         save([c.id]); route();
       };
     });
@@ -573,11 +580,17 @@
   }
 
   /* ---------- 瞬間英作文 ---------- */
+  // 1日の新しい文: 設定の数(既定5) + 遅れの取り戻し分(学習日×設定数より少ない時、1日あと5文まで)
+  function sentQuota() {
+    var per = +S.settings.sentNew || 5, log = L();
+    var done = Object.keys(S.sent).length - log.newS, want = per * C.studyDays(S.start, C.startOfDay(now()), off());
+    return per + Math.min(per, Math.max(0, want - done));
+  }
   function nextSentence() {
     var t = now(), log = L(), ph = C.phaseOf(Math.max(0, today()));
     var due = Object.keys(S.sent).map(function (k) { return S.sent[k]; }).filter(function (c) { return c.due <= t && SMAP[c.id]; }).sort(function (a, b) { return a.due - b.due; });
     if (due.length) return { card: due[0], kind: 'due' };
-    if (log.newS < (+S.settings.sentNew || 5)) {
+    if (log.newS < sentQuota()) {
       var s = SENTS.find(function (x) { return !S.sent[x.id] && x.g <= ph.grammar[1]; });
       if (s) return { card: C.newCard(s.id, 's', t), kind: 'new' };
     }
@@ -589,7 +602,7 @@
   views.flash = function (el) {
     clearInterval(timerH);
     var item = nextSentence(), log = L();
-    var head = '<div class="row muted small"><span class="grow">今日 ' + (log.newS + log.sRev) + '文 ・ 新しい型 ' + log.newS + '/' + S.settings.sentNew + '</span><a href="#flash/types">型の一覧</a></div>';
+    var head = '<div class="row muted small"><span class="grow">今日 ' + (log.newS + log.sRev) + '文 ・ 新しい型 ' + log.newS + '/' + sentQuota() + '</span><a href="#flash/types">型の一覧</a></div>';
     if ((location.hash || '').indexOf('/types') > 0) return sentTypes(el);
     if (!item) {
       el.innerHTML = head + '<div class="card flash"><div class="mid">今日の瞬間英作文は終わりです</div><p class="muted">同じ文を、反射で言えるようになるまで何度も繰り返します。<br>明日また出題されます。</p><button id="more">あと5文練習する</button></div>';
