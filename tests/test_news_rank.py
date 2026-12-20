@@ -495,3 +495,38 @@ class SwingNewsTest(unittest.TestCase):
     def test_text_when_low_above_prev(self):
         sw = R.swing_of("^SOX", {"date": "2026-12-16", "prev": 100, "high": 106.2, "low": 102.51, "close": 106})
         self.assertIn("上げ幅が一時+2.51%まで縮んだ後", R.swing_text(sw))
+
+
+class SenateExportControlsTest(unittest.TestCase):
+    """2026-12-21: 週末の米上院の対中AI半導体輸出規制法案の可決が「重要な出来事」から漏れた"""
+    ARTS = [
+        {"title": "Prediction market odds of Lutnick leaving Commerce fall after Senate hearing", "source": "CNBC"},
+        {"title": "Chips Export Controls Pass Senate, Head to House for Votes", "source": "Bloomberg"},
+        {"title": "Senate approves AI chip export control bills amid Nvidia scandal, sends to House", "source": "CNBC"},
+        {"title": "Chip Export Controls Aimed at China Pass US Senate", "source": "Bloomberg.com"},
+        {"title": "US Senate passes export-control legislation amid Nvidia concerns", "source": "Reuters"},
+        {"title": "US Senate bans sexual relations between members and staff", "source": "Reuters"},
+    ]
+
+    def test_congress_name_is_not_a_shared_event(self):
+        self.assertNotIn("senate", R._proper(self.ARTS[1]))
+
+    def test_plural_forms_match(self):
+        self.assertEqual(R._stem("chips"), "chip")
+        self.assertEqual(R._stem("controls"), "control")
+        self.assertEqual(R._stem("passes"), "pass")
+        self.assertEqual(R._stem("class"), "class")
+        cov = R.coverage(self.ARTS)
+        self.assertGreaterEqual(cov[1], 3)    # 同じ出来事を3社以上が報道
+        self.assertLessEqual(cov[5], 2)       # 上院の別の話題は同じ出来事にしない
+
+    def test_passage_is_a_key_event_once(self):
+        ranked = R.rank([dict(a) for a in self.ARTS])
+        keys = [k["title"] for k in R.key_events(ranked)]
+        exp = [t for t in keys if "xport" in t]
+        self.assertEqual(len(exp), 1, keys)
+
+    def test_roundup_is_soft(self):
+        self.assertTrue(R.is_soft({"title": "米半導体輸出規制、爆発工場はロシア攻撃候補、27年も中国株期待－今朝の5本"}))
+        self.assertTrue(R.is_soft({"title": "Five things you need to know to start your day"}))
+        self.assertFalse(R.is_soft({"title": "米上院、先端AI半導体の輸出規制強化法案を可決－下院は21日審議へ"}))

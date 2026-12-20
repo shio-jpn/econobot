@@ -465,9 +465,18 @@ _STOP = {"the", "and", "for", "with", "from", "that", "this", "after", "amid", "
          "have", "will", "says", "said", "new", "how", "why", "what", "as", "on", "of", "in", "to", "a", "an", "is", "at", "by"}
 
 
+def _stem(w):
+    """英語の複数形・三単現の s をそろえる(「Chips Export Controls」と「chip export control bills」を同じ語にする)"""
+    if len(w) <= 4 or w.endswith("ss") or w[-1] != "s":
+        return w
+    if w.endswith(("sses", "xes", "zes", "ches", "shes")):
+        return w[:-2]
+    return w[:-1]
+
+
 def _tokens(a):
     t = re.sub(r"\s+-\s+[^-]+$", "", str(a.get("title") or "")).lower()
-    words = {w for w in re.findall(r"[a-z0-9$]{3,}", t) if w not in _STOP}
+    words = {_stem(w) for w in re.findall(r"[a-z0-9$]{3,}", t) if w not in _STOP}
     ja = re.sub(r"[^ぁ-んァ-ヶ一-龠ー]", "", t)
     words |= {ja[i:i + 2] for i in range(len(ja) - 1)}
     return words
@@ -547,6 +556,8 @@ _SOFT = re.compile(
     r"\bsees? (?:opportunit|value|upside|bargains?)|\bfavou?rite\b|\bstocks? to (?:buy|watch|own|sell)\b|\btop picks?\b|"
     r"\bshould you\b|\bis (?:it )?(?:a good )?time to\b|\bhere['’]s (?:why|what|how)\b|\bwhat to (?:know|watch|expect)\b|"
     r"\bbuy the dip\b|\bis emerging as\b|\bstocks? that explain\b|\bprice target\b|\b(?:buy|sell|hold|outperform|overweight|underweight) rating\b|\b(?:upgrade[sd]?|downgrade[sd]?)\b|\bbiggest moves?\b|\bstocks making\b|\bmovers?\b.*\b(?:today|midday|premarket|after hours)\b|\bopinion\b|\bcolumn\b|\bpodcast\b|\bwatch:|\bvideo\b|"
+    # 複数の話題をまとめた記事(1本で別々の出来事を含むため、要約が話題を取り違える。2026-12-21 「米半導体輸出規制、爆発工場はロシア攻撃候補、27年も中国株期待－今朝の5本」が「米半導体輸出規制、中国株への影響懸念」と要約された)
+    r"今朝の\d+本|今週の\d+本|\b(?:five|5|three|3|four|4|six|6) things (?:to know|you need)|\bthings to know\b|\b(?:morning|evening) briefing\b|"
     r"注目銘柄|狙い目|買い場|有望株|コラム|【(?:動画|解説|特集)|目標株価|格上げ|格下げ|買い推奨|投資判断",
     re.IGNORECASE,
 )
@@ -566,7 +577,7 @@ def key_events(ranked, n=KEY_MAX, targets=None):
     """必ず検討させる出来事: 点が高く、動いた対象に触れているか・3社以上が報じたか・値動きから探した記事。見方・特集の記事は除く。
     同じ出来事(珍しい固有名詞を共有する)は1つだけ"""
     common = {x.lower() for t in targets or [] for x in t.get("names") or []}
-    out, used, used_hits, stocks = [], set(), set(), 0
+    out, used, used_hits, stocks, used_toks = [], set(), set(), 0, []
     for a in ranked:
         if len(out) >= n:
             break
@@ -575,14 +586,16 @@ def key_events(ranked, n=KEY_MAX, targets=None):
         p, h = _proper(a) - common, set(a.get("hits") or [])
         # 動いた銘柄の名前は固有名詞の比較から除くため、同じ銘柄の記事は「動いた対象」で同じ出来事とみなす
         # (2026-12-12: ブロードコムの記事2本が両方入り、ニュース欄に同じ要約が2回並んだ)
-        if (p & used) or (h and h <= used_hits):
-            continue
+        tk = _tokens(a)
+        if (p & used) or (h and h <= used_hits) or any(tk and t and len(tk & t) / len(tk | t) >= 0.35 for t in used_toks):
+            continue   # 見出しの重なりが大きい記事も同じ出来事(2026-12-21 上院の輸出規制法案の可決を Bloomberg と CNBC が報道)
         single = bool(h) and level_of(h, targets) == 0 and not is_market_wide(a)
         if single and stocks >= KEY_STOCKS:   # 個別銘柄だけの出来事は2つまで(大きい枠の出来事の場所を取らないように)
             continue
         stocks += single
         used |= p
         used_hits |= h
+        used_toks.append(tk)
         out.append(a)
     return out
 
@@ -623,7 +636,11 @@ _GENERIC_CAPS = {"stocks", "stock", "shares", "wall", "street", "fed", "ai", "us
                  "here", "this", "these", "why", "how", "what", "when", "where", "who", "will", "can", "could", "should", "would",
                  "is", "are", "the", "a", "an", "as", "in", "on", "after", "before", "more", "most", "new", "big", "top", "first",
                  "global", "world", "economy", "investors", "traders", "bank", "banks", "china", "japan", "europe", "european",
-                 "american", "trump", "biden", "white", "house", "federal", "reserve", "treasury", "dollar", "oil", "gold"}
+                 "american", "trump", "biden", "white", "house", "federal", "reserve", "treasury", "dollar", "oil", "gold",
+                 # 議会・役所の名前は別々の出来事でも共有する(2026-12-21 「Lutnick ... after Senate hearing」と
+                 # 「Chips Export Controls Pass Senate」が同じ出来事とされ、上院の対中半導体規制法案の可決が重要な出来事から漏れた)
+                 "senate", "congress", "lawmakers", "commerce", "parliament", "government", "administration", "court",
+                 "committee", "department", "ministry", "state", "states"}
 
 
 def distinct_words(a):
