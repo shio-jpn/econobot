@@ -432,7 +432,7 @@
       '<div class="herotitle">' + (d + 1) + '日目</div><div class="herosub">' + esc(ph.name.split(': ')[1] || '') + '</div>' +
       '<div class="phase">' + C.PHASES.map(function (p, i) { return '<i class="' + (i < ph.index ? 'past' : i === ph.index ? 'now' : '') + '"></i>'; }).join('') + '</div>' +
       '<div class="kpi"><div><b>' + C.studyDays(now() + C.DAY, planEnd(), off()) + '</b><span>残りの学習日</span></div><div><b>' + streak() + '</b><span>日連続</span></div><div><b>' + lv[3] + '</b><span>完全習得の語</span></div></div></div>' +
-      (q.behind > 0 ? '<div class="note">📈 予定のペースより<b>' + q.behind + '語</b>遅れています。約2週間（10学習日）で取り戻すよう、今日の新出を<b>' + q.n + '語</b>にしています（毎日自動で調整）。' +
+      (q.behind > 0 ? '<div class="note">📈 予定のペースより<b>' + q.behind + '語</b>遅れています。約1週間（5学習日）で取り戻すよう、今日の新出を<b>' + q.n + '語</b>にしています（毎日自動で調整）。' +
         (sentQuota() > (+S.settings.sentNew || 5) ? '瞬間英作文も、遅れの分を足して今日は新しい文' + sentQuota() + '文です。' : '') + '</div>' : '') +
       (offToday() && !allDone ? '<div class="note">🌿 今日は休みの日です。やらなくても連続記録は途切れず、復習も次の学習日に回ります。時間がある時は、いつもどおり進められます。</div>' : '') +
       '<div class="card' + (allDone ? ' alldone' : '') + '"><h2>今日のメニュー <span class="muted small">' + doneN + '/' + tasks.length + '</span></h2>' +
