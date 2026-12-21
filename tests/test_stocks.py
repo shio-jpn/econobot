@@ -308,3 +308,29 @@ class DeriveTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OccFallbackTest(unittest.TestCase):
+    """2026-12-22: Nasdaqが返事をしない日はOCCに切り替え、切り替えの前に失敗したSPYなども取り直す"""
+
+    def test_switch_and_retry_first_symbols(self):
+        from datetime import datetime as _dt
+        txt = ("SYM   \t\t2027\t01\t15\t95\t000\tC P \t100\t900\t1\n"
+               "SYM   \t\t2027\t01\t15\t105\t000\tC P \t1200\t50\t1\n")
+        syms = ["SPY", "QQQ", "IWM", "AAPL"]
+        st = {s: {"mkt": "us", "etf": s != "AAPL", "ind": {"last": 100.0, "vol20": 25.0}} for s in syms}
+
+        def chart(sym, rng="2y"):
+            return {}, [["2026-12-21", 20, 20, 20, 20.0, 0]]
+
+        def nasdaq(u):
+            raise TimeoutError("timed out")
+
+        def occ(u):
+            return txt.replace("SYM", u.rsplit("=", 1)[1])
+        S.add_options(st, {}, {}, {}, chart=chart, now=_dt(2026, 12, 22, 7, 40, tzinfo=S.JST), opt_get=nasdaq, occ_get=occ, sleep=0)
+        for s in syms:
+            self.assertEqual(st[s]["opt"]["src"], "OCC", s)
+        self.assertEqual(st["SPY"]["opt"]["near"]["src"], "VIX")
+        self.assertIsNone(st["AAPL"]["opt"]["near"])
+        self.assertEqual(st["AAPL"]["opt"]["put_wall"], 95)
