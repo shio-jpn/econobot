@@ -665,6 +665,9 @@
         x[1] + 'は' + lv + '(前日比 ' + ch + '、5日 ' + (bp ? (f.c5 > 0 ? '+' : '') + Math.round(f.c5 || 0) + 'bp' : pctS(f.c5)) + ')', ago, 'データ ・ 金利・為替・商品'));
     });
     // この先の予想と日程
+    var dl = AN && AN.track && AN.track.day && AN.track.day.latest;
+    if (dl) add(['cal', 'jp'], true, nfItem('outlook', '<div class="nf-th ' + (dl.gap > 0 ? 'up' : 'down') + '"><b>' + (dl.gap > 0 ? '↗' : '↘') + ' ' + sgnN(dl.gap, 2, '%') + '</b><span>今日の日経平均</span></div>',
+      'シカゴの日経平均先物は' + yenR(dl.fut) + '(前の日の終値より ' + sgnN(dl.gap, 2, '%') + ')。今日の日経平均は「' + dl.dir + '」の見込み(過去19年、この差の日は約' + dl.hist + '%当たった)', ago, 'この先 ・ 今日の向き'));
     if (c && c.forecast && (c.forecast.us || c.forecast.jp)) {
       var f = c.forecast, ar = function (d) { return d === '上昇' ? '↗' : d === '下落' ? '↘' : '→'; };
       add(['cal', 'us', 'jp'], true, nfItem('outlook', '<div class="nf-th"><b>' + ar(f.us && f.us.dir) + ' ' + ar(f.jp && f.jp.dir) + '</b><span>5営業日の予想 米・日</span></div>',
@@ -924,8 +927,28 @@
     ['流動性', 'マクロ投資家', 'FRBの総資産と金融環境指数。お金の量と借りやすさ。'],
     ['ドル', 'グローバルマクロ', 'ドル指数。強すぎるドルは世界のリスク資産の重し。']
   ];
+  /* 2026-12-21: 今日の日経平均の向き。シカゴの日経平均先物と前の日の終値の差(過去19年で翌日の向きが約78%当たる) */
+  function yenR(x) { return x == null ? '—' : Math.round(x).toLocaleString() + '円'; }
+  function dayHTML() {
+    var d = AN && AN.track && AN.track.day;
+    if (!d || (!d.latest && !(d.recent && d.recent.length))) return '';
+    var L = d.latest, r = d.recent && d.recent[0], h = '';
+    if (L) h += '<p>' + dirPill(L.dir) + ' シカゴの日経平均先物 <strong>' + yenR(L.fut) + '</strong> は、' + esc(mdDate(L.base_date)) + 'の日経平均の終値 ' + yenR(L.base_close) + ' より <strong class="' + (L.gap > 0 ? 'up' : 'down') + '">' + sgnN(L.gap, 2, '%') + '</strong></p>' +
+      '<p class="sub">過去19年(2008〜2026年)、先物の差がこの大きさの日は、その日の日経平均の終値の向きが約' + L.hist + '%当たりました(全体では約' + d.hist + '%。差が1%以上なら約9割)。差が小さい日は外れることも多い目安です。</p>';
+    else if (r) h += '<p>' + esc(mdDate(r.eval_date)) + 'の日経平均 <strong class="' + (r.ret1 > 0 ? 'up' : 'down') + '">' + sgnN(r.ret1, 2, '%') + '</strong> ・ 朝の予想「' + esc(r.dir) + '」(先物の差 ' + sgnN(r.gap, 2, '%') + ')は <strong>' + (r.hit ? '的中' : '外れ') + '</strong></p><p class="sub">次の予想は明日の朝(日本の取引の前)に出ます。</p>';
+    if (d.n) h += '<p class="sub">これまで ' + d.hit + ' / ' + d.n + ' 的中(' + d.pct + '%)</p>';
+    return '<section class="brief ai-card"><h2>' + ico('target') + '今日の日経平均の向き<a class="h-r" href="#track">答え合わせ ›</a></h2>' + h + '</section>';
+  }
+  function dayTrackHTML(s) {
+    var d = s && s.day;
+    if (!d) return '';
+    var rows = (d.recent || []).map(function (x) { return '<tr><td class="l">' + esc(mdDate(x.eval_date)) + '</td><td>' + (x.gap > 0 ? '↗ ' : '↘ ') + sgnN(x.gap, 2, '%') + '</td><td class="' + (x.ret1 > 0 ? 'up' : 'down') + '">' + sgnN(x.ret1, 2, '%') + (x.hit ? ' ○' : ' ×') + '</td></tr>'; }).join('');
+    return '<section class="brief"><h2>' + ico('target') + '今日の日経平均の向き(先物から)</h2><div class="kstrip">' + rateTile('これまで', d) + rateTile('先物の差が1%以上', d.big && d.big.n ? {n: d.big.n, hit: d.big.hit, pct: Math.round(100 * d.big.hit / d.big.n)} : null) + '<div class="kv"><span class="kv-n">過去19年の検証</span><strong class="kv-v">' + d.hist + '%</strong><span class="kv-c">4628日</span></div></div>' +
+      (rows ? '<div class="table-wrap"><table class="num"><thead><tr><th class="l">日</th><th>先物の差</th><th>日経平均</th></tr></thead><tbody>' + rows + '</tbody></table></div>' : '<p class="sub">まだ採点した日はありません。</p>') +
+      '<p class="sub">○は的中、×は外れ。朝8時、シカゴの日経平均先物(円建て)の最後の値を前の日の日経平均の終値と比べ、上なら「上昇」、下なら「下落」と予想し、その日の終値で採点します。先物には前夜の米国株・為替・夜の間のニュースがまとめて映るため、2008〜2026年の検証では約78%当たりました(前夜のS&amp;P 500の向きだけでは約66%)。</p></section>';
+  }
   function aheadHTML() {
-    var c = AN && AN.ai && AN.ai.chief, h = '';
+    var c = AN && AN.ai && AN.ai.chief, h = dayHTML();
     if (c && c.forecast && (c.forecast.us || c.forecast.jp)) h += '<section class="brief ai-card"><h2>' + ico('target') + '次の5営業日の予想<a class="h-r" href="#track">答え合わせ ›</a></h2><dl class="qa">' + ['us', 'jp'].filter(function (m) { return c.forecast[m]; }).map(function (m) { return '<div><dt>' + MKT_NAME[m] + '</dt><dd><p>' + dirPill(c.forecast[m].dir) + '</p><p>' + fcReason(c.forecast[m]) + '</p>' + fcNote(c.forecast[m]) + '</dd></div>'; }).join('') + '</dl>' + (AN.track ? trackMini(AN.track) : '') + '</section>';
     if (c) {
       h += '<section><h2>' + ico('compass') + '見通し(深掘り分析)</h2><div class="dash"><div class="span-6"><h3 class="mini-h">数日〜2週間</h3><p>' + esc(c.outlook_short) + '</p><h3 class="mini-h">1〜3か月</h3><p>' + esc(c.outlook_mid) + '</p></div>' +
@@ -1192,8 +1215,9 @@
     var items = (TRK && TRK.items) || [], s = (TRK && TRK.summary) || {};
     if (!items.length) return h + '<section><h2>' + ico('redo') + 'まだ記録がありません</h2><p>次の分析から予想の保存が始まり、5営業日後に最初の採点が出ます。採点は、5営業日後の終値の騰落が「もみ合いの幅」(ふだんの1日の値動き × √5 × 0.25)を超えたかで判定します。</p></section>';
     var bm = s.by_market || {}, bc = s.by_conf || {};
+    h += dayTrackHTML(s);
     h += '<section class="brief"><h2>' + ico('target') + '予想の成績</h2><div class="kstrip">' + rateTile('全体', s.all) + rateTile('米国(S&P 500)', bm.us) + rateTile('日本(日経平均)', bm.jp) + rateTile('直近20件', s.recent20) + rateTile('確信度「高」', bc['高']) + '</div>' +
-      (s.ai_only && s.ai_only.n ? '<div class="kstrip">' + rateTile('補正前のAIだけ', s.ai_only) + rateTile('統計だけ', s.prior_only) + (s.carry_only && s.carry_only.n ? rateTile('前夜の米国だけ', s.carry_only) : '') + '</div><p class="sub">12/8から、AIの見立てを過去25年の同じ形の相場の統計で補正して予想にしています。12/15からは、日本の予想で前夜の米国の動きの持ち越し分(S&amp;P 500 × 0.6)が、もみ合いの幅を超えた時はその向きを答えます(過去19年の検証で的中率が上がったため)。補正前のAIだけ・統計だけ・前夜の米国だけで答えた場合の成績も比べています。</p>' : '') +
+      (s.ai_only && s.ai_only.n ? '<div class="kstrip">' + rateTile('補正前のAIだけ', s.ai_only) + rateTile('統計だけ', s.prior_only) + (s.carry_only && s.carry_only.n ? rateTile('前夜の米国だけ', s.carry_only) : '') + '</div><p class="sub">12/8から、AIの見立てを過去25年の同じ形の相場の統計で補正して予想にしています。12/15からは、日本の予想で前夜の米国の動きの持ち越し分(S&amp;P 500 × 0.6)が、もみ合いの幅を超えた時はその向きを答えます(過去19年の検証で的中率が上がったため)。12/21からは、シカゴの日経平均先物と前の日の終値の差が、もみ合いの幅を下回った時は「下落」、それ以外は「上昇」と答えます(過去19年の検証で5営業日後の的中が 47% → 53%、19年すべてで上回ったため)。補正前のAIだけ・統計だけ・前夜の米国だけで答えた場合の成績も比べています。</p>' : '') +
       baseHTML(s) + benchHTML(s) +
       (s.kinds && Object.keys(s.kinds).length ? '<p class="sub">結果の内訳: ' + Object.keys(s.kinds).map(function (k) { return esc(k) + ' ' + s.kinds[k]; }).join(' ・ ') + '</p>' : '') + '</section>';
     if (s.lessons && s.lessons.length) h += '<section><h2>' + ico('book') + '次の分析に渡している教訓</h2><ul class="lessons">' + s.lessons.map(function (l) { return '<li><span class="pill ' + (l.hit ? 'up' : 'down') + '">' + (l.hit ? '的中' : '外れ') + '</span> ' + esc(l.lesson) + ' <span class="sub">(' + esc(mdDate(l.date)) + ' ' + esc(MKT_NAME[l.market] || '') + ')</span></li>'; }).join('') + '</ul></section>';

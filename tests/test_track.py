@@ -317,3 +317,68 @@ class CarryTest(unittest.TestCase):
         tr = T.empty()
         tr["items"].append({"carry": {"dir": "下落"}, "actual": "下落", "status": "evaluated", "hit": True, "market": "jp", "base_date": "2026-01-01", "eval_date": "2026-01-08", "carry_hit": True})
         self.assertEqual(T.summary(tr)["carry_only"], {"n": 1, "hit": 1, "pct": 100})
+
+
+class FuturesTest(unittest.TestCase):
+    """2026-12-21: シカゴの日経平均先物の乖離で、今日の向きと日本の5日予想を決める"""
+
+    def closes(self, fut, t=None):
+        cl = CarryTest.closes(0.3)
+        last = cl["jp"][-1][0]
+        cl["fut"] = (t or f"{(date.fromisoformat(last) + timedelta(days=1)).isoformat()}T22:00", fut)
+        return cl, cl["jp"][-1][1]
+
+    def test_gap_and_hit_rate(self):
+        cl, base = self.closes(0)
+        cl["fut"] = (cl["fut"][0], base * 1.012)
+        fg = T.fut_gap(cl)
+        self.assertEqual(fg["dir"], "上昇")
+        self.assertAlmostEqual(fg["gap"], 1.2)
+        self.assertEqual(fg["hist"], 90)
+        self.assertEqual(T.fut_hit(-0.1), 59)
+
+    def test_futures_before_jp_close_is_ignored(self):
+        cl, base = self.closes(0)
+        cl["fut"] = (f"{cl['jp'][-1][0]}T05:00", base * 1.02)   # 日本の引けより前の値
+        self.assertIsNone(T.fut_gap(cl))
+
+    def test_futures_drive_jp_five_day(self):
+        cl, base = self.closes(0)
+        cl["fut"] = (cl["fut"][0], base * 0.97)
+        cy = T.carry(cl)
+        self.assertEqual((cy["how"], cy["dir"]), ("fut", "下落"))
+        cl["fut"] = (cl["fut"][0], base * 1.001)     # 幅の内側は上昇
+        self.assertEqual(T.carry(cl)["dir"], "上昇")
+        res = {"ai": {"chief": {"confidence": "中", "forecast": {"jp": {"dir": "もみ合い"}}}}}
+        T.adjust(res, cl)
+        self.assertEqual(res["ai"]["chief"]["forecast"]["jp"]["dir"], "上昇")
+        self.assertIn("シカゴの日経平均先物", T.carry_line(cl))
+
+    def test_record_and_evaluate_day(self):
+        cl, base = self.closes(0)
+        cl["fut"] = (cl["fut"][0], base * 0.99)
+        tr = T.empty()
+        self.assertEqual(T.record_day(tr, cl, "2026-03-22T08:00+09:00"), 1)
+        self.assertEqual(T.record_day(tr, cl, "2026-03-22T08:05+09:00"), 1)   # 同じ日は置き換え
+        self.assertEqual(len(tr["days"]), 1)
+        self.assertEqual(T.evaluate_days(tr, cl), 0)      # 次の終値がまだ無い
+        nxt = (date.fromisoformat(cl["jp"][-1][0]) + timedelta(days=1)).isoformat()
+        cl["jp"] = cl["jp"] + [(nxt, base * 0.995)]
+        self.assertEqual(T.evaluate_days(tr, cl), 1)
+        d = tr["days"][0]
+        self.assertTrue(d["hit"])
+        self.assertEqual(d["actual"], "下落")
+        s = T.summary(tr)["day"]
+        self.assertEqual((s["n"], s["hit"], s["hist"]), (1, 1, 78))
+
+
+class FetchFutTest(unittest.TestCase):
+    def test_uses_last_bar_before_cme_close(self):
+        import deep_dive as dd
+        from datetime import datetime, timezone
+        now = datetime(2026, 12, 21, 23, 5, tzinfo=timezone.utc)   # 12/22 8:05 JST
+        ts = [int(datetime(2026, 12, 21, h, 0, tzinfo=timezone.utc).timestamp()) for h in (20, 21, 22)]
+        ts.append(int(datetime(2026, 12, 21, 23, 0, tzinfo=timezone.utc).timestamp()))
+        j = {"timestamp": ts, "indicators": {"quote": [{"close": [61000.0, 61100.0, None, 61500.0]}]}}
+        t, v = dd.fetch_fut(now, get=lambda s, h: j)
+        self.assertEqual((t, v), ("2026-12-21T22:00", 61100.0))   # 再開後(23:00)の値は使わない

@@ -74,6 +74,7 @@ _WR = mock.patch.object(dd, "fetch_wraps", return_value=[])   # 市場の総括�
 _VC = mock.patch("verify.check", return_value=[])         # 方向の裏取りは VerifyTest で確かめる
 _HN = mock.patch.object(dd, "fetch_hunt_news", return_value=[])   # 値動きからのニュース検索は取りに行かない
 _SW = mock.patch.object(dd, "fetch_swings", return_value=[])   # 日中の値動きは取りに行かない
+_FU = mock.patch.object(dd, "fetch_fut", return_value=None)   # 日経平均先物は取りに行かない
 
 
 def setUpModule():
@@ -82,6 +83,7 @@ def setUpModule():
     _WR.start()
     _HN.start()
     _SW.start()
+    _FU.start()
     _VC.start()
 
 
@@ -91,6 +93,7 @@ def tearDownModule():
     _WR.stop()
     _HN.stop()
     _SW.stop()
+    _FU.stop()
     _VC.stop()
 
 

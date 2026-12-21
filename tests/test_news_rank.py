@@ -11,14 +11,17 @@ os.environ.setdefault("GEMINI_API_KEY", "x")
 import news_rank as R  # noqa: E402
 import deep_dive as _dd_sw  # noqa: E402
 _SW = mock.patch.object(_dd_sw, "fetch_swings", return_value=[])   # 日中の値動きは取りに行かない
+_FU = mock.patch.object(_dd_sw, "fetch_fut", return_value=None)   # 日経平均先物は取りに行かない
 
 
 def setUpModule():
     _SW.start()
+    _FU.start()
 
 
 def tearDownModule():
     _SW.stop()
+    _FU.stop()
 
 MOVERS = [
     {"sym": "URI", "name": "United Rentals, Inc.", "chg": -10.24, "cap_b": 65, "earnings": False, "list": "day_losers"},
