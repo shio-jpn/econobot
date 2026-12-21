@@ -67,6 +67,50 @@ class NasdaqTest(unittest.TestCase):
             O.parse_nasdaq({"data": {"table": {"rows": []}}})
 
 
+OCC_TXT = """Series Search Results for SPY
+
+\t\tSeries/contract\t\tStrike\t\t\tOpen Interest\t\t\t
+ProductSymbol\tyear\tMonth\tDay\tInteger\tDec\tC/P\tCall\tPut\tPosition Limit\t
+2SPY  \t\t2026\t12\t05\t100\t000\tC P \t0\t7300\t360000000
+SPY   \t\t2026\t12\t05\t95\t000\tC P \t100\t900\t360000000
+SPY   \t\t2026\t12\t05\t100\t500\tC P \t500\t500\t360000000
+SPY   \t\t2026\t12\t05\t105\t000\tC   \t1200\t0\t360000000
+SPY   \t\t2026\t12\t19\t100\t000\tC P \t300\t400\t360000000
+"""
+
+
+class OccTest(unittest.TestCase):
+    """2026-12-17〜: Nasdaqが返事をしないため、OCCの建玉(値段なし)で代える"""
+
+    def test_parse_skips_adjusted_and_reads_strike(self):
+        opts = O.parse_occ(OCC_TXT, "SPY")
+        self.assertEqual(len(opts), 8)
+        self.assertIn(100.5, {o["strike"] for o in opts})
+        self.assertTrue(all(o["bid"] is None for o in opts))
+        with self.assertRaises(ValueError):
+            O.parse_occ("Series Search Results for X", "X")
+
+    def test_fetch_maps_class_shares(self):
+        urls = []
+        O.fetch_occ("SPY", get=lambda u: urls.append(u) or OCC_TXT)
+        with self.assertRaises(ValueError):
+            O.fetch_occ("BRK-B", get=lambda u: urls.append(u) or OCC_TXT)
+        self.assertTrue(urls[1].endswith("symbol=BRKB"))
+
+    def test_analyze_with_vol_index(self):
+        a = O.analyze(O.parse_occ(OCC_TXT, "SPY"), 100.0, TODAY, iv_hint=0.2, iv_src="VIX")
+        self.assertEqual(a["put_wall"], 95)
+        self.assertEqual(a["call_wall"], 105)
+        self.assertEqual(a["near"]["src"], "VIX")
+        self.assertAlmostEqual(a["near"]["move"], round(0.8 * 0.2 * (4 / 365) ** 0.5 * 100, 2))
+        self.assertIsNotNone(a["gex"])
+        self.assertIsNone(a["pc_vol"])
+        self.assertIn("VIXから", O.words(a))
+        b = O.analyze(O.parse_occ(OCC_TXT, "SPY"), 100.0, TODAY, iv_hint=0.3)   # 過去の値動きだけ: 予想変動幅は出さない
+        self.assertIsNone(b["near"])
+        self.assertIsNotNone(b["gex"])
+
+
 class ReadingTest(unittest.TestCase):
     def test_reading_has_reasons(self):
         spot, opts = O.parse_nasdaq(nasdaq_js())

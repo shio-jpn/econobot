@@ -1052,7 +1052,23 @@ OPT_BUDGET = 900   # オプションの取得に使う時間の上限(秒)。ワ
 OPT_MARKET = ["SPY", "QQQ", "IWM", "SMH", "SOXX", "XLK", "XLF", "XLE", "TLT", "GLD"]   # 市場全体として見るETF(index.jsonにも載せる)
 
 
-def add_options(stocks, got, qd, bench, chart=fetch_chart, now=None, opt_get=None, sleep=0.25):
+VOL_INDEX = {"SPY": ("^VIX", "VIX"), "QQQ": ("^VXN", "VXN"), "GLD": ("^GVZ", "金のVIX")}   # CBOEの変動率指数(IWMのRVXはYahooで取れない)
+
+
+def vol_index(chart=fetch_chart):
+    """ETF → (市場が織り込む年率の変動率, 指数の名前)。OCCの建玉には値段が無いため、予想変動幅はこれで出す"""
+    out = {}
+    for etf, (ix, name) in VOL_INDEX.items():
+        try:
+            v = chart(ix, "1mo")[1][-1][4]
+            if v and v > 0:
+                out[etf] = (v / 100, name)
+        except Exception as e:
+            print(f"  [WARN] {ix} を取れない: {type(e).__name__}")
+    return out
+
+
+def add_options(stocks, got, qd, bench, chart=fetch_chart, now=None, opt_get=None, sleep=0.25, occ_get=None):
     """各銘柄の文書に opt(オプションの要約)と earnhist(過去の決算の反応と関連ETFの動き)を足す。
     オプションは米国の銘柄とETFだけ(日本の個別株オプションは無料で取れない)。窓口が使えない日は最初の数件で諦める"""
     import options as O
@@ -1083,8 +1099,13 @@ def add_options(stocks, got, qd, bench, chart=fetch_chart, now=None, opt_get=Non
     ok = fail = 0
     t0 = time.time()
     order = [s for s in OPT_MARKET if s in stocks] + [s for s, d in stocks.items() if d.get("mkt") == "us" and s not in OPT_MARKET]
+    src, vix = "Nasdaq", None
     for sym in order:   # 市場全体のETFを先に(時間切れでも主要な分は残す)
         doc = stocks[sym]
+        if src == "Nasdaq" and fail >= 3 and ok == 0:
+            # 2026-12-17〜: Nasdaqが時間切れで返事をしない。OCCの建玉(値段なし)に切り替える
+            print("  [WARN] Nasdaqのオプションの窓口が使えないため、OCCの建玉に切り替える")
+            src, fail, vix = "OCC", 0, vol_index(chart)
         if fail >= 6 and ok == 0:
             print("  [WARN] オプションの窓口が使えないため、今日は飛ばす")
             break
@@ -1092,12 +1113,20 @@ def add_options(stocks, got, qd, bench, chart=fetch_chart, now=None, opt_get=Non
             print(f"  [WARN] オプションの取得が{OPT_BUDGET}秒を超えたため、残りは飛ばす")
             break
         try:
-            spot, opts = O.fetch_nasdaq(sym, today, etf=bool(doc.get("etf")), get=opt_get)
-            spot = spot or (doc.get("ind") or {}).get("last")
             ed = (doc.get("earn") or [None])[0]
-            a = O.analyze(opts, spot, today, ed)
+            if src == "Nasdaq":
+                spot, opts = O.fetch_nasdaq(sym, today, etf=bool(doc.get("etf")), get=opt_get)
+                spot = spot or (doc.get("ind") or {}).get("last")
+                a = O.analyze(opts, spot, today, ed)
+            else:
+                opts = O.fetch_occ(sym, get=occ_get)
+                spot = (doc.get("ind") or {}).get("last")
+                v20 = (doc.get("ind") or {}).get("vol20")
+                iv, ivs = (vix or {}).get(sym, (None, None))
+                a = O.analyze(opts, spot, today, ed, iv_hint=iv or (v20 / 100 if v20 else None), iv_src=ivs)
             if a:
                 a["updated"] = now.strftime("%Y-%m-%dT%H:%M+09:00")
+                a["src"] = src
                 eh = doc.get("earnhist")
                 if a.get("earn_move") and eh:
                     a["earn_vs_hist"] = round(a["earn_move"]["move"] / eh["avg_abs"], 2) if eh["avg_abs"] else None
@@ -1108,13 +1137,13 @@ def add_options(stocks, got, qd, bench, chart=fetch_chart, now=None, opt_get=Non
         except Exception as e:
             fail += 1
             if fail <= 3:
-                print(f"  [WARN] {sym} のオプションを取れない: {type(e).__name__}: {str(e)[:80]}")
+                print(f"  [WARN] {sym} のオプションを取れない({src}): {type(e).__name__}: {str(e)[:80]}")
         if sleep:
             time.sleep(sleep)
     for sym, doc in stocks.items():
         if doc.get("earnhist") and not doc.get("opt"):
             doc["earnhist"]["read"] = O.reading({}, doc["earnhist"])
-    print(f"  オプション: {ok}銘柄(失敗 {fail})・決算の反応: {nh}銘柄")
+    print(f"  オプション: {ok}銘柄(失敗 {fail}・{src})・決算の反応: {nh}銘柄")
 
 
 def market_options(stocks, now=None):
