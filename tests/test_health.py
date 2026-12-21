@@ -40,6 +40,16 @@ class HealthTest(unittest.TestCase):
         self.assertIn("両端に偏っている", txt)
         self.assertIn("PERを出せた個別株が0%", txt)
 
+    def test_empty_us_options_warned(self):
+        """12/17〜22: Nasdaqの窓口が止まり、オプションが空のまま「正常」だった"""
+        d = good_docs()
+        d["stocks"]["options"] = {"updated": "2026-12-10T07:58+09:00", "market": {}, "earnings": []}
+        h = H.build(d, NOW)
+        self.assertEqual(h["status"], "注意")
+        self.assertTrue(any(x["area"] == "オプション" for x in h["items"]))
+        d["stocks"]["options"]["market"] = {"SPY": {}}
+        self.assertEqual(H.build(d, NOW)["status"], "正常")
+
     def test_empty_backtest_detected(self):
         d = good_docs()
         d["backtest"] = {"n": 0, "factors": {}}

@@ -26,7 +26,9 @@ import zipfile
 from datetime import date, datetime, timedelta
 
 NASDAQ_HDR = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36",
-              "Accept": "application/json, text/plain, */*", "Origin": "https://www.nasdaq.com", "Referer": "https://www.nasdaq.com/"}
+              "Accept": "application/json, text/plain, */*", "Origin": "https://www.nasdaq.com", "Referer": "https://www.nasdaq.com/",
+              # 2026-12-17から返事が止まる(読み取りの時間切れ)。言語と圧縮の欄が無い問い合わせは止められることがある
+              "Accept-Language": "en-US,en;q=0.9", "Accept-Encoding": "gzip"}
 NASDAQ_URL = ("https://api.nasdaq.com/api/quote/{sym}/option-chain?assetclass={ac}&limit=2000&fromdate={d0}&todate={d1}"
               "&excode=oprac&callput=callput&money=all&type=all")
 JPX = "https://www.jpx.co.jp"
@@ -52,7 +54,11 @@ def _num(x):
 def _get(url, hdr, timeout=25):
     req = urllib.request.Request(url, headers=hdr)
     with urllib.request.urlopen(req, timeout=timeout) as r:
-        return r.read()
+        b = r.read()
+        if r.headers.get("Content-Encoding") == "gzip" or b[:2] == b"\x1f\x8b":
+            import gzip
+            b = gzip.decompress(b)
+        return b
 
 
 # ---------- 米国: Nasdaq のオプション一覧 ----------

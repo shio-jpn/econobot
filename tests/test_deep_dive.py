@@ -470,6 +470,12 @@ class StripCodesTest(unittest.TestCase):
 
     def test_signal_ids_become_names_and_words_kept(self):
         self.assertIn("「均等加重 − 時価総額加重」", dd.strip_codes("breadth が改善"))
+        # 角括弧の出典(2026-12-22: 「4日続伸となった []」「[日経平均, ]」が残った)
+        t = dd.strip_codes("続伸となった [N3, N5]。堅調だった [^N225, N5]。支えた [1624.T, N7]。下落した［N2］。政治적規制。")
+        self.assertNotIn("[", t)
+        self.assertNotIn("［", t)
+        self.assertIn("続伸となった。", t)
+        self.assertIn("政治的規制", t)
         self.assertEqual(dd.strip_codes("PER（株価収益率）は高い。"), "PER（株価収益率）は高い。")
 
 
