@@ -12,6 +12,8 @@
 データ
   - 米国: Nasdaqのサイトが画面に使うオプション一覧の窓口(api.nasdaq.com)。公開のAPIではなく、自動の取得の可否は
     利用規約上はっきりしない(Shioが承知のうえで採用、2026-12-02)。取れない日は何もせずに飛ばす
+    2026-12-17からNasdaqが時間切れで返事をしないため、その日はOCC(オプションの清算機関)の公開の建玉に切り替える。
+    建玉だけで値段は無いので、予想変動幅はVIX・VXN・金のVIXがあるETFだけ、ガンマの推計は過去20日の値動きでも出す
   - 日本: 大阪取引所の日報(日経225オプションの行使価格ごとの建玉と清算価格。PDF、翌朝9時ごろに公開)
 """
 import io
@@ -108,6 +110,43 @@ def fetch_nasdaq(sym, today, etf=False, get=None):
     return parse_nasdaq(get(url))   # 1回だけ(取り直さない。遅い日に全体の時間を延ばさない)
 
 
+# ---------- 米国: OCC(オプションの清算機関)の建玉 ----------
+# 2026-12-17からNasdaqの窓口が時間切れで返事をしない。OCCの公式の「Series Search」は登録なしで、行使価格ごとの
+# コール・プットの建玉を返す(前の取引日の終わりの値。OCCは一括取得の手順を公開している)。値段と出来高は無いので、
+# 予想変動幅は対応するボラティリティ指数(VIX・VXN・RVX・GVZ)、ガンマの推計はそれか過去20日の値動きの大きさで代える
+OCC_URL = "https://marketdata.theocc.com/series-search?symbolType=U&symbol={sym}"
+OCC_HDR = {"User-Agent": "econobot (github.com/shio-jpn/econobot)", "Accept": "text/plain, */*"}
+
+
+def parse_occ(txt, sym):
+    """OCCの Series Search の文字の表 → [{exp, strike, type, oi, vol, bid, ask, last}]。調整後の銘柄(2SPYなど)は除く"""
+    out = []
+    for line in str(txt or "").splitlines():
+        parts = line.split("\t")
+        if parts[0].strip() != sym:
+            continue
+        f = [x.strip() for x in parts[1:] if x.strip()]
+        if len(f) < 8:
+            continue
+        try:
+            exp = date(int(f[0]), int(f[1]), int(f[2])).isoformat()
+            k = int(f[3]) + int(f[4]) / 1000
+            call, put = int(f[-3]), int(f[-2])
+        except ValueError:
+            continue
+        for t, oi in (("call", call), ("put", put)):
+            out.append({"exp": exp, "strike": k, "type": t, "oi": oi, "vol": 0, "bid": None, "ask": None, "last": None})
+    if not out:
+        raise ValueError("OCCの建玉の行が無い")
+    return out
+
+
+def fetch_occ(sym, get=None):
+    get = get or (lambda u: _get(u, OCC_HDR, timeout=30).decode("utf-8", "replace"))
+    occ = sym.replace("-", "")   # BRK-B → BRKB
+    return parse_occ(get(OCC_URL.format(sym=occ)), occ)
+
+
 # ---------- 計算 ----------
 def _mid(o):
     b, a, l_ = o.get("bid"), o.get("ask"), o.get("last")
@@ -190,8 +229,10 @@ def gamma_profile(opts, spot, today, iv_by_exp):
     return now, flip
 
 
-def analyze(opts, spot, today, earn_date=None):
-    """オプション一覧 → 要約。earn_date(決算日)があれば、決算をまたぐ一番近い満期の予想変動幅も"""
+def analyze(opts, spot, today, earn_date=None, iv_hint=None, iv_src=None):
+    """オプション一覧 → 要約。earn_date(決算日)があれば、決算をまたぐ一番近い満期の予想変動幅も。
+    値段が無い(OCCの建玉だけの)時は iv_hint(年率、0.2 = 20%)でガンマを推計し、iv_src(「VIX」など、
+    市場が織り込む変動率)がある時だけ予想変動幅も出す"""
     if not opts or not spot:
         return None
     exps = sorted({o["exp"] for o in opts if o["exp"] > today.isoformat()})
@@ -205,6 +246,13 @@ def analyze(opts, spot, today, earn_date=None):
         if st and days > 0:
             iv_by_exp[e] = st / (0.8 * spot * math.sqrt(days / 365))   # 中心の値段 ≒ 0.8 × σ × 株価 × √期間
             moves.append({"exp": e, "days": days, "move": round(st / spot * 100, 2), "iv": round(iv_by_exp[e] * 100, 1)})
+    if not iv_by_exp and iv_hint:
+        for e in exps:
+            days = (date.fromisoformat(e) - today).days
+            iv_by_exp[e] = iv_hint
+            if iv_src and days > 0:
+                moves.append({"exp": e, "days": days, "move": round(0.8 * iv_hint * math.sqrt(days / 365) * 100, 2),
+                              "iv": round(iv_hint * 100, 1), "src": iv_src})
     near = moves[0] if moves else None
     oi_all = [o for o in opts if o["exp"] in by]
     # 建玉がいちばん多い満期(多くは月の第3金曜)でウォールとマックスペインを見る
@@ -234,7 +282,8 @@ def words(o, unit="ドル"):
         return ""
     L = []
     if o.get("near"):
-        L.append(f"{o['near']['exp'][5:]}満期までに±{o['near']['move']}%の値動きを織り込む(IV {o['near']['iv']}%)")
+        src = f"、{o['near']['src']}から" if o["near"].get("src") else ""
+        L.append(f"{o['near']['exp'][5:]}満期までに±{o['near']['move']}%の値動きを織り込む(IV {o['near']['iv']}%{src})")
     if o.get("earn_move"):
         L.append(f"決算({o['earn_move']['earn_date'][5:]})をまたぐ満期までに±{o['earn_move']['move']}%")
     if o.get("put_wall"):
