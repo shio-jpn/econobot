@@ -150,7 +150,7 @@
     if (day >= newDays) return { n: 0, base: 0, behind: 0, reason: '仕上げの期間のため、新しい語は出しません。復習とアウトプットに集中しましょう' };
     var base = Math.ceil(remainWords / remainDays), n = base, behind = 0, reason = '残り' + remainWords + '語 ÷ 残り' + remainDays + (opts.remainDays != null ? '学習日' : '日');
     /* 遅れの取り戻し: 予定のペース(全体 ÷ 新出を出す学習日)で今日までに出ているはずの語数と比べ、
-       足りない分は残りの全日数に薄く広げるのではなく、約2週間(CATCH 学習日)で取り戻す */
+       足りない分は残りの全日数に薄く広げるのではなく、約1週間(CATCH 学習日)で取り戻す */
     if (opts.totalDays && opts.doneDays != null) {
       var pace = (p.target - p.known) / opts.totalDays;
       behind = Math.max(0, Math.round(pace * opts.doneDays) - introduced);
@@ -168,7 +168,7 @@
     if (remainWords === 0) { n = 0; reason = '目標の語数に到達しました。復習で「完全習得」を増やしましょう'; }
     return { n: n, base: base, behind: behind, reason: reason };
   }
-  var CATCH = 10;
+  var CATCH = 5;   // 1週間 = 5学習日
   function pace0(p, opts) { return opts.totalDays ? (p.target - p.known) / opts.totalDays : (p.target - p.known) / (p.days - p.finalDays); }
   /* ---------- 休みの曜日(週5日など) ----------
      off: 休みの曜日の配列(0=日 … 6=土)。学習日だけで逆算し、復習の予定日が休みに当たる時は学習日へずらす */

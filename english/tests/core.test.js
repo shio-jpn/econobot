@@ -115,12 +115,12 @@ test('自動判定は前回の評価を基準に: 正解はそのまま/上げ�
   assert.strictEqual(C.carryGrade(3, 4), 4); assert.strictEqual(C.carryGrade(3, 2), 3); assert.strictEqual(C.carryGrade(4, 3), 4); assert.strictEqual(C.carryGrade(3), 3);
   assert.strictEqual(C.carryGrade(2, 4), 3); assert.strictEqual(C.carryGrade(2, 1), 1); assert.strictEqual(C.carryGrade(1, 4), 1);
 });
-test('遅れの取り戻し: 予定より遅れた分を約10学習日で取り戻す', function () {
+test('遅れの取り戻し: 予定より遅れた分を約5学習日(1週間)で取り戻す', function () {
   var o = { plan: { target: 3500, known: 1500 }, totalDays: 120, day: 20 };
   var a = C.newPerDay(Object.assign({ introduced: 170, doneDays: 10, remainDays: 110 }, o));   // 予定 167語 → 遅れなし
   assert.strictEqual(a.behind, 0); assert.strictEqual(a.n, 17);
-  var b = C.newPerDay(Object.assign({ introduced: 87, doneDays: 10, remainDays: 110 }, o));    // 80語遅れ → 17 + 8 = 25
-  assert.strictEqual(b.behind, 80); assert.strictEqual(b.n, 25);
+  var b = C.newPerDay(Object.assign({ introduced: 87, doneDays: 10, remainDays: 110 }, o));    // 80語遅れ → 17 + 16 = 33
+  assert.strictEqual(b.behind, 80); assert.strictEqual(b.n, 33);
   var c = C.newPerDay(Object.assign({ introduced: 0, doneDays: 30, remainDays: 90 }, o));      // 大きく遅れても上限 35語
   assert.strictEqual(c.n, 35);
 });
