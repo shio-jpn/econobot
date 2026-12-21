@@ -2492,6 +2492,129 @@ def evening_jp(res, out=None, saved_news=None, now=None):
     return True
 
 
+OFFHOURS_SCHEMA = {"type": "OBJECT", "properties": {
+    "headline": {"type": "STRING"},
+    "items": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {
+        "title": {"type": "STRING"}, "what": {"type": "STRING"}, "why": {"type": "STRING"}, "effect": {"type": "STRING"},
+        "sectors": {"type": "ARRAY", "items": {"type": "STRING"}}, "evidence": {"type": "ARRAY", "items": {"type": "STRING"}}},
+        "required": ["title", "what", "why", "effect", "evidence"]}},
+    "jp_today": {"type": "STRING"}}, "required": ["headline", "items", "jp_today"]}
+OFFHOURS_MIN_COVER = 3   # 取引時間外の出来事として扱う、同じ出来事を報じた媒体の数の下限
+
+
+def _pub(a):
+    """記事の配信時刻(UTCの datetime)。読めなければ None"""
+    from datetime import timezone
+    t = str(a.get("publishedAt") or "")
+    try:
+        d = datetime.fromisoformat(t.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+
+
+def offhours_events(articles, since):
+    """since(前回の分析の時刻)より後に配信された記事から、取引時間外の重要な出来事(3社以上が報じた・見方の記事でない)を選ぶ。
+    戻り値 (重要な出来事, 順位を付けたそのほかの記事)"""
+    import news_rank as R
+    pool = [a for a in _dedupe(list(articles or [])) if (_pub(a) or since) > since]
+    ranked = R.rank(pool)[:NEWS_MAX]
+    keys = [k for k in R.key_events(ranked) if (k.get("coverage") or 1) >= OFFHOURS_MIN_COVER]
+    return keys, [a for a in ranked if not any(a is k for k in keys)]
+
+
+def _offhours_prompt(chief, since_txt, data_txt, news_txt):
+    prev = {"headline": (chief or {}).get("headline"), "root": ((chief or {}).get("root_cause") or {}).get("summary")}
+    return COMMON + f"""
+あなたの役割: 取引時間外の担当。前回の分析({since_txt})の後、株式市場が閉まっている間(週末・夜間・祝日)に出た重要なニュースを、
+今日の取引の前に投資家へ伝える。前回の分析の見解は下の『前回の見解』。
+- 『重要な出来事』の記事を中心に、相場への影響が大きい順に1〜4件。市場全体・業種(半導体など)に効くものを先に、個別企業はその例として
+- それぞれ title(20字以内の日本語)、what(何が起きたか。だれが・何を・いつ。1〜2文)、why(なぜ株価に効くか。仕組みを1〜2文)、
+  effect(米国株・日本株のどの業種にどちら向きに効きそうか。確かでない時は「〜の可能性」と書き、決めつけない)、
+  sectors(効きそうな業種の名前)、evidence(根拠の記事の番号 N1 など)
+- 記事に無い事実・数字を作らない。法案・政策は、まだ決まっていない手続き(下院の審議など)があればそう書く
+- jp_today: 今日の日本株の取引で、これらの出来事がどう効きそうかを1〜2文。下の『データ』にシカゴの日経平均先物があれば、
+  その時刻より後に出たニュースはまだ先物に入っていないことに注意する
+- headline: 取引時間外の出来事を一言で(30字以内)
+■前回の見解
+{json.dumps(prev, ensure_ascii=False)}
+
+■データ
+{data_txt}
+
+■ニュース(前回の分析の後に配信されたもの)
+{news_txt}"""
+
+
+def offhours_update(res, out=None, closes=None, now=None):
+    """2026-12-21 Shio「深夜にこのようなニュースがあったようです、盛り込まれていますか?」(米上院の対中AI半導体輸出規制法案の可決)。
+    朝、米国の取引日が同じで前回のAIの見解を使い回す時(週末・祝日の後)に、前回の分析の後に出た重要な出来事(3社以上が報道)があれば、
+    AI 1回で「取引時間外の重要ニュース」として何が起きたか・なぜ効くか・どの業種に効くかをまとめる。前回の見解は書き換えない。
+    Geminiの枠は、その朝は分析を動かさないので空いている。まとめた時は True"""
+    from datetime import timezone
+    eb = _eb()
+    ai = res.get("ai") or {}
+    nj = (now or datetime.now(eb.JST)).astimezone(eb.JST)
+    if not out or not ai.get("reused_from") or not ai.get("chief") or not (5 <= nj.hour < 12):
+        return False
+    if str((ai.get("offhours") or {}).get("updated", ""))[:10] == nj.strftime("%Y-%m-%d"):
+        return False   # 今朝はまとめ済み(予備の起動)
+    try:
+        since = datetime.fromisoformat(ai["reused_from"]).astimezone(timezone.utc)
+    except ValueError:
+        return False
+    keys, rest = offhours_events(list(out.get("econ_articles") or []) + list(out.get("major_articles") or []), since)
+    if not keys:
+        print("  取引時間外の重要ニュース: 前回の分析の後に、3社以上が報じた出来事は無い")
+        return False
+    lines, texts, numbered = ["■重要な出来事(3社以上が報道)"], [], []
+    for a in keys + [None] + rest[:20]:
+        if a is None:
+            lines.append("■そのほかのニュース(重要度の高い順)")
+            continue
+        n = len(numbered) + 1
+        lines.append(_art_line(n, a, 300, _tags(a)))
+        texts.append(f"{a.get('title', '')} — {(a.get('description') or '')[:300]}")
+        numbered.append((n, a))
+    feat = res.get("features") or {}
+    data = [f"{nm}: {_fmt(_f(feat, sym, 'c1'))}(前回の取引日)" for sym, nm in (("SPY", "S&P 500"), ("SMH", "半導体ETF"), ("^N225", "日経平均"), ("JPY=X", "ドル円"))
+            if _f(feat, sym, "c1") is not None]
+    import track as T
+    fg = T.fut_gap(closes or {})
+    if fg:
+        data.append(f"シカゴの日経平均先物 {fg['fut']:,.0f}円({fg['fut_time']} UTC 時点)。日経平均の終値({fg['base_date']})より {fg['gap']:+.2f}%")
+    allowed = allowed_numbers(feat, res.get("signals") or [], None, texts + data, res.get("contrib"), res.get("movers"), res.get("flow"),
+                              res.get("strategy"), res.get("structure"))
+    try:
+        eb._gemini_reset(DEEP_BUDGET)
+        r = _ask(_offhours_prompt(ai["chief"], ai["reused_from"][:16].replace("T", " "), "\n".join(data), "\n".join(lines)),
+                 OFFHOURS_SCHEMA, "取引時間外の重要ニュース", tries=1, models=CHIEF_MODELS)
+    except Exception as e:
+        print(f"  [WARN] 取引時間外の重要ニュースのまとめに失敗: {type(e).__name__}: {e}")
+        return False
+    dropped, items = [], []
+    for x in (r.get("items") or [])[:4]:
+        if not isinstance(x, dict):
+            continue
+        it = {k: scrub(x.get(k), allowed, dropped) for k in ("title", "what", "why", "effect")}
+        if not it["title"] or not it["what"]:
+            continue
+        ev = [int(m.group(1)) for m in (re.match(r"N(\d+)$", str(e).strip()) for e in x.get("evidence") or []) if m]
+        src = [eb._art(a) for n, a in numbered if n in ev][:4]
+        it.update({"sectors": [str(s)[:20] for s in (x.get("sectors") or [])[:4]], "sources": src})
+        items.append(it)
+    if not items:
+        print("  [WARN] 取引時間外の重要ニュース: 使える項目が無い")
+        return False
+    ai["offhours"] = {"updated": res.get("updated") or nj.strftime("%Y-%m-%dT%H:%M+09:00"), "since": ai["reused_from"],
+                      "headline": scrub(r.get("headline"), allowed, dropped), "items": items,
+                      "jp_today": scrub(r.get("jp_today"), allowed, dropped), "dropped": dropped[:10],
+                      "keys": [k.get("title", "") for k in keys]}
+    res["ai"] = ai
+    print(f"  取引時間外の重要ニュース: {ai['offhours']['headline']}(出来事 {len(items)}件・重要な記事 {len(keys)}本・捨てた文 {len(dropped)})")
+    return True
+
+
 def add_history(res, prev):
     """前回までの履歴に今日の見立てを足す(同じ日は置き換え)。答え合わせ用に指数の終値も残す"""
     hist = [h for h in ((prev or {}).get("history") or []) if isinstance(h, dict)]
@@ -2638,6 +2761,7 @@ def publish_analysis(out=None, market=None, fetch=None, prev=None, saved_news=No
         if PREV_READ_FAILED[0]:
             print("  [WARN] 前回の深掘り分析をまた読めない。見立ての履歴は今日の分だけになる")
     reuse_ai(res, prev)
+    offhours_update(res, out, closes)
     evening_jp(res, out, saved_news)
     add_history(res, prev)
     track_after(tr, res, closes, bnds)

@@ -602,6 +602,7 @@
       '<h1 class="nf-h1">' + esc(c ? c.headline : '今日の市場') + '</h1>' + (sum ? '<p class="nf-sum">' + esc(sum) + '</p>' : '') + '</a>' + nfMeta(ago, eve ? '夕方の更新(日本)' : '今日の市場') + '</article>';
     // 要点: 何が起きたか(数字)・どうするか(規則)
     h += '<section class="nf-facts">' + ['us', 'jp'].map(function (m) { return '<p class="what-l">' + dayPill(m, c) + ' <b>' + MKT_NAME[m] + '</b>' + moveNums(m) + '</p>'; }).join('') + stratTiles() + '</section>';
+    h += offhoursHTML();
     h += '<section class="nf-more"><ul class="nf-list">' + feedItems(an, ago).filter(function (x) { return x.main; }).map(function (x) { return x.html; }).join('') + '</ul></section>';
     return h;
   }
@@ -1001,6 +1002,18 @@
     var s = (AN.signals || []).filter(function (x) { return x.id === id; })[0]; return s ? s.name : id;
   }
   function evChips(ev) { return ev && ev.length ? '<div class="ev">' + ev.slice(0, 6).map(function (e) { return /^N\d+$/.test(e) ? '<a class="ev-c" href="#why-news" data-news="' + e + '">' + esc(anName(e)) + '</a>' : '<span class="ev-c">' + esc(anName(e)) + '</span>'; }).join('') + '</div>' : ''; }
+  /* 2026-12-21: 取引時間外(週末・夜間)の重要ニュース。前回の見解を使い回す朝に、その後に出た出来事をまとめたもの */
+  function offhoursHTML() {
+    var o = AN && AN.ai && AN.ai.reused_from && AN.ai.offhours;
+    if (!o || !o.items || !o.items.length) return '';
+    return '<section class="brief ai-card"><h2>' + ico('pulse') + '前回の分析の後に出た重要ニュース<span class="h-r sub">' + esc(o.since.slice(5, 16).replace('-', '/').replace('T', ' ')) + ' 以降</span></h2>' +
+      (o.headline ? '<p class="why-head">' + esc(o.headline) + '</p>' : '') +
+      '<ol class="nw-kp">' + o.items.map(function (x) {
+        return '<li><b>' + esc(x.title) + '</b>' + (x.sectors && x.sectors.length ? ' ' + x.sectors.map(function (t) { return '<span class="pill flat">' + esc(t) + '</span>'; }).join(' ') : '') +
+          '<p class="kp-detail">' + esc(x.what) + '</p>' + (x.why ? '<p class="sub"><b>なぜ効くか:</b> ' + esc(x.why) + '</p>' : '') + (x.effect ? '<p class="sub"><b>影響:</b> ' + esc(x.effect) + '</p>' : '') + srcLinks(x.sources) + '</li>';
+      }).join('') + '</ol>' + (o.jp_today ? '<p><b>今日の日本株:</b> ' + esc(o.jp_today) + '</p>' : '') +
+      '<p class="sub">市場が閉まっている間(週末・夜間)に3社以上が報じた出来事を、AIがまとめました。上の分析の見解は前回の取引のもので、この出来事はまだ入っていません。</p></section>';
+  }
   /* 夕方の更新(日本の部分を今日の取引で書き直したもの)が、今表示している日本の数字と同じ日か */
   function eveningNow() {
     var e = AN.ai && AN.ai.evening;
@@ -1299,6 +1312,7 @@
     var rc = c && c.root_cause && c.root_cause.summary ? c.root_cause : null;
     // 1. 何が起きたか(見出しと数字)
     h += briefHTML(false);
+    h += offhoursHTML();
     // 2. 原因を根本までたどる
     if (rc || typesHTML()) h += '<section class="root-card" id="why-root"><h2>' + ico('flow') + '原因を根本までたどる</h2>' + (rc ? '<p class="why-head small">' + esc(rc.summary) + '</p>' + whyHTML(rc.why) + chainHTML(rc.chain, !(rc.why && rc.why.length)) : '') + typesHTML() + '</section>';
     // 2b. これまでとのつながり(分析の記録)
