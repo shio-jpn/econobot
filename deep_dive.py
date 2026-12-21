@@ -262,6 +262,30 @@ def _get_hourly(sym, host):
         return json.loads(res.read().decode())["chart"]["result"][0]
 
 
+def fetch_fut(now=None, get=None):
+    """シカゴの日経平均先物(track.FUT_SYM)の、直近の取引の区切り(毎日 22:00 UTC。CME の引けは冬 22:00・夏 21:00 UTC)より前の
+    最後の値。戻り値 (時刻 ISO(UTC、その1時間足の終わり), 値)。取れなければ None(2026-12-21)"""
+    from datetime import datetime, timedelta, timezone
+    import track as T
+    now = now or datetime.now(timezone.utc)
+    cut = now.replace(hour=22, minute=0, second=0, microsecond=0)
+    if cut > now:
+        cut -= timedelta(days=1)
+    for host in ("query1", "query2"):
+        try:
+            j = (get or _get_hourly)(T.FUT_SYM, host)
+            bars = [(t, c) for t, c in zip(j.get("timestamp") or [], ((j.get("indicators") or {}).get("quote") or [{}])[0].get("close") or [])
+                    if c and t < cut.timestamp()]
+        except Exception as e:  # 次の取得元へ
+            print(f"    [Yahoo {T.FUT_SYM} 1時間足 {host}] 取得失敗 {type(e).__name__}")
+            continue
+        if bars:
+            t, c = bars[-1]
+            end = datetime.fromtimestamp(min(t + 3600, cut.timestamp()), timezone.utc)
+            return end.strftime("%Y-%m-%dT%H:%M"), c
+    return None
+
+
 def fetch_one(sym, now=None):
     """1銘柄を取得。query1 → query2 の順に試す。戻り値 (騰落用の行, 終値の行)"""
     if sym in FX_SYMS:
@@ -2509,6 +2533,8 @@ def track_before(fetched):
         cl = fetched.get("close") or {}
         closes = {m: cl.get(sym) or [] for m, (sym, _) in T.MKTS.items()}
         closes["vix"] = cl.get("^VIX") or []   # 値幅の予想に使う(2026-12-10)
+        closes["fut"] = fetch_fut()   # 日本の予想と今日の向きに使う(2026-12-21)
+        T.evaluate_days(tr, closes)
         names = {s: n for s, n, _ in all_symbols()}
         groups = {}
         for s, _, g in all_symbols():
@@ -2541,6 +2567,9 @@ def track_after(tr, res, closes, bnds):
     try:
         T.adjust(res, closes)   # 2026-12-08: AIの方向を過去25年の統計で補正してから保存・表示する
         n = T.record(tr, res, closes, bnds)
+        from datetime import datetime, timezone
+        if (datetime.now(timezone.utc).hour + 9) % 24 < 9:   # 朝(日本の取引の前)だけ、今日の日経平均の向きを保存する
+            n += T.record_day(tr, closes, res.get("updated", ""))
         res["track"] = T.summary(tr)
         _eb()._gh_put_file(T.TRACK_PATH, json.dumps(tr, ensure_ascii=False, separators=(",", ":")).encode("utf-8"),
                            f"📒 見立ての答え合わせ: 予想 {n}件を保存")

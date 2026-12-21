@@ -187,6 +187,15 @@ RANGE_K = {"us": {"mix": (0.809, 1.355), "sd": (0.923, 1.604)}, "jp": {"mix": (0
 # 46.8%に上がり、19年中17年で上回った(重なりの無い5日おきの検定で p<0.005)。米国が大きく下げた夜の後は5日後に下落が59%、
 # 大きく上げた夜の後は上昇が59%。翌日だけの上げ下げは前夜の米国の向きで66%当たる(いつも上げは53%)。係数は2008年以降で約0.6
 CARRY_BETA = 0.6
+# 2026-12-21 シカゴの日経平均先物(CME、円建て NIY=F)の検証(research/carry/README.md)。朝8時の時点で、前の日の日本の終値より後に
+# 終わった先物の最後の値(米国時間16時)と日経平均の終値の差(先物の乖離)は、米国の夜の動き・為替・日本時間の夜の材料をまとめて映す。
+# 翌日の日経平均の上げ下げを、先物の乖離の向きで答えると 78.3% 当たる(2008〜2026年 4628日。S&P 500 の向きは 66.2%)。
+# 2016年以降・2021年以降・2024年以降も約78〜79%。乖離が大きいほどよく当たる(下の表)。
+# 5営業日後(上昇/下落/もみ合い)も、乖離がもみ合いの幅を下回ったら下落、それ以外は上昇と答えると 53.2%
+# (S&P 500 × 0.6 の持ち越しのルール 47.0%、いつも上昇 43.5%)。19年すべてで持ち越しのルールを上回った
+FUT_SYM = "NIY=F"
+FUT_HIT = ((0.25, 59), (0.5, 67), (1.0, 79), (2.0, 90), (99.0, 96))   # 乖離の大きさ(%)の上限 → 翌日の向きの的中率(%)
+FUT_HIT_ALL = 78
 AI_BONUS = {"高": 15, "中": 10, "低": 5}   # AIの見立てに足す点(%ポイント)。統計の差を覆すには強い確信が要る
 SHAPE_WORD = {"down": "直前5日に大きく下げた", "mid": "直前5日の動きはふだんの範囲", "up": "直前5日に大きく上げた"}
 
@@ -242,21 +251,47 @@ def vol_range(market, closes):
             "lo90": _r(c * (1 - w90 / 100), 0), "hi90": _r(c * (1 + w90 / 100), 0), "how": how}
 
 
+def fut_hit(gap):
+    """先物の乖離の大きさから、過去の翌日の向きの的中率(%)"""
+    return next(p for lim, p in FUT_HIT if abs(gap) < lim)
+
+
+def fut_gap(closes):
+    """シカゴの日経平均先物と、日経平均の最後の終値の差(%)。closes["fut"] = (先物の時刻 ISO(UTC), 値)。
+    先物の時刻が日経平均の最後の終値の日の引け(15:30 JST = 06:30 UTC)より後の時だけ。無ければ None"""
+    jp, fu = closes.get("jp") or [], closes.get("fut")
+    if not jp or not fu or not fu[1] or not jp[-1][1]:
+        return None
+    t, v = fu
+    if str(t) < f"{jp[-1][0]}T06:30":
+        return None
+    gap = (v / jp[-1][1] - 1) * 100
+    return {"base_date": jp[-1][0], "base_close": _r(jp[-1][1]), "fut": _r(v, 0), "fut_time": t, "gap": _r(gap),
+            "dir": "上昇" if gap > 0 else "下落", "hist": fut_hit(gap)}
+
+
 def carry(closes):
-    """前夜の米国から日本へ持ち越す分の目安。日本の最後の終値より後に終わった米国の取引(S&P 500)の動き × CARRY_BETA。
-    {"us_date", "spx": %, "exp": %, "band": もみ合いの幅 %, "dir": 幅を超えた向き(超えなければ None)}。データが無ければ None"""
+    """前夜の米国から日本へ持ち越す分の目安。2026-12-21 からはシカゴの日経平均先物の乖離(取れない時は S&P 500 × CARRY_BETA)。
+    {"us_date", "spx": %, "exp": %, "band": もみ合いの幅 %, "dir": 幅を下回れば下落・上回れば上昇(先物の時は幅の内側も上昇), "how"}。
+    データが無ければ None"""
     jp, us = closes.get("jp") or [], closes.get("us") or []
-    if not jp or not us:
+    if not jp:
         return None
     d = jp[-1][0]
     before = [v for t, v in us if t < d and v]
     after = [(t, v) for t, v in us if t >= d and v]
     bd = band(daily_sd(jp))
-    if not before or not after or not bd:
+    if not bd:
         return None
-    spx = (after[-1][1] / before[-1] - 1) * 100
+    spx = (after[-1][1] / before[-1] - 1) * 100 if before and after else None
+    fg = fut_gap(closes)
+    if fg:   # 先物の乖離: 下回れば下落、それ以外は上昇(検証で 53.2%)
+        return {"us_date": after[-1][0] if after else None, "spx": _r(spx), "exp": fg["gap"], "band": bd, "how": "fut",
+                "fut": fg["fut"], "dir": "下落" if fg["gap"] < -bd else "上昇"}
+    if spx is None:
+        return None
     exp = CARRY_BETA * spx
-    return {"us_date": after[-1][0], "spx": _r(spx), "exp": _r(exp), "band": bd,
+    return {"us_date": after[-1][0], "spx": _r(spx), "exp": _r(exp), "band": bd, "how": "spx",
             "dir": "下落" if exp < -bd else "上昇" if exp > bd else None}
 
 
@@ -265,7 +300,14 @@ def carry_line(closes):
     cy = carry(closes)
     if not cy:
         return ""
-    s = (f"- 日経平均: 最後の終値({(closes.get('jp') or [['']])[-1][0]})の後に終わった米国の取引({cy['us_date']})でS&P 500は{cy['spx']:+.2f}%。"
+    last = (closes.get('jp') or [['']])[-1][0]
+    if cy.get("how") == "fut":
+        s = (f"- 日経平均: 最後の終値({last})の後、シカゴの日経平均先物は {cy['fut']:,.0f}円で、日経平均の終値より {cy['exp']:+.2f}%"
+             + (f"(その間の米国 {cy['us_date']} のS&P 500は{cy['spx']:+.2f}%)" if cy.get("spx") is not None else "")
+             + f"。もみ合いの幅は ±{cy['band']}%。過去19年の検証では、先物の乖離の向きで翌日の日経平均の上げ下げが約{fut_hit(cy['exp'])}%当たり、"
+             f"5営業日後も乖離が幅を下回った時は下落・それ以外は上昇と答えると的中が最も高い。日本の予想は「{cy['dir']}」にする。")
+        return s
+    s = (f"- 日経平均: 最後の終値({last})の後に終わった米国の取引({cy['us_date']})でS&P 500は{cy['spx']:+.2f}%。"
          f"日本への持ち越し分の目安は {cy['exp']:+.2f}%(S&P 500 × {CARRY_BETA}。日経平均にはまだ入っていない)。もみ合いの幅は ±{cy['band']}%。")
     if cy["dir"]:
         s += (f"持ち越し分が幅を超えているので、日本の予想は「{cy['dir']}」にする(過去19年の検証で、この時の5日後は{cy['dir']}が約6割)。")
@@ -319,7 +361,7 @@ def adjust(res, closes):
             f["prior"] = {k: pr[k] for k in DIRS + ("n", "shape")}
             f["dir"] = blend(f["dir"], c.get("confidence", "中"), pr)
         cy = carry(closes) if m == "jp" else None
-        if cy:   # 2026-12-15: 前夜の米国の持ち越し分が幅を超えたら、日本はその向き(検証は CARRY_BETA の説明)
+        if cy:   # 2026-12-15: 前夜の米国の持ち越し分が幅を超えたら、日本はその向き。2026-12-21 から先物の乖離で決める(FUT_SYM の説明)
             f["carry"] = cy
             if cy["dir"]:
                 f["dir"] = cy["dir"]
@@ -406,6 +448,55 @@ def record(track, res, closes, bnds):
     return n
 
 
+def record_day(track, closes, made):
+    """今日の日経平均の向き(前の日の終値から、今日の終値が上か下か)を先物の乖離で予想して保存する。朝の実行(日本の取引の前)だけ呼ぶ"""
+    fg = fut_gap(closes)
+    if not fg:
+        return 0
+    days = track.setdefault("days", [])
+    key = f"jpday:{fg['base_date']}"
+    old = next((x for x in days if x.get("id") == key), None)
+    if old and old.get("status") != "pending":
+        return 0
+    it = dict(fg, id=key, made=made, status="pending")
+    if old:
+        old.clear()
+        old.update(it)
+    else:
+        days.append(it)
+    track["days"] = sorted(days, key=lambda x: x["base_date"])[-KEEP:]
+    return 1
+
+
+def evaluate_days(track, closes):
+    """今日の向きの予想を、次の日経平均の終値で採点する"""
+    r = closes.get("jp") or []
+    ds = [d for d, _ in r]
+    n = 0
+    for it in track.get("days") or []:
+        if it.get("status") != "pending" or it["base_date"] not in ds:
+            continue
+        i = ds.index(it["base_date"])
+        if i + 1 >= len(r):
+            continue
+        ret = (r[i + 1][1] / r[i][1] - 1) * 100
+        it.update({"status": "evaluated", "eval_date": r[i + 1][0], "ret1": _r(ret), "close1": _r(r[i + 1][1]),
+                   "actual": "上昇" if ret > 0 else "下落", "hit": (ret > 0) == (it["gap"] > 0),
+                   "gap_err": _r(ret - it["gap"])})
+        n += 1
+    return n
+
+
+def day_summary(track):
+    ev = [x for x in track.get("days") or [] if x.get("status") == "evaluated"]
+    h = sum(1 for x in ev if x.get("hit"))
+    big = [x for x in ev if abs(x["gap"]) >= 1]
+    pend = [x for x in track.get("days") or [] if x.get("status") == "pending"]
+    return {"n": len(ev), "hit": h, "pct": round(100 * h / len(ev)) if ev else None,
+            "big": {"n": len(big), "hit": sum(1 for x in big if x.get("hit"))}, "hist": FUT_HIT_ALL,
+            "latest": pend[-1] if pend else None, "recent": ev[-10:][::-1]}
+
+
 def baseline(ev):
     """比べる基準(2026-11-30 空想の相場の試験で追加)。もみ合いの幅が狭いので、考えずに毎回「上昇」と答えても4割ほど当たる。
     予想の的中率がこれを上回って初めて、見立てに意味があると言える。
@@ -452,6 +543,7 @@ def summary(track):
         h = sum(1 for x in xs if x[f])
         out[k] = {"n": len(xs), "hit": h, "pct": round(100 * h / len(xs)) if xs else None}
     out["bench"] = BENCH
+    out["day"] = day_summary(track)
     out["kinds"] = kinds
     seen, lessons = set(), []
     for x in sorted(ev, key=lambda x: x["eval_date"], reverse=True):
