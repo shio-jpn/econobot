@@ -989,3 +989,62 @@ class EveningJpTest(unittest.TestCase):
         self.assertFalse(ok)
         self.assertEqual(r["ai"]["chief"]["headline"], "朝の見出し")
         self.assertNotIn("evening", r["ai"])
+
+
+class OffhoursTest(unittest.TestCase):
+    """2026-12-21 Shio「深夜にこのようなニュースがあったようです、盛り込まれていますか?」: 週末の後の朝、前回の見解を使い回す時に
+    その後に出た重要な出来事(3社以上が報道)をAI 1回でまとめる"""
+    ARTS = [
+        {"title": "Chips Export Controls Pass Senate, Head to House for Votes", "source": "Bloomberg", "publishedAt": "2026-12-20T17:26:00Z", "url": "u1"},
+        {"title": "Senate approves AI chip export control bills amid Nvidia scandal, sends to House", "source": "CNBC", "publishedAt": "2026-12-20T17:39:00Z", "url": "u2"},
+        {"title": "US Senate passes export-control legislation amid Nvidia concerns", "source": "Reuters", "publishedAt": "2026-12-20T19:57:00Z", "url": "u3"},
+        {"title": "Chip Export Controls Aimed at China Pass US Senate", "source": "Bloomberg.com", "publishedAt": "2026-12-20T21:30:00Z", "url": "u4"},
+        {"title": "Stocks rally on AI hopes as chip shares jump", "source": "CNBC", "publishedAt": "2026-12-18T21:00:00Z", "url": "u5"},   # 前回の分析より前
+    ]
+    ANSWER = {"headline": "米上院が対中AI半導体の輸出規制法案を可決",
+              "items": [{"title": "米上院が輸出規制法案を可決", "what": "米上院は中国向けのAI半導体の輸出規制を強める法案を可決した。下院の審議が残る。",
+                         "why": "半導体企業の中国向けの売上が減る可能性がある。", "effect": "米国と日本の半導体株に下向きの可能性。",
+                         "sectors": ["半導体"], "evidence": ["N1", "N9"]}],
+              "jp_today": "半導体関連株の重しになる可能性がある。"}
+
+    def res(self, offhours=None):
+        ai = {"ok": True, "reused_from": "2026-12-19T08:00+09:00", "chief": {"headline": "金曜の見出し", "root_cause": {"summary": "根本。"}}}
+        if offhours:
+            ai["offhours"] = offhours
+        return {"updated": "2026-12-21T08:00+09:00", "features": {}, "signals": [], "ai": ai}
+
+    def run_off(self, res, hour=8, arts=None):
+        from datetime import datetime
+        now = datetime(2026, 12, 21, hour, 0, tzinfo=eb.JST)
+        out = {"econ_articles": [dict(a) for a in (arts or self.ARTS)], "major_articles": []}
+        with mock.patch.object(dd, "_ask", return_value=self.ANSWER) as ask, \
+                mock.patch.object(dd, "allowed_numbers", return_value={"pct": [], "bp": [], "x": [], "lvl": []}):
+            ok = dd.offhours_update(res, out, {}, now=now)
+        return ok, ask
+
+    def test_summarizes_weekend_event(self):
+        r = self.res()
+        ok, ask = self.run_off(r)
+        self.assertTrue(ok)
+        o = r["ai"]["offhours"]
+        self.assertEqual(o["headline"], "米上院が対中AI半導体の輸出規制法案を可決")
+        self.assertEqual(o["items"][0]["sectors"], ["半導体"])
+        self.assertEqual(len(o["items"][0]["sources"]), 1)    # N9 は無い番号
+        self.assertEqual(r["ai"]["chief"]["headline"], "金曜の見出し")   # 前回の見解は書き換えない
+        p = ask.call_args[0][0]
+        self.assertIn("Export Controls", p)
+        self.assertNotIn("Stocks rally on AI hopes", p)   # 前回の分析より前の記事は渡さない
+
+    def test_skips_without_big_event(self):
+        r = self.res()
+        ok, ask = self.run_off(r, arts=self.ARTS[:1] + self.ARTS[4:])
+        self.assertFalse(ok)
+        ask.assert_not_called()
+
+    def test_only_once_in_the_morning_and_not_in_the_evening(self):
+        r = self.res(offhours={"updated": "2026-12-21T08:00+09:00"})
+        self.assertFalse(self.run_off(r)[0])
+        self.assertFalse(self.run_off(self.res(), hour=17)[0])
+        r = self.res()
+        r["ai"].pop("reused_from")   # AIを動かした朝は不要
+        self.assertFalse(self.run_off(r)[0])
