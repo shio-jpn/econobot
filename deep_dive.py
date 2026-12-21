@@ -429,6 +429,7 @@ def fetch_all(fetch=None, now=None, sleep=time.sleep, waits=None, fetch_movers_f
          "stale": stale, "fails": fails, "checks": cross_checks(rows, close),
          "approx": {k: v for k, v in APPROX.items() if k in rows}}
     q["complete"] = not q["missing"] and not stale and all(c["ok"] for c in q["checks"])
+    exdiv_adjust(rows, close, q["checks"])
     print(f"  深掘り用: {len(rows)}/{len(syms)}銘柄 米国の取引日 {exp_us} 遅れ {len(stale)} 欠け {len(q['missing'])}"
           f" 照合 {'OK' if all(c['ok'] for c in q['checks']) else 'ずれあり'}")
     return {"rows": rows, "close": close, "quality": q, "movers": movers}
@@ -442,6 +443,17 @@ def spy_ex_div_day(d):
     except ValueError:
         return False
     return x.month % 3 == 0 and x.weekday() == 4 and 15 <= x.day <= 21
+
+
+def exdiv_adjust(rows, close, checks):
+    """SPYの配当落ちの日(照合の note)は、Yahooがまだ配当を騰落に入れていないので、その日より前の騰落用の値を縮めて
+    その日の騰落を S&P 500 指数と同じにする(配当の調整と同じ扱い。2026-12-18: SPY +1.15% / 指数 +1.46%)"""
+    for c in checks:
+        if "配当落ち" not in str(c.get("note") or "") or "SPY" not in rows:
+            continue
+        d, f = c["date"], (1 + c["b"] / 100) / (1 + c["a"] / 100)
+        rows["SPY"] = [(t, v / f if t < d else v) for t, v in rows["SPY"]]
+        print(f"    [照合] SPYの配当落ち({d}): 騰落を指数に合わせた({c['a']:+.2f}% → {c['b']:+.2f}%)")
 
 
 def cross_checks(rows, close):
