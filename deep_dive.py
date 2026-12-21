@@ -1976,7 +1976,8 @@ def bad_numbers(text, allowed):
 
 
 _CODE = r"(?:N\d{1,2}|\^?[A-Z][A-Z0-9]{0,11}(?:[.=\-][A-Z0-9]{1,4})?|\d{4}\.T|[a-z]+_[a-z0-9_]+|breadth|credit|semi|small|cyc_def|rate_sens|cu_au)"
-_CODE_PAREN = re.compile(r"\s*[（(]\s*" + _CODE + r"(?:\s*[,、・/]\s*" + _CODE + r")*\s*[)）]")
+_CODE_PAREN = re.compile(r"\s*(?:[（(]\s*" + _CODE + r"(?:\s*[,、・/]\s*" + _CODE + r")*\s*[)）]"
+                         r"|[\[［]\s*" + _CODE + r"(?:\s*[,、・/]\s*" + _CODE + r")*\s*[\]］])")
 SIGNAL_NAMES = {sid: name for sid, name, _, _, _ in SIGNALS}
 CODE_NAMES = {}   # 記号 → 日本語の名前(run_ai がその日のデータで埋める)
 RULE_LINES = []   # 規則の判定の文(run_ai がその日のデータで埋める)
@@ -1984,13 +1985,13 @@ RULE_LINES = []   # 規則の判定の文(run_ai がその日のデータで埋�
 
 def strip_codes(text):
     """AIが文章に書いた記号を取り除く: 「(N10, N24)」「（XLK）」は消し、文中の記号は名前に置き換え、ニュースの番号は消す"""
-    t = _CODE_PAREN.sub("", text)
+    t = _CODE_PAREN.sub("", text).replace("적", "的")   # AIがまれに混ぜる韓国語の「的」
     for sid, name in sorted(SIGNAL_NAMES.items(), key=lambda x: -len(x[0])):
         t = re.sub(r"(?<![A-Za-z_])" + re.escape(sid) + r"(?![A-Za-z_])", f"「{name}」", t)
     for code, name in sorted(CODE_NAMES.items(), key=lambda x: -len(x[0])):
         t = re.sub(r"(?<![A-Za-z0-9_^.])" + re.escape(code) + r"(?![A-Za-z0-9_])", name, t)
     t = re.sub(r"(?:N\d{1,2}\s*[,、]\s*)*N\d{1,2}(?![0-9])\s*[,、]?\s*", "", t)   # 文中に残ったニュースの番号
-    return re.sub(r"[（(]\s*[)）]", "", t)
+    return re.sub(r"\s*[（(\[［][\s,、・/]*[)）\]］]", "", t)   # 中身が消えた括弧(「[]」「[, ]」)
 
 
 RULE_POS = {}   # 市場の名前 → 規則の判定(100=投資、0=待機)。run_ai がその日のデータで埋める

@@ -154,6 +154,9 @@ def check_stocks(ix, now, r, max_age_h=30, morning=False):
         r.bad(area, f"PERを出せた個別株が{round(q['pe_share'] * 100)}%(業績データの欠け)")
     if q.get("factors_med") is not None and q["factors_med"] < 4:
         r.warn(area, f"判断に使えた要因の数の中央値が{q['factors_med']}(ふだんは7〜8)")
+    op = ix.get("options") if isinstance(ix.get("options"), dict) else None
+    if op is not None and not op.get("market"):   # 2026-12-17〜22: Nasdaqの窓口が止まり、オプションが空のまま「正常」だった
+        r.warn("オプション", "米国のオプション(SPY・QQQなど)を取れていない。Nasdaqの窓口の時間切れの疑い(stocks.yml のログ)")
     if not any(x["area"] == area and x["level"] != "正常" for x in r.items):
         r.ok(area, f"{ix.get('updated')} 更新・{ix.get('n')}件・判断の分布 " + "・".join(f"{k} {v}" for k, v in lab.items() if k))
 

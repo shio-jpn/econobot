@@ -442,8 +442,8 @@ def fetch_earnings(days=60, now=None):
     """米国株の次の決算日(Nasdaq の公開の決算カレンダー。ログイン不要)。{ティッカー: [日付, 時間帯]}。取れなければ空"""
     now = now or datetime.now(JST)
     out, ok = {}, 0
-    hdr = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36",
-           "Accept": "application/json, text/plain, */*", "Origin": "https://www.nasdaq.com", "Referer": "https://www.nasdaq.com/"}
+    import options as O
+    hdr = O.NASDAQ_HDR
     tl = {"time-after-hours": "引け後", "time-pre-market": "寄り付き前"}
     d = now.date()
     for i in range(days):
@@ -451,9 +451,7 @@ def fetch_earnings(days=60, now=None):
         if day.weekday() >= 5:
             continue
         try:
-            req = urllib.request.Request(f"https://api.nasdaq.com/api/calendar/earnings?date={day:%Y-%m-%d}", headers=hdr)
-            with urllib.request.urlopen(req, timeout=20) as r:
-                js = json.loads(r.read().decode("utf-8"))
+            js = json.loads(O._get(f"https://api.nasdaq.com/api/calendar/earnings?date={day:%Y-%m-%d}", hdr, timeout=20).decode("utf-8"))
         except Exception:
             if ok == 0 and i >= 3:
                 break   # 最初の数日が取れなければ、窓口が使えないとみてやめる
