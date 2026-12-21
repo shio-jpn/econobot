@@ -1099,13 +1099,15 @@ def add_options(stocks, got, qd, bench, chart=fetch_chart, now=None, opt_get=Non
     ok = fail = 0
     t0 = time.time()
     order = [s for s in OPT_MARKET if s in stocks] + [s for s, d in stocks.items() if d.get("mkt") == "us" and s not in OPT_MARKET]
-    src, vix = "Nasdaq", None
-    for sym in order:   # 市場全体のETFを先に(時間切れでも主要な分は残す)
-        doc = stocks[sym]
+    src, vix, i = "Nasdaq", None, 0
+    while i < len(order):   # 市場全体のETFを先に(時間切れでも主要な分は残す)
         if src == "Nasdaq" and fail >= 3 and ok == 0:
-            # 2026-12-17〜: Nasdaqが時間切れで返事をしない。OCCの建玉(値段なし)に切り替える
+            # 2026-12-17〜: Nasdaqが時間切れで返事をしない。OCCの建玉(値段なし)に切り替え、失敗した分(SPYなど)から取り直す
             print("  [WARN] Nasdaqのオプションの窓口が使えないため、OCCの建玉に切り替える")
-            src, fail, vix = "OCC", 0, vol_index(chart)
+            src, fail, vix, i = "OCC", 0, vol_index(chart), 0
+        sym = order[i]
+        i += 1
+        doc = stocks[sym]
         if fail >= 6 and ok == 0:
             print("  [WARN] オプションの窓口が使えないため、今日は飛ばす")
             break
