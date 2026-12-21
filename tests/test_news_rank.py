@@ -533,3 +533,34 @@ class SenateExportControlsTest(unittest.TestCase):
         self.assertTrue(R.is_soft({"title": "米半導体輸出規制、爆発工場はロシア攻撃候補、27年も中国株期待－今朝の5本"}))
         self.assertTrue(R.is_soft({"title": "Five things you need to know to start your day"}))
         self.assertFalse(R.is_soft({"title": "米上院、先端AI半導体の輸出規制強化法案を可決－下院は21日審議へ"}))
+
+
+class ContraTest(unittest.TestCase):
+    """2026-12-19: 引けで S&P 500 +1.46% の日に、取引の途中の「U.S. Stocks Slide」「米国株はまちまち」が1本目になった"""
+    def tg(self, mv):
+        lab, names, q, lang = R.INDEX["SPY"]
+        return [{"key": "SPY", "kind": "index", "label": f"{lab} {mv:+.2f}%", "names": names, "size": 100, "lang": lang, "query": q, "move": mv}]
+
+    def test_headline_case_is_market_wide(self):
+        self.assertTrue(R.is_market_wide({"title": "U.S. Stocks Slide on Inflation, Nvidia, AI Funding Fears"}))
+
+    def test_opposite_direction_is_contra(self):
+        a = {"title": "U.S. Stocks Slide on Inflation, Nvidia, AI Funding Fears"}
+        self.assertTrue(R.contra(a, self.tg(1.46)))
+        self.assertFalse(R.contra(a, self.tg(-1.2)))
+        self.assertFalse(R.contra(a, self.tg(0.2)))    # 小さい動きの日は外さない
+        self.assertTrue(R.contra({"title": "Wall Street ends mixed as investors weigh inflation"}, self.tg(1.46)))
+        self.assertFalse(R.contra({"title": "Stocks surge, Nasdaq leaps more than 4% as tech powers rally"}, self.tg(1.46)))
+
+    def test_contra_is_not_key(self):
+        arts = [{"title": "U.S. Stocks Slide on Inflation, Nvidia, AI Funding Fears", "source": "Bloomberg"},
+                {"title": "U.S. stocks rally as AI trade returns", "source": "CNBC"}]
+        keys = [k["title"] for k in R.key_events(R.rank(arts, self.tg(1.46)), targets=self.tg(1.46))]
+        self.assertNotIn(arts[0]["title"], keys)
+
+    def test_foreign_market_bets_are_not_us_market(self):
+        self.assertFalse(R.is_market_wide({"title": "Wall Street’s China Stock Bets Go Awry After 20% Market Rout"}))
+
+    def test_week_ahead_is_soft(self):
+        self.assertTrue(R.is_soft({"title": "Wall St Week Ahead Inflation data headlines holiday-shortened week"}))
+        self.assertTrue(R.is_soft({"title": "日銀利上げでも円安圧力、日経平均には上昇余地も 今週の市場・予定"}))

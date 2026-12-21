@@ -389,6 +389,14 @@ class AccuracyTest(unittest.TestCase):
         c = dd.cross_checks(rows, close)
         self.assertFalse(c[0]["ok"])
 
+    def test_exdiv_adjusts_spy_return(self):
+        rows = {"SPY": [("2026-12-16", 700.0), ("2026-12-17", 719.14), ("2026-12-18", 727.39)]}
+        close = {"^GSPC": [("2026-12-17", 7196.6), ("2026-12-18", 7301.33)]}
+        dd.exdiv_adjust(rows, close, dd.cross_checks(rows, close))
+        r = rows["SPY"]
+        self.assertAlmostEqual((r[-1][1] / r[-2][1] - 1) * 100, 1.46, places=2)
+        self.assertEqual(r[-1][1], 727.39)   # その日の値はそのまま
+
     def test_cross_check_allows_spy_ex_dividend_day(self):
         # 2026-12-18(12月の第3金曜日): SPY +1.15% / 指数 +1.46% は配当落ちの分
         rows = {"SPY": [("2026-12-17", 719.14), ("2026-12-18", 727.39)]}

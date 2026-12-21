@@ -254,6 +254,8 @@ def movers_of(movers=None, contrib=None, feat=None, quota=None, swings=None):
         if isinstance(c, (int, float)) or not feat:
             add(k, "index", f"{label} {c:+.2f}%" if isinstance(c, (int, float)) else label, names,
                 abs(c or 0) * 10 + 100, lang, q)
+            if isinstance(c, (int, float)):
+                cand[k]["move"] = round(c, 2)   # 記事の向きと引けの動きを照らす(contra)
     for sw in swings or []:   # 取引時間中の大きな切り返し・失速
         spec = SWING.get(sw.get("sym"))
         if spec:
@@ -433,7 +435,7 @@ _WRAP_JP = re.compile(r"日経平均|TOPIX|東証|株式市況|日本株")
 
 
 _WIDE_MKT = re.compile(r"\b(?:S&P 500|S&P|Nasdaq|Dow|Wall Street|Wall St|U\.?S\.? stocks|stock market|global stocks|world stocks|"
-                       r"equities|Nikkei)\b|日経平均|TOPIX|東証|株式市場|株式市況|日本株|米国株|米株")
+                       r"equities|Nikkei)\b|日経平均|TOPIX|東証|株式市場|株式市況|日本株|米国株|米株", re.IGNORECASE)   # 2026-12-21 見出しの大文字(「U.S. Stocks Slide」)も
 
 
 # 値動きの言葉。指数の名前だけでは市場全体の記事と言えない(2026-12-13「Nasdaq CEO Pushes for Global Effort to Fight Fraud」は取引所の会社の話)
@@ -443,7 +445,10 @@ _MOVE = re.compile(r"\b(?:rise[sn]?|rising|rose|fall[sn]?|falling|fell|gain[sed]
                    r"rout|slump[sed]*|retreat[sed]*|advance[sd]?|halt[sed]*|stock market today|week(?:ly)?)\b|"
                    r"上昇|下落|反発|反落|続伸|続落|急落|急騰|急伸|大幅|終値|大引け|最高値|安値|高値|円高|円安|[0-9０-９]+円(?:高|安)",
                    re.IGNORECASE)
-_NOT_MKT = re.compile(r"\bNasdaq(?:'s|’s)? (?:CEO|chief|Inc|exchange|listing|delisting|Private|board)\b|\bDow (?:Inc|Chemical|Jones & Co)\b",
+_NOT_MKT = re.compile(r"\bNasdaq(?:'s|’s)? (?:CEO|chief|Inc|exchange|listing|delisting|Private|board)\b|\bDow (?:Inc|Chemical|Jones & Co)\b|"
+                      # 2026-12-21 「Wall Street’s China Stock Bets Go Awry After 20% Market Rout」は中国株の話(米国株全体ではない)
+                      r"\bWall St(?:reet)?(?:'s|’s) (?:China|Chinese|Japan|Japanese|Europe|European|India|Indian|Asian?|emerging|foreign|overseas|"
+                      r"crypto|bitcoin|private|bond|credit|banks?|bankers?|lawyers?)\b",
                       re.IGNORECASE)
 
 
@@ -451,6 +456,33 @@ def is_market_wide(a):
     """見出しが市場全体(指数・株式市場)の値動きを指す記事か。指数の名前と値動きの言葉の両方が要る"""
     t = str(a.get("title") or "")
     return bool(_WIDE_MKT.search(t)) and bool(_MOVE.search(t)) and not _NOT_MKT.search(t)
+
+
+_UP = re.compile(r"\b(?:rise[sn]?|rising|rose|rall[yiesd]+|gain(?:s|ed)?|jump[sed]*|surg[esd]+|soar[sed]*|climb[sed]*|rebound[sed]*|higher|"
+                 r"record high)\b|上昇|反発|続伸|急騰|急伸|最高値", re.IGNORECASE)
+_DOWN = re.compile(r"\b(?:fall[sn]?|falling|fell|slid(?:e[sd]?)?|sliding|slip[sped]*|drop[sped]*|tumbl[esd]+|plung[esd]+|sink[s]?|sank|lower|"
+                   r"sell-?offs?|rout|retreat[sed]*|slump[sed]*)\b|下落|反落|続落|急落|安値", re.IGNORECASE)
+_MIXED = re.compile(r"\bmixed\b|まちまち|方向感", re.IGNORECASE)
+CONTRA_MIN = 0.5   # 引けの動きがこれ(%)以上の時だけ、逆の向きの見出しを外す
+
+
+def contra(a, targets):
+    """市場全体の記事の見出しの向きが、その指数の引けの動きと逆か(取引の途中の記事・別の日の記事)。
+    2026-12-19: 「米国株はまちまち…方向感に欠けた」(取引の途中の記事)が、S&P 500 が +1.46% で引けた日の1本目になった"""
+    if not is_market_wide(a):
+        return False
+    t = str(a.get("title") or "")
+    up, dn, mx = bool(_UP.search(t)), bool(_DOWN.search(t)), bool(_MIXED.search(t))
+    hits = set(entity_hits(a, targets))
+    for tg in targets or []:
+        mv = tg.get("move")
+        if tg.get("kind") != "index" or not isinstance(mv, (int, float)) or tg["label"] not in hits:
+            continue
+        if mx and not (up or dn):
+            return abs(mv) >= 2 * CONTRA_MIN
+        if up != dn and abs(mv) >= CONTRA_MIN and (up if mv < 0 else dn):
+            return True
+    return False
 
 
 def is_wrap(a, market):
@@ -544,6 +576,9 @@ def rank(arts, targets=None):
         h = entity_hits(a, targets)
         b.update({"score": score(a, targets, c), "coverage": c, "hits": h,
                   "level": 3 if is_market_wide(a) else (level_of(h, targets) if h else None)})
+        if contra(a, targets):   # 引けの動きと逆の見出しは、重要な出来事にしない
+            b["contra"] = True
+            b["score"] = round(b["score"] - 8, 2)
         scored.append(b)
     scored.sort(key=lambda x: -x["score"])
     return dedupe_near(scored)
@@ -557,6 +592,7 @@ _SOFT = re.compile(
     r"\bshould you\b|\bis (?:it )?(?:a good )?time to\b|\bhere['’]s (?:why|what|how)\b|\bwhat to (?:know|watch|expect)\b|"
     r"\bbuy the dip\b|\bis emerging as\b|\bstocks? that explain\b|\bprice target\b|\b(?:buy|sell|hold|outperform|overweight|underweight) rating\b|\b(?:upgrade[sd]?|downgrade[sd]?)\b|\bbiggest moves?\b|\bstocks making\b|\bmovers?\b.*\b(?:today|midday|premarket|after hours)\b|\bopinion\b|\bcolumn\b|\bpodcast\b|\bwatch:|\bvideo\b|"
     # 複数の話題をまとめた記事(1本で別々の出来事を含むため、要約が話題を取り違える。2026-12-21 「米半導体輸出規制、爆発工場はロシア攻撃候補、27年も中国株期待－今朝の5本」が「米半導体輸出規制、中国株への影響懸念」と要約された)
+    r"\bweek ahead\b|今週の市場|来週の市場|今週の予定|"   # 先週の振り返り・今週の見通し(出来事そのものではない。2026-12-21)
     r"今朝の\d+本|今週の\d+本|\b(?:five|5|three|3|four|4|six|6) things (?:to know|you need)|\bthings to know\b|\b(?:morning|evening) briefing\b|"
     r"注目銘柄|狙い目|買い場|有望株|コラム|【(?:動画|解説|特集)|目標株価|格上げ|格下げ|買い推奨|投資判断",
     re.IGNORECASE,
@@ -581,7 +617,7 @@ def key_events(ranked, n=KEY_MAX, targets=None):
     for a in ranked:
         if len(out) >= n:
             break
-        if a["score"] < KEY_MIN or not (a.get("hits") or a.get("coverage", 1) >= KEY_COVER or a.get("hunt")) or is_soft(a):
+        if a["score"] < KEY_MIN or not (a.get("hits") or a.get("coverage", 1) >= KEY_COVER or a.get("hunt")) or is_soft(a) or a.get("contra"):
             continue
         p, h = _proper(a) - common, set(a.get("hits") or [])
         # 動いた銘柄の名前は固有名詞の比較から除くため、同じ銘柄の記事は「動いた対象」で同じ出来事とみなす
