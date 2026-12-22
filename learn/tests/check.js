@@ -9,7 +9,7 @@ var win = { addEventListener: noop, scrollTo: noop, localStorage: { getItem: fun
 var ctx = { window: win, document: { querySelector: el, querySelectorAll: function () { return []; }, addEventListener: noop, documentElement: { dataset: {} }, activeElement: { tagName: 'BODY' } }, location: { hash: '' }, localStorage: win.localStorage, setTimeout: setTimeout, clearTimeout: clearTimeout, console: console };
 vm.createContext(ctx);
 var html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-html.match(/<script src="([^"]+)"/g).map(function (s) { return s.slice(13, -1); }).forEach(function (f) {
+html.match(/<script src="([^"]+)"/g).map(function (s) { return s.slice(13, -1).split('?')[0]; }).forEach(function (f) {
   vm.runInContext(fs.readFileSync(path.join(root, f), 'utf8'), ctx, { filename: f });
 });
 var K = win.KABU, n = 0;
@@ -22,7 +22,7 @@ var terms = {}; K.glossary.forEach(function (g) { terms[g.name] = 1; });
 
 ok('アプリ本体が読み込める(章ごとの画面を組み立てられる)', function () { assert.strictEqual(typeof K.search, 'function'); assert.strictEqual(typeof K.renderSpark, 'function'); assert(K.renderSpark(K.labSeries, 300, 150, true).indexOf('NaN') < 0); });
 ok('各スクリプトで同じ名前の関数を2回定義していない(後の定義が前を上書きし、レッスン本文が壊れたことがある)', function () {
-  html.match(/<script src="([^"]+)"/g).map(function (s) { return s.slice(13, -1); }).forEach(function (f) {
+  html.match(/<script src="([^"]+)"/g).map(function (s) { return s.slice(13, -1).split('?')[0]; }).forEach(function (f) {
     var seen = {}, src = fs.readFileSync(path.join(root, f), 'utf8'), re = /^  function ([A-Za-z0-9_$]+)\(/gm, m;
     while ((m = re.exec(src))) { assert(!seen[m[1]], f + ': function ' + m[1] + ' が重複'); seen[m[1]] = 1; }
   });
@@ -215,6 +215,9 @@ ok('ホーム画面に追加できる(マニフェスト・アイコン・サー
   assert(sw.indexOf('.json') >= 0, 'データはネットを先に');
   sw.match(/SHELL = \[([^\]]+)\]/)[1].split(',').map(function (x) { return x.trim().replace(/'/g, ''); }).filter(function (x) { return x && x !== './'; })
     .forEach(function (f) { assert(fs.existsSync(path.join(root, f)), 'SWの先読み ' + f); });
+});
+ok('部品のURLの指紋が中身と合っている(合わないと古い部品が出る。直し方: node learn/tools/stamp.js)', function () {
+  assert(require('../tools/stamp.js')(html) === html, 'node learn/tools/stamp.js を実行する');
 });
 ok('自動更新で描き直す画面に、データ・戦略が入っている(旧 flow は無い)', function () {
   var src = fs.readFileSync(path.join(root, 'js/app.js'), 'utf8'), m = src.match(/var DATA_PAGES = \{([^}]+)\}/)[1];

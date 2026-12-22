@@ -3,10 +3,10 @@ name: 試験
 
 on:
   pull_request:
-    paths: ['**.py', 'learn/js/**', 'learn/tests/**', 'learn/index.html', 'learn/sw.js', '.github/workflows/**']
+    paths: ['**.py', 'learn/js/**', 'learn/data/*.js', 'learn/tools/**', 'learn/tests/**', 'learn/index.html', 'learn/sw.js', '.github/workflows/**']
   push:
     branches: [main]
-    paths: ['**.py', 'learn/js/**', 'learn/tests/**', 'learn/index.html', 'learn/sw.js', '.github/workflows/**']
+    paths: ['**.py', 'learn/js/**', 'learn/data/*.js', 'learn/tools/**', 'learn/tests/**', 'learn/index.html', 'learn/sw.js', '.github/workflows/**']
   workflow_dispatch:
 
 permissions:

@@ -112,6 +112,7 @@ claude.ai に公開している版(Artifact)は外部のデータを読めない
 | `data/traders.js` | トレーダー研究(13人)と共通する5原則 |
 | `tools/refresh_artifact.py` | claude.ai 版を最新データで作り直す時に使う(ページとデータを書き出す) |
 | `tests/check.js` | データの整合性・検索・計算の確認 |
+| `tools/stamp.js` | `js/` や `data/*.js` を変えたら実行する。部品のURLに中身の指紋を付け、変わっていない部品を端末の保存分から出す |
 
 学習の進み具合はブラウザ(localStorage)にだけ保存されます。ツール画面から書き出し・読み込みができます。
 

@@ -30,6 +30,7 @@ def build_page(index_html):
     head = re.search(r"<title>.*?</style>", index_html, re.S).group(0)
     head = re.sub(r'<meta name="description"[^>]*>\n|<link rel="icon"[^>]*>\n', "", head)
     body = re.search(r"<body>(.*)</body>", index_html, re.S).group(1)
+    body = re.sub(r'(<script src="[^"?]+)\?v=[^"]*"', r'\1"', body)   # 部品の指紋(stamp.js)は、ファイル名だけで公開する側では要らない
     return head + body
 
 
