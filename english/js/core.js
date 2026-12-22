@@ -259,6 +259,13 @@
     var ready = {}; Object.keys(by).forEach(function (g) { ready[g] = patternReady(by[g].sort(function (a, b) { return a.at - b.at; }).map(function (x) { return x.g; })); });
     return pool.find(function (x) { return !ready[x.g]; }) || pool[0] || null;
   }
+  /* 素材の復習: 耳チェックで聞き取れなかった文(weak)の数で、次にいつ聞き直すかを決める。
+     すべて聞き取れたら段を飛ばし、半分より多く聞き取れなければ同じ間隔でもう一度。最後の段を終えたら復習は終わり(due なし) */
+  var PGAPS = [1, 3, 7, 16, 35];
+  function passageNext(prev, weak, total, now) {
+    var st = !prev ? (weak ? 0 : 2) : !weak ? prev.st + 2 : weak > total / 2 ? prev.st : prev.st + 1;
+    return st >= PGAPS.length ? { st: st, due: 0 } : { st: st, due: now + PGAPS[st] * DAY };
+  }
   function estimateReviews(nNew) {     // 定常状態の目安: 1日の復習 ≒ 新出 × 8(2方向で) 。1枚 6〜8秒
     var reviews = nNew * 8; return { reviews: reviews, minutes: Math.round((reviews * 7 + nNew * 20) / 60) };
   }
@@ -347,7 +354,7 @@
   var api = { DAY: DAY, STEPS: STEPS, MASTER_DAYS: MASTER_DAYS, PLAN: PLAN, PHASES: PHASES,
     parseWords: parseWords, parseCsv: parseCsv, judgeWord: judgeWord, carryGrade: carryGrade, parseSentences: parseSentences, parseExamples: parseExamples, exParts: exParts, exPlain: exPlain, exAnswer: exAnswer,
     newCard: newCard, review: review, missFactor: missFactor, retr: retr, recallNow: recallNow, personalFactor: personalFactor, MAX_IVL: MAX_IVL, markKnown: markKnown, preview: preview, fmtIvl: fmtIvl, wordLevel: wordLevel,
-    dayIndex: dayIndex, startOfDay: startOfDay, isOff: isOff, studyDays: studyDays, adjustDue: adjustDue, spreadDue: spreadDue, creditRecognition: creditRecognition, patternReady: patternReady, firstGrade: firstGrade, pickSentence: pickSentence, newPerDay: newPerDay, estimateReviews: estimateReviews, phaseOf: phaseOf,
+    dayIndex: dayIndex, startOfDay: startOfDay, isOff: isOff, studyDays: studyDays, adjustDue: adjustDue, spreadDue: spreadDue, creditRecognition: creditRecognition, patternReady: patternReady, passageNext: passageNext, firstGrade: firstGrade, pickSentence: pickSentence, newPerDay: newPerDay, estimateReviews: estimateReviews, phaseOf: phaseOf,
     tokens: tokens, diffWords: diffWords, bestMatch: bestMatch, gradeFromScore: gradeFromScore };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Core = api;
 })(this);

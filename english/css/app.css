@@ -63,6 +63,10 @@ textarea{min-height:120px;resize:vertical}
 .task .d{font-size:13px;color:var(--sub)}
 .passage{font-size:18px;line-height:1.8}
 .passage .s{cursor:pointer;border-radius:4px}
+.passage .s.weak{border-bottom:2px dotted var(--warn)}
+.ear{margin:10px 0;padding:12px;border-radius:14px;background:var(--accent-soft)}
+.ear button{margin-top:8px}
+.eart{font-size:18px;line-height:1.6;min-height:3.2em;padding:8px 0}
 .passage .s:hover,.passage .s.on{background:var(--accent-soft)}
 .blur{filter:blur(6px);user-select:none}
 .diff span{display:inline-block;margin:0 3px 2px 0;padding:0 4px;border-radius:4px}

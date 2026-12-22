@@ -439,11 +439,11 @@
     var nw = nextWordCard(true), ns = nextSentence(true), sl = sentLeft();
     var wordsDone = !nw || nw.kind === 'early';
     var sDone = log.newS + log.sRev > 0 && (!ns || ns.kind === 'early');
-    var matDone = Object.keys(log.mat).length >= 4;
+    var matDone = ['listen', 'read', 'aloud', 'shadow', 'dict'].filter(function (k) { return log.mat[k]; }).length >= 4, rp = duePassages().filter(function (x) { return !x.done; }).length;
     var tasks = [
       { href: '#words', done: wordsDone, t: '① 単語（間隔反復）', d: '新出 ' + log.newW + '/' + q.n + '語・残りの復習 ' + dueCards(endOfToday()).length + '枚 ・約' + Math.max(1, Math.round((dueCards(endOfToday()).length * secPerCard() + Math.max(0, q.n - log.newW) * 20) / 60)) + '分' },   // 今日の実際の枚数から出す
       { href: '#flash', done: sDone, t: '② 瞬間英作文', d: '日本語を見て、2〜3秒で英語を' + (train() ? '口パクで言います' : '口に出します') + '（残り: 新しい文' + sl.fresh + '・復習' + sl.due + '、約' + Math.max(1, Math.round((sl.due + sl.fresh * 1.6) * secPerCard(true) / 60)) + '分）' },
-      { href: '#material', done: matDone, t: '③ 今日の素材「' + pd.p.t + '」', d: '聞く → 音読 → シャドーイング → 書き写し → ディクテーション（約15分）' }
+      { href: '#material', done: matDone, t: '③ 今日の素材「' + pd.p.t + '」', d: '耳チェック → 意味 → 聞き取れなかった文だけ練習（約' + matMinutes() + '分）' + (rp ? '・前の素材の復習 ' + rp + '本' : '') }
     ];
     // 電車モードは、電車の中でできる①②③だけにする(家で声を出す・人と話す は出さない)
     if (ph.talk && !train()) tasks.push({ href: '#output', done: log.talk, t: '④ 人と話す', d: ph.speak + '（25分）。言えなかった表現は単語帳に入れましょう' });
@@ -747,26 +747,40 @@
 
   /* ---------- 素材 ---------- */
   function splitSentences(t) { return t.match(/[^.!?]+[.!?]+["”]?\s*/g) || [t]; }
-  /* 素材の復習: 1・3・7・16・35 学習日前の素材を、間隔を広げながらもう一度聞く(全部で5回。1本 約1分) */
+  /* 素材は「耳チェック」で聞き取れなかった文だけを練習・復習する。S.psg[番号] = { w: 聞き取れなかった文, st: 復習の段, due: 次の復習, at: 最後にチェックした日 } */
+  function psg(i) { S.psg = S.psg || {}; return S.psg[i]; }
+  function matMinutes() {   // 目安: 耳チェック2分 + 意味1分 + 全文シャドーイング1分 + 苦手な文1つにつき1.7分(チェック前は2文とみなす)
+    var x = psg(passageOfDay().i), w = x && x.at === dkey() ? x.w.length : 2; return Math.round(4 + w * 1.7);
+  }
+  function duePassages() {   // 今日聞き直す素材(1日3本まで)。チェックの記録がない以前の素材は、1・3・7・16・35 学習日前のものを出す
+    var n = C.studyDays(S.start, now(), off()), sh = +S.settings.pShift || 0, log = L(), len = PASSAGES.length, today0 = passageOfDay().i, list = [], seen = {};
+    function add(i, d, k) { if (i === today0 || seen[i]) return; seen[i] = 1; list.push({ i: i, d: d, k: k, done: !!(log.pr && log.pr[i]) }); }
+    Object.keys(log.pr || {}).forEach(function (i) { add(+i, '今日の復習が終わりました', -1); });
+    Object.keys(S.psg || {}).forEach(function (i) { var x = S.psg[i]; if (x.due && C.startOfDay(x.due) <= now() && PASSAGES[i]) add(+i, x.w.length ? '聞き取れなかった' + x.w.length + '文だけ（約' + Math.max(1, Math.round(x.w.length * 0.4)) + '分）' : '全文を1回（約2分）', x.st); });
+    [1, 3, 7, 16, 35].forEach(function (g, k) { var i = n + sh - g; if (n - g >= 0 && i >= 0 && !psg(i % len)) add(i % len, g + '学習日前の素材・全文を1回（約2分）', k); });
+    return list.sort(function (a, b) { return a.k - b.k; }).slice(0, 3);
+  }
   function reviewPassages() {
-    var n = C.studyDays(S.start, now(), off()), sh = +S.settings.pShift || 0, log = L(), len = PASSAGES.length;
-    var list = [1, 3, 7, 16, 35].filter(function (g) { return n - g >= 0 && n + sh - g >= 0; }).map(function (g) { return { g: g, i: (n + sh - g) % len }; });
-    if (!list.length) return '';
-    return '<div class="card"><h2>🔁 前の素材の復習</h2><p class="muted small">「文字を隠す」で1回聞き、内容を思い出してから英文を確かめましょう。忘れかけた頃に聞き直すと、表現が長く残ります。</p>' +
-      list.map(function (x) { var dn = log.pr && log.pr[x.i]; return '<div class="task' + (dn ? ' done' : '') + '" data-rp="' + x.i + '" style="cursor:pointer"><span class="chk">' + (dn ? '✓' : '') + '</span><span class="grow"><span class="t">' + esc(PASSAGES[x.i].t) + '</span><br><span class="d">' + x.g + '学習日前の素材</span></span><span class="muted">›</span></div>'; }).join('') + '</div>';
+    var list = duePassages(); if (!list.length) return '';
+    return '<div class="card"><h2>🔁 前の素材の復習</h2><p class="muted small">忘れかけた頃に、前に聞き取れなかった文だけをもう一度聞きます。すべて聞き取れた素材は、次の復習までの間隔を広げます。</p>' +
+      list.map(function (x) { return '<div class="task' + (x.done ? ' done' : '') + '" data-rp="' + x.i + '" style="cursor:pointer"><span class="chk">' + (x.done ? '✓' : '') + '</span><span class="grow"><span class="t">' + esc(PASSAGES[x.i].t) + '</span><br><span class="d">' + x.d + '</span></span><span class="muted">›</span></div>'; }).join('') + '</div>';
   }
   views.material = function (el) {
     var pd = passageOfDay(), p = pd.p, log = L(), sents = splitSentences(p.en);
     // ‹ › で別の素材を見ている時も、その日のうちだけ(翌日は自動でその日の素材にもどる)
     var idx = S._pi && S._pi.d === dkey() && PASSAGES[S._pi.i] ? S._pi.i : pd.i; p = PASSAGES[idx]; sents = splitSentences(p.en);
+    var all = sents.map(function (x, i) { return i; }), rec = psg(idx), chkd = !!rec && rec.at === dkey(), weak = chkd ? rec.w : [], wn = weak.length;
+    var only = wn ? '聞き取れなかった' + wn + '文だけ、' : '';
     var steps = [
-      ['listen', '1. 聞く', '文字を見ずに2回聞きます。わからない所があってもかまいません'],
+      ['listen', '1. 耳チェック', '文字を見ずに1文ずつ聞き、聞き取れたかを確かめます。上の「👂 耳チェック」から始めてください'],
       ['read', '2. 意味をつかむ', '英文と訳を見て、わからない語を確認します'],
-      train() ? ['aloud', '3. 口パク音読 ×3', '意味を思い浮かべながら、唇と舌を動かして読みます（声は出しません）。上の「🔁 リピート」を使うと、1文ずつ聞いてまねできます'] : ['aloud', '3. 音読 ×3', '意味を思い浮かべながら、声に出して読みます'],
-      train() ? ['shadow', '4. 口パクシャドーイング', 'イヤホンで聞きながら、0.5秒遅れて口パクで追いかけます。音の切れ目とリズムを合わせましょう'] : ['shadow', '4. シャドーイング', '文字を隠し、音声の0.5秒後を追いかけて言います'],
-      ['copy', '5. 書き写し', (train() ? '頭の中で発音しながら' : '声に出しながら') + '1文ずつ書き写します（入力でもノートでもかまいません）'],
-      ['dict', '6. ディクテーション', '音声だけを頼りに1文ずつ書き取ります。書けなかった所が自分の弱点です']
+      ['aloud', '3. ' + (train() ? '口パク音読' : '音読') + ' ×3', only + '意味を思い浮かべながら' + (train() ? '唇と舌を動かして' : '声に出して') + '読みます。「🔁 リピート」を使うと、1文ずつまねできます'],
+      ['shadow', '4. ' + (train() ? '口パクシャドーイング' : 'シャドーイング') + ' ×1', '全文を通して、音声の0.5秒後を' + (train() ? '口パクで' : '声に出して') + '追いかけます'],
+      ['dict', '5. 書き取り', chkd && !wn ? 'すべて聞き取れたので、今日は省きます' : only + '音だけを頼りに書き取ります。書けない時は「英文を見ながら」にして書き写します']
     ];
+    // 再生する範囲: 聞き取れなかった文だけ。手順4(全文を通す)の時は全文。チェック欄で切り替えられる
+    var scopeW = wn > 0 && (log.sc ? log.sc === 'w' : !(log.mat.aloud && !log.mat.shadow));
+    var dix = wn && log.sc !== 'a' ? weak : all;
     var stepN = steps.filter(function (x) { return log.mat[x[0]]; }).length, matAll = stepN === steps.length;
     el.innerHTML = '<div class="card"><div class="row"><span class="tag">' + esc(p.theme) + '</span><span class="muted small grow">素材 ' + (idx + 1) + '/' + PASSAGES.length + '</span>' +
       '<button class="icon" id="prev">‹</button><button class="icon" id="next">›</button></div>' +
@@ -775,17 +789,19 @@
       '<div class="row prow"><button id="play" class="primary">▶ 聞く</button><button id="slow" aria-pressed="false">🐢 ゆっくり</button><button id="rep" aria-pressed="false" title="1文ごとに、まねする間を入れる">🔁 リピート</button><button id="rew" class="icon" aria-label="最初から" title="最初から">⟲</button></div>' +
       '<div class="row" style="margin-top:6px"><label class="small row" style="gap:4px"><input type="checkbox" id="hideT"> 文字を隠す</label><label class="small row" style="gap:4px"><input type="checkbox" id="showJa"> 訳</label><span class="muted small grow" style="text-align:right">文をタップすると、そこから再生</span></div>' +
       '<div class="timer hide" style="margin-top:6px"><i id="rbar"></i></div>' +
-      '<p class="passage" id="ptext">' + sents.map(function (s, i) { return '<span class="s" data-i="' + i + '">' + esc(s) + '</span>'; }).join('') + '</p>' +
+      (wn ? '<label class="small row" style="gap:4px;margin-top:6px"><input type="checkbox" id="scW"' + (scopeW ? ' checked' : '') + '> 聞き取れなかった' + wn + '文だけ再生する</label>' : '') +
+      '<div id="ear" class="ear"></div>' +
+      '<p class="passage" id="ptext">' + sents.map(function (s, i) { return '<span class="s' + (weak.indexOf(i) >= 0 ? ' weak' : '') + '" data-i="' + i + '">' + esc(s) + '</span>'; }).join('') + '</p>' +
       '<p class="muted hide" id="ja">' + esc(p.ja) + '</p>' +
       '<h3>今日、口で覚える3つの表現</h3><ul class="tight">' + p.chunks.map(function (c, i) { return '<li><a href="javascript:void 0" data-say="' + esc(c) + '">' + esc(c) + '</a>' + (p.cj && p.cj[i] ? '<br><span class="muted small">' + esc(p.cj[i]) + '</span>' : '') + '</li>'; }).join('') + '</ul>' +
       '<button id="addChunks">この3つを単語帳に入れる</button><p class="muted small" style="margin:6px 0 0">手順2に✓を付けると、自動で単語の復習に入ります（忘れる前に、日をあけて出題されます）。</p></div>' +
-      '<div class="card' + (matAll ? ' alldone' : '') + '"><h2>手順（約15分） <span class="muted small">' + stepN + '/' + steps.length + '</span></h2>' +
+      '<div class="card' + (matAll ? ' alldone' : '') + '"><h2>手順（約' + (idx === pd.i ? matMinutes() : 8) + '分） <span class="muted small">' + stepN + '/' + steps.length + '</span></h2>' +
       '<div class="steps-bar"><i style="width:' + (100 * stepN / steps.length) + '%"></i></div>' +
       (matAll ? '<div class="donebanner">🎉 今日の素材はすべて完了しました。よく頑張りました！</div>' : '') +
       steps.map(function (s) { return '<div class="task' + (log.mat[s[0]] ? ' done' : '') + (S._popStep === s[0] ? ' pop' : '') + '" data-step="' + s[0] + '" style="cursor:pointer"><span class="chk">' + (log.mat[s[0]] ? '✓' : '') + '</span><span class="grow"><span class="t">' + s[1] + '</span><br><span class="d">' + s[2] + '</span></span></div>'; }).join('') +
-      '<p class="muted small">終わった手順をタップすると✓が付きます。毎日同じ順番で続けると、10分ほどで終わるようになります。</p></div>' + reviewPassages() +
-      '<div class="card"><h2>ディクテーション / 書き写し</h2>' +
-      '<div class="dnav"><button class="icon" id="dprev" aria-label="前の文">‹</button><select id="dsel">' + sents.map(function (s, i) { return '<option value="' + i + '">' + (i + 1) + '文目 / ' + sents.length + '</option>'; }).join('') + '</select><button class="icon" id="dnext" aria-label="次の文">›</button></div>' +
+      '<p class="muted small">終わった手順をタップすると✓が付きます（1と5は自動で付きます）。</p></div>' + reviewPassages() +
+      '<div class="card"><h2>書き取り / 書き写し' + (dix !== all ? ' <span class="muted small">聞き取れなかった' + wn + '文</span>' : '') + '</h2>' +
+      '<div class="dnav"><button class="icon" id="dprev" aria-label="前の文">‹</button><select id="dsel">' + dix.map(function (i) { return '<option value="' + i + '">' + (i + 1) + '文目 / ' + sents.length + '</option>'; }).join('') + '</select><button class="icon" id="dnext" aria-label="次の文">›</button></div>' +
       '<div class="dlisten"><button class="listenbtn" id="dplay">🔊 この文を聞く</button><button class="listenbtn slow" id="dslow">🐢 ゆっくり</button></div>' +
       '<label class="small row" style="gap:4px;margin-top:6px"><input type="checkbox" id="dlook"> 英文を見ながら（書き写し）</label>' +
       '<p class="passage hide" id="dsrc"></p><textarea id="dtext" placeholder="聞こえた英文を入力" style="min-height:80px;margin-top:8px"></textarea>' +
@@ -798,20 +814,23 @@
       $('#rep').classList.toggle('on', !!S.settings.rep); $('#rep').setAttribute('aria-pressed', !!S.settings.rep);
     }
     function stopPlay() { if (cur) { cur._stop = true; cur = null; stopAudio(); } pbtn(); }
-    function playFrom(i) {
+    function playFrom(i, tap) {
       if (cur) cur._stop = true; stopAudio();
       if (i >= sents.length) i = 0;
-      var lines = sents.slice(i); cur = lines; pos = i; pbtn();
-      if (S.settings.rep) return repeatLines(lines, i);
-      speakLines(lines, slow ? 0.7 : undefined, function (k) { if (cur === lines) { pos = i + k; mark(pos); } }, function () { if (cur === lines) { cur = null; pos = 0; mark(-1); pbtn(); } });
+      // 範囲の中の文から始める時は範囲だけ、範囲の外の文をタップした時はそこから全文を読む
+      var ix = (scopeW ? weak : all).filter(function (x) { return x >= i; });
+      if (tap ? ix[0] !== i : !ix.length) ix = tap ? all.slice(i) : scopeW ? weak.slice() : all.slice();
+      var lines = ix.map(function (x) { return sents[x]; }); lines._ix = ix; cur = lines; pos = ix[0]; pbtn();
+      if (S.settings.rep) return repeatLines(lines);
+      speakLines(lines, slow ? 0.7 : undefined, function (k) { if (cur === lines) { pos = ix[k]; mark(pos); } }, function () { if (cur === lines) { cur = null; pos = 0; mark(-1); pbtn(); } });
     }
     /* リピート: 1文読むごとに、その文を言えるくらいの間(語数 × 0.5秒 + 1秒)をあける。電車では口パクでまねする */
-    function repeatLines(lines, i) {
+    function repeatLines(lines) {
       var k = 0, rate = slow ? 0.7 : undefined, bar = $('#rbar'), g = stopGen;
       (function next() {
         if (lines._stop || cur !== lines || g !== stopGen) return;
         if (k >= lines.length) { cur = null; pos = 0; mark(-1); pbtn(); return; }
-        pos = i + k; mark(pos);
+        pos = lines._ix[k]; mark(pos);
         var line = lines[k];
         sayText(line, 'en', rate).then(function () {
           if (lines._stop || cur !== lines || g !== stopGen) return;
@@ -831,11 +850,46 @@
     // ゆっくり: 止まっている時は、押すとすぐゆっくり読み始める。再生中は、今の文から速さを切り替える(もう一度押すと普通の速さ)
     $('#slow').onclick = function () { slow = cur ? !slow : true; playFrom(pos); };
     $('#rew').onclick = function () { pos = 0; mark(-1); if (cur) playFrom(0); else pbtn(); };
-    el.querySelectorAll('#ptext .s').forEach(function (s) { s.onclick = function () { mark(+s.dataset.i); playFrom(+s.dataset.i); }; });
+    el.querySelectorAll('#ptext .s').forEach(function (s) { s.onclick = function () { mark(+s.dataset.i); playFrom(+s.dataset.i, true); }; });
     $('#hideT').onchange = function () { $('#ptext').classList.toggle('blur', this.checked); };
     $('#showJa').onchange = function () { $('#ja').classList.toggle('hide', !this.checked); };
-    el.querySelectorAll('[data-rp]').forEach(function (b) { b.onclick = function () { log.pr = log.pr || {}; log.pr[b.dataset.rp] = 1; goP(+b.dataset.rp); window.scrollTo(0, 0); }; });
-    function goP(i) { S._pi = { d: dkey(), i: i }; save(); route(); }
+    if ($('#scW')) $('#scW').onchange = function () { log.sc = this.checked ? 'w' : 'a'; var y = window.scrollY; stopPlay(); save(); route(); window.scrollTo(0, y); };
+    /* 耳チェック: 1文ずつ「聞く → 英文を見る → 聞き取れたか」。前の素材の復習では、前に聞き取れなかった文だけを出す */
+    function ear(list, k, miss) {
+      var box = $('#ear'); if (!box) return;
+      if (!list) {
+        var rv = rec && idx !== pd.i, q = rv && rec.w.length ? rec.w.slice() : all;
+        box.innerHTML = (chkd ? '<div class="small">👂 ' + (wn ? '聞き取れなかった文: <b>' + wn + '文</b>（下の点線）。この文だけ練習すれば十分です。' : 'すべて聞き取れました！') + (rec.due ? '次の復習は' + C.fmtIvl(Math.max(C.DAY, C.startOfDay(rec.due) - C.startOfDay(now()))) + '後です。' : 'この素材の復習は終わりです。') + '</div>' : '') +
+          '<button id="earGo" class="' + (chkd ? 'ghost' : 'primary') + '">👂 ' + (chkd ? 'もう一度チェックする' : '耳チェックを始める（' + q.length + '文）') + '</button>';
+        $('#earGo').onclick = function () { stopPlay(); $('#ptext').classList.add('blur'); $('#ja').classList.add('hide'); ear(chkd ? all : q, 0, []); };
+        return;
+      }
+      if (k >= list.length) return earDone(list, miss);
+      var line = sents[list[k]].trim();
+      box.innerHTML = '<div class="muted small">👂 耳チェック ' + (k + 1) + '/' + list.length + '</div><div id="earT" class="eart muted">文字を見ずに聞きましょう</div>' +
+        '<div class="row"><button id="earP">🔊 もう一度聞く</button><span class="grow"></span><button id="earS" class="primary">英文を見る</button></div>';
+      $('#earP').onclick = function () { stopAudio(); speak(line); }; stopAudio(); speak(line, null, null, true);
+      $('#earS').onclick = function () {
+        $('#earT').textContent = line; $('#earT').classList.remove('muted');
+        this.parentNode.innerHTML = '<button id="earN" class="grow">聞き取れなかった</button><button id="earY" class="primary grow">聞き取れた</button>';
+        $('#earN').onclick = function () { ear(list, k + 1, miss.concat(list[k])); };
+        $('#earY').onclick = function () { ear(list, k + 1, miss); };
+      };
+    }
+    function earDone(list, miss) {
+      stopAudio();
+      var review = !!rec && idx !== pd.i, nx = chkd ? null : C.passageNext(review ? rec : null, miss.length, list.length, now());
+      // 同じ日にもう一度チェックした時は、聞き取れなかった文だけを更新し、復習の段は進めない
+      if (chkd) nx = miss.length && !rec.due ? { st: 0, due: now() + C.DAY } : { st: rec.st, due: rec.due };
+      S.psg[idx] = { w: miss, st: nx.st, due: nx.due, at: dkey() }; delete log.sc;
+      if (idx !== pd.i) { log.pr = log.pr || {}; log.pr[idx] = 1; }
+      if (idx === pd.i) { log.mat.listen = 1; if (!miss.length) log.mat.dict = 1; else if (!chkd) delete log.mat.dict; }
+      save(); route();
+      toast(miss.length ? '聞き取れなかった' + miss.length + '文だけを練習しましょう' : 'すべて聞き取れました！');
+    }
+    ear();
+    el.querySelectorAll('[data-rp]').forEach(function (b) { b.onclick = function () { goP(+b.dataset.rp); window.scrollTo(0, 0); }; });
+    function goP(i) { stopPlay(); delete log.sc; S._pi = { d: dkey(), i: i }; save(); route(); }
     $('#prev').onclick = function () { goP((idx + PASSAGES.length - 1) % PASSAGES.length); };
     $('#next').onclick = function () { goP((idx + 1) % PASSAGES.length); };
     if ($('#backToday')) $('#backToday').onclick = function () { goP(pd.i); };
@@ -843,14 +897,14 @@
     $('#addChunks').onclick = function () { var n = addMine(p.chunks.map(function (c, i) { return { en: c, ja: chunkJa(p, i) }; })); toast(n + '件を単語帳に入れました'); };
     S._popStep = null;
     el.querySelectorAll('[data-step]').forEach(function (t) { t.onclick = function () {
-      var k = t.dataset.step, y = window.scrollY; if (log.mat[k]) delete log.mat[k]; else { log.mat[k] = 1; S._popStep = k;
+      var k = t.dataset.step, y = window.scrollY; if (log.mat[k]) delete log.mat[k]; else { log.mat[k] = 1; S._popStep = k; delete log.sc;
         if (k === 'read') { var an = addMine(p.chunks.map(function (c, i) { return { en: c, ja: chunkJa(p, i) }; })); if (an) toast('今日の表現' + an + 'つを、単語の復習に入れました'); } try { if (navigator.vibrate) navigator.vibrate(25); } catch (e) {} }
       save(); route(); window.scrollTo(0, y);
-      if (steps.every(function (x) { return log.mat[x[0]]; })) setTimeout(function () { celebrate('mat', '今日の素材が完了しました！', '「' + esc(p.t) + '」の6つの手順をすべて終えました') || celebrateAll(); }, 250);
+      if (steps.every(function (x) { return log.mat[x[0]]; })) setTimeout(function () { celebrate('mat', '今日の素材が完了しました！', '「' + esc(p.t) + '」の手順をすべて終えました') || celebrateAll(); }, 250);
     }; });
     function dsrc() { return sents[+$('#dsel').value].trim(); }
     $('#dsel').onchange = function () { $('#dtext').value = ''; $('#dres').innerHTML = ''; $('#dsrc').textContent = dsrc(); $('#dchk').disabled = true; };
-    function dgo(k) { var n = +$('#dsel').value + k; if (n < 0 || n >= sents.length) return; stopPlay(); $('#dsel').value = n; $('#dsel').onchange(); speak(dsrc()); }
+    function dgo(k) { var n = dix[dix.indexOf(+$('#dsel').value) + k]; if (n == null) return; stopPlay(); $('#dsel').value = n; $('#dsel').onchange(); speak(dsrc()); }
     $('#dprev').onclick = function () { dgo(-1); }; $('#dnext').onclick = function () { dgo(1); };
     $('#dtext').oninput = function () { $('#dchk').disabled = !this.value.trim(); };
     $('#dsrc').textContent = dsrc();
@@ -860,13 +914,13 @@
     function check(text) {
       var m = C.diffWords(dsrc(), text);
       $('#dres').innerHTML = '<div class="diff">' + m.words.map(function (x) { return '<span class="' + (x.ok ? 'ok' : 'ng') + '">' + esc(x.w) + '</span>'; }).join('') + '</div><p class="muted small">一致 ' + m.score + '%。' + (m.score === 100 ? '完全に一致しました！' : '赤い語が、聞き取れていない（言えていない）所です。その部分だけを何度も聞いて、まねしてみましょう。') + '</p>' +
-        (+$('#dsel').value < sents.length - 1 ? '<button id="dnext2">次の文へ ›</button>' :
-          '<div class="donebanner dfin">🎉 ディクテーション完了！<br><span class="small">' + sents.length + '文すべて書き取りました。手順「6. ディクテーション」に✓を付けました。</span></div><button id="dagain" class="ghost">最初の文からもう一度</button>');
+        (dix.indexOf(+$('#dsel').value) < dix.length - 1 ? '<button id="dnext2">次の文へ ›</button>' :
+          '<div class="donebanner dfin">🎉 書き取り完了！<br><span class="small">' + dix.length + '文すべて書き取りました。手順「5. 書き取り」に✓を付けました。</span></div><button id="dagain" class="ghost">最初の文からもう一度</button>');
       if ($('#dnext2')) $('#dnext2').onclick = function () { dgo(1); };
-      if ($('#dagain')) $('#dagain').onclick = function () { $('#dsel').value = 0; $('#dsel').onchange(); speak(dsrc()); $('#dtext').focus(); };
+      if ($('#dagain')) $('#dagain').onclick = function () { $('#dsel').value = dix[0]; $('#dsel').onchange(); speak(dsrc()); $('#dtext').focus(); };
       if (!$('#dnext2')) { dictDone(); try { $('.dfin').scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {} }
     }
-    function dictDone() {   // 最後の文を答え合わせしたら、手順6に自動で✓を付けて、手順の表示もその場で更新する
+    function dictDone() {   // 最後の文を答え合わせしたら、手順5に自動で✓を付けて、手順の表示もその場で更新する
       if (!log.mat.dict) { log.mat.dict = 1; save(); try { if (navigator.vibrate) navigator.vibrate(25); } catch (e) {} }
       var t = el.querySelector('[data-step="dict"]');
       if (t && !t.classList.contains('done')) { t.classList.add('done', 'pop'); t.querySelector('.chk').textContent = '✓'; }
@@ -875,8 +929,8 @@
       setTimeout(function () {
         if (n === steps.length) {
           if (card && !card.querySelector('.donebanner')) { card.classList.add('alldone'); card.querySelector('.steps-bar').insertAdjacentHTML('afterend', '<div class="donebanner">🎉 今日の素材はすべて完了しました。よく頑張りました！</div>'); }
-          celebrate('mat', '今日の素材が完了しました！', '「' + esc(p.t) + '」の6つの手順をすべて終えました') || celebrateAll();
-        } else celebrate('dict', 'ディクテーション完了！', sents.length + '文すべて書き取りました。手順6に✓を付けました');
+          celebrate('mat', '今日の素材が完了しました！', '「' + esc(p.t) + '」の手順をすべて終えました') || celebrateAll();
+        } else celebrate('dict', '書き取り完了！', dix.length + '文すべて書き取りました。手順5に✓を付けました');
       }, 300);
     }
     $('#dchk').onclick = function () { if (dCtl) { var c = dCtl; dCtl = null; $('#dmic').textContent = '🎤 言って確かめる'; try { c.stop(); } catch (e) {} } check($('#dtext').value); };
@@ -1093,8 +1147,8 @@
       '<tr><th>学習日</th><td>週' + wk + '日 ・ 半年で' + sdTotal + '日（休み: ' + (off().length ? off().slice().sort().map(function (x) { return '日月火水木金土'[x]; }).join('・') : 'なし') + '）<br><span class="muted small">休みの日は、やらなくても連続記録は途切れず、復習の予定も学習日に寄せます。開けばいつもどおり進められます</span></td></tr>' +
       '<tr><th>1日の新出</th><td><b>' + perDay + '語</b>（(' + tg + '語 − 既に知っている' + plan().known + '語) ÷ 新出を出す' + sdAll + '学習日。最後の2週間は新しい語を出さずに仕上げます）<br><span class="muted small">今日の値: ' + q.n + '語 — ' + esc(q.reason) + '</span></td></tr>' +
       '<tr><th>1日の復習</th><td>約' + est.reviews + '枚（英→日・日→英の2方向） ・ 約' + est.minutes + '分</td></tr>' +
-      '<tr><th>1日の時間</th><td>約' + (est.minutes + 25) + '分（単語' + est.minutes + '・瞬間英作文10・素材15）' + (train() ? '。すべて電車の中でできます' : '+ 3か月目から英会話25分') + '</td></tr>' +
-      '<tr><th>半年の合計</th><td>約' + Math.round(sdTotal * (est.minutes + 25) / 60) + '時間（学校で習った英語の下地に上乗せする前提です）</td></tr></table>' +
+      '<tr><th>1日の時間</th><td>約' + (est.minutes + 18) + '分（単語' + est.minutes + '・瞬間英作文10・素材 約8）' + (train() ? '。すべて電車の中でできます' : '+ 3か月目から英会話25分') + '</td></tr>' +
+      '<tr><th>半年の合計</th><td>約' + Math.round(sdTotal * (est.minutes + 18) / 60) + '時間（学校で習った英語の下地に上乗せする前提です）</td></tr></table>' +
       '<p class="muted small">日本語話者が英語で仕事ができる水準（B2）になるには、一般に1,000時間以上かかると言われています。この半年は、その入口（話すことへの抵抗がなくなり、日常会話が続けられる状態）を目標にしています。</p></div>' +
       '<div class="card"><h2>6か月のロードマップ</h2><table>' + C.PHASES.map(function (p, i) {
         return '<tr' + (i === ph.index ? ' style="background:var(--accent-soft)"' : '') + '><td><b>' + esc(p.name.split(': ')[0]) + '</b><br><span class="small">' + esc(p.name.split(': ')[1]) + '</span></td><td class="small">文法の型: 1〜' + p.grammar[1] + '<br>出す: ' + esc(p.out) + '<br>話す: ' + esc(p.speak) + '</td></tr>';
@@ -1103,11 +1157,12 @@
       '<li><b>間隔反復 + 検索練習（単語・瞬間英作文）</b>: 第二言語の学習でも、まとめて覚えるより、間隔をあけて思い出すほうが長く記憶に残ります（Kim & Webb 2022 のメタ分析では中〜大の効果があり、時間をおいたテストほど差が開きました）。答えを見る前に思い出す一手間が、記憶を強くします。</li>' +
       '<li><b>忘却曲線（エビングハウス）</b>: 覚えたことは、最初の1日で急に忘れ、その後はゆるやかに忘れていきます。思い出すたびに曲線がゆるやかになるため、このアプリは1枚ごとに「思い出せる確率」を計算し、90%に下がる頃に復習を出します。流れは 1分後 → 10分後 → その日の夜（🌙）→ 翌日 → 数日後 → 1〜2週間後 → 1か月後 → 最長' + C.MAX_IVL + '日後 です。実際に思い出せた割合が予測より低い時は、間隔を自動で短くします（今の倍率 ×' + myFactor().toFixed(2) + '）。</li>' +
       '<li><b>効率</b>: 日→英で言えた語は意味もわかっているので、英→日の復習も済んだものとして先へ送ります。また、予定日を前後に少しずらして、1日の枚数の偏りをならします（ずらす幅は間隔の約1割で、記憶にはほとんど影響しません）。</li>' +
+      '<li><b>素材は苦手な文だけ</b>: 先に耳だけで1文ずつ確かめ、聞き取れなかった文に練習を集中します。復習も、忘れかけた頃にその文だけを聞き直します。聞き取れた文を何度も読むより、同じ時間で弱点を多く練習できます。</li>' +
       '<li><b>2方向のカード</b>: 英→日（わかる）だけでは話せるようになりません。日→英（言える・書ける）まで、3週間あけても言えた語だけを「完全習得」としています。</li>' +
       '<li><b>よく使う語から</b>: 話し言葉の約95%は、上位2,000〜3,000語族でカバーできます（Nation 2006 / van Zeeland & Schmitt 2012）。日常生活の語 → 句動詞 → 会話の決まり文句 → 高校〜大学基礎の順に出題します。</li>' +
       '<li><b>瞬間英作文</b>: 日本で広く実践されている方法です。中学文法を1つの型ずつ、反射で言えるようになるまで練習し、文を組み立てる処理を自動化します。</li>' +
       '<li><b>シャドーイング・音読</b>: 日本の研究で、話す速さや流暢さが向上したという報告があります（ただし効果の多くはリスニング面で、話す力への効果は限定的だとする報告もあります）。</li>' +
-      '<li><b>書き写し（「100日後に英語がものになる」型）</b>: 1日10分、ネイティブの短文を声に出しながら書き写します。習慣づくりと、表現の型を体に覚えさせるのに向いています。テーマが間をあけて繰り返し出る作りも取り入れました。ただし、書き写しだけでは話せるようにならないため、このアプリでは素材の1工程として使います。</li>' +
+      '<li><b>書き写し（「100日後に英語がものになる」型）</b>: 1日10分、ネイティブの短文を声に出しながら書き写します。習慣づくりと、表現の型を体に覚えさせるのに向いています。テーマが間をあけて繰り返し出る作りも取り入れました。ただし、書き写しだけでは話せるようにならないため、このアプリでは素材の書き取りの中で、書けなかった文に使います。</li>' +
       '<li><b>口パク（電車モード）</b>: 声に出すと黙読より覚えやすい（プロダクション効果）。口パク（声を出さずに口を動かす）でも黙読より覚えやすくなる（MacLeod ほか 2010）。ただし効果は声に出す時ほど大きくない（Forrin ほか 2012）。単語・瞬間英作文・口パクシャドーイングは電車で十分にできます。ただし、発音・声量・音声認識での確認は声でしかできないため、1日5分だけ家で声を出します。</li>' +
       '<li><b>アウトプット（Swain の出力仮説）</b>: 話そうとして「言えない」と気づくことが、学習の引き金になります。独り言 → 日記 → 添削 → 言えなかった表現を単語帳へ → 人と話す、の順に負荷を上げていきます。</li></ul></div>' +
       '<div class="card"><h2>語彙の状況</h2>' + levelBar(lv) + '<h3>単語を追加（CSV）</h3><p class="muted small">1行に「英語,意味」の形で書いてください（タブ区切りでもかまいません）。NGSL(New General Service List)や、お手持ちの単語帳の範囲などを入れられます。追加した語は、収録語のあとに順番に出題されます。</p>' +
