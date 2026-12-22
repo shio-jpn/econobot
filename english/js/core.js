@@ -117,6 +117,9 @@
       }
       var f = missFactor(c.lapses) * k;
       if (grade === 2) { c.due = now + STEPS[Math.min(c.step, STEPS.length - 1)] * 60000 * 1.5; if (c.state === 'new') c.state = 'learning'; return c; }
+      if (card.state === 'new' && card.dir === 's') {   // 瞬間英作文: 初めて見た文を自力で言えた = その型は使える。10分後の聞き直しだけ省き、翌日の確認は残す(翌日も省くと定着が落ちる)
+        c.state = 'review'; c.ivl = grade === 4 ? clamp(Math.round(c.s * k), 1, 4) : 1; c.due = now + c.ivl * DAY; return c;
+      }
       c.step++;
       // 卒業: 10分後も言えた時、簡単だった時、または前に見てから半日以上たっても言えた時
       if (grade === 4 || c.step >= STEPS.length || (card.reps > 0 && days >= 0.5)) {
@@ -246,6 +249,16 @@
     if (!r || r.state !== 'review' || startOfDay(r.last || 0) === startOfDay(now)) return null;
     var c = review(r, 3, now); c.reps = r.reps; return c;
   }
+  /* 瞬間英作文の新しい文の選び方。型ごとに、初めて見た文を自力で言えたか(f: 最初の評価)を見る。
+     直近4文をすべて言えた型は「使える型」として後回しにし、まだ言えない型の文に時間を使う(残りの文は、ほかの型が終わってから出す) */
+  function patternReady(firsts) { return firsts.length >= 4 && firsts.slice(-4).every(function (g) { return g >= 3; }); }
+  function firstGrade(c) { return c.f || (c.lapses || c.state !== 'review' ? 2 : 3); }   // 以前の記録には f が無いので、間違えた回数から推定
+  function pickSentence(sents, cards, maxG) {
+    var by = {}, pool = sents.filter(function (x) { return !cards[x.id] && x.g <= maxG; });
+    sents.forEach(function (x) { var c = cards[x.id]; if (c && c.reps) (by[x.g] = by[x.g] || []).push({ g: firstGrade(c), at: c.b || 0 }); });
+    var ready = {}; Object.keys(by).forEach(function (g) { ready[g] = patternReady(by[g].sort(function (a, b) { return a.at - b.at; }).map(function (x) { return x.g; })); });
+    return pool.find(function (x) { return !ready[x.g]; }) || pool[0] || null;
+  }
   function estimateReviews(nNew) {     // 定常状態の目安: 1日の復習 ≒ 新出 × 8(2方向で) 。1枚 6〜8秒
     var reviews = nNew * 8; return { reviews: reviews, minutes: Math.round((reviews * 7 + nNew * 20) / 60) };
   }
@@ -334,7 +347,7 @@
   var api = { DAY: DAY, STEPS: STEPS, MASTER_DAYS: MASTER_DAYS, PLAN: PLAN, PHASES: PHASES,
     parseWords: parseWords, parseCsv: parseCsv, judgeWord: judgeWord, carryGrade: carryGrade, parseSentences: parseSentences, parseExamples: parseExamples, exParts: exParts, exPlain: exPlain, exAnswer: exAnswer,
     newCard: newCard, review: review, missFactor: missFactor, retr: retr, recallNow: recallNow, personalFactor: personalFactor, MAX_IVL: MAX_IVL, markKnown: markKnown, preview: preview, fmtIvl: fmtIvl, wordLevel: wordLevel,
-    dayIndex: dayIndex, startOfDay: startOfDay, isOff: isOff, studyDays: studyDays, adjustDue: adjustDue, spreadDue: spreadDue, creditRecognition: creditRecognition, newPerDay: newPerDay, estimateReviews: estimateReviews, phaseOf: phaseOf,
+    dayIndex: dayIndex, startOfDay: startOfDay, isOff: isOff, studyDays: studyDays, adjustDue: adjustDue, spreadDue: spreadDue, creditRecognition: creditRecognition, patternReady: patternReady, firstGrade: firstGrade, pickSentence: pickSentence, newPerDay: newPerDay, estimateReviews: estimateReviews, phaseOf: phaseOf,
     tokens: tokens, diffWords: diffWords, bestMatch: bestMatch, gradeFromScore: gradeFromScore };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Core = api;
 })(this);

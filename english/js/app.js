@@ -285,9 +285,9 @@
   /* 復習は「日」で管理する: 予定日になったら朝から出す(前日の夕方に覚えた語も、翌朝の電車で復習できる)。学習中の 1分・10分後 は時刻どおり */
   function dueAt(c) { return c.state === 'review' ? C.startOfDay(c.due) : c.due; }
   /* 自分の忘れやすさ(直近30日の実測)で、間隔の倍率を決める */
-  function recallStats() {
+  function recallStats(sent) {
     var o = { n: 0, ok: 0, pred: 0 }, from = dkey(now() - 30 * C.DAY);
-    Object.keys(S.log).forEach(function (k) { var l = S.log[k]; if (k >= from && l.rn) { o.n += l.rn; o.ok += l.rk || 0; o.pred += l.rp || 0; } });
+    Object.keys(S.log).forEach(function (k) { var l = S.log[k]; if (sent) { var q = l.sq || [0, 0, 0]; l = { rn: q[0], rk: q[1], rp: q[2] }; } if (k >= from && l.rn) { o.n += l.rn; o.ok += l.rk || 0; o.pred += l.rp || 0; } });
     return o;
   }
   /* 予定日を、枚数の少ない日へならす。英→日・日→英・瞬間英作文はそれぞれの束で数える */
@@ -295,12 +295,12 @@
     var n = {}; Object.keys(deck).forEach(function (k) { var x = deck[k]; if (k !== cid && x.state === 'review') { var d = C.startOfDay(x.due); n[d] = (n[d] || 0) + 1; } });
     return C.spreadDue(c, off(), n);
   }
-  function secPerCard() {   // 復習1枚にかかった実際の秒数(直近30日)。記録が少ないうちは 7秒
+  function secPerCard(sent) {   // 1枚にかかった実際の秒数(直近30日)。記録が少ないうちは 単語7秒・英作文12秒
     var n = 0, t = 0, from = dkey(now() - 30 * C.DAY);
-    Object.keys(S.log).forEach(function (k) { var l = S.log[k]; if (k >= from && l.tn) { n += l.tn; t += l.ts || 0; } });
-    return Math.max(3, Math.min(30, (t + 7 * 30) / (n + 30)));
+    Object.keys(S.log).forEach(function (k) { var l = S.log[k]; var a = sent ? l.sn : l.tn; if (k >= from && a) { n += a; t += (sent ? l.ss : l.ts) || 0; } });
+    return Math.max(3, Math.min(30, (t + (sent ? 12 : 7) * 30) / (n + 30)));
   }
-  function myFactor() { var o = recallStats(); return C.personalFactor(o.n, o.ok, o.pred); }
+  function myFactor(sent) { var o = recallStats(sent); return C.personalFactor(o.n, o.ok, o.pred); }
   /* 寝る前の確認: 忘れるのは覚えた当日が最も速い。今日覚えた語を、4時間以上あけてから1回だけ思い出す(予定は変えない。忘れていたら学び直し) */
   function eveningCards() {
     var t = now(), k = dkey();
@@ -436,13 +436,13 @@
 
   function todayTasks() {
     var d = Math.max(0, today()), ph = C.phaseOf(d), log = L(), q = quota(), est = C.estimateReviews(q.n), pd = passageOfDay();
-    var nw = nextWordCard(true), ns = nextSentence();
+    var nw = nextWordCard(true), ns = nextSentence(true), sl = sentLeft();
     var wordsDone = !nw || nw.kind === 'early';
     var sDone = log.newS + log.sRev > 0 && (!ns || ns.kind === 'early');
     var matDone = Object.keys(log.mat).length >= 4;
     var tasks = [
       { href: '#words', done: wordsDone, t: '① 単語（間隔反復）', d: '新出 ' + log.newW + '/' + q.n + '語・残りの復習 ' + dueCards(endOfToday()).length + '枚 ・約' + Math.max(1, Math.round((dueCards(endOfToday()).length * secPerCard() + Math.max(0, q.n - log.newW) * 20) / 60)) + '分' },   // 今日の実際の枚数から出す
-      { href: '#flash', done: sDone, t: '② 瞬間英作文', d: '日本語を見て、2〜3秒で英語を' + (train() ? '口パクで言います' : '口に出します') + '（約10分・今日 ' + (log.newS + log.sRev) + '文）' },
+      { href: '#flash', done: sDone, t: '② 瞬間英作文', d: '日本語を見て、2〜3秒で英語を' + (train() ? '口パクで言います' : '口に出します') + '（残り: 新しい文' + sl.fresh + '・復習' + sl.due + '、約' + Math.max(1, Math.round((sl.due + sl.fresh * 1.6) * secPerCard(true) / 60)) + '分）' },
       { href: '#material', done: matDone, t: '③ 今日の素材「' + pd.p.t + '」', d: '聞く → 音読 → シャドーイング → 書き写し → ディクテーション（約15分）' }
     ];
     // 電車モードは、電車の中でできる①②③だけにする(家で声を出す・人と話す は出さない)
@@ -473,6 +473,7 @@
       '<div class="kpi"><div><b>' + C.studyDays(now() + C.DAY, planEnd(), off()) + '</b><span>残りの学習日</span></div><div><b>' + streak() + '</b><span>日連続</span></div><div><b>' + lv[3] + '</b><span>完全習得の語</span></div></div></div>' +
       (q.behind > 0 ? '<div class="note">📈 予定のペースより<b>' + q.behind + '語</b>遅れています。約1週間（5学習日）で取り戻すよう、今日の新出を<b>' + q.n + '語</b>にしています（毎日自動で調整）。' +
         (sentQuota() > (+S.settings.sentNew || 5) ? '瞬間英作文も、遅れの分を足して今日は新しい文' + sentQuota() + '文です。' : '') + '</div>' : '') +
+      (eveningSents().length ? '<a class="note" href="#flash" style="display:block;margin:12px 0;color:inherit;text-decoration:none">🌙 <b>今日言えなかった' + eveningSents().length + '文の確認</b>ができます。もう一度だけ言ってみましょう ›</a>' : '') +
       (eveningCards().length ? '<a class="note" href="#words" style="display:block;margin:12px 0;color:inherit;text-decoration:none">🌙 <b>今日覚えた' + eveningCards().length + '語の確認</b>（約' + Math.max(1, Math.round(eveningCards().length * 7 / 60)) + '分）ができます。覚えた当日がいちばん忘れやすいので、寝る前か帰りの電車で1回思い出しておきましょう ›</a>' : '') +
       (offToday() && !allDone ? '<div class="note">🌿 今日は休みの日です。やらなくても連続記録は途切れず、復習も次の学習日に回ります。時間がある時は、いつもどおり進められます。</div>' : '') +
       '<div class="card' + (allDone ? ' alldone' : '') + '"><h2>今日のメニュー <span class="muted small">' + doneN + '/' + tasks.length + '</span></h2>' +
@@ -637,23 +638,41 @@
     var done = Object.keys(S.sent).length - log.newS, want = per * C.studyDays(S.start, C.startOfDay(now()), off());
     return per + Math.min(per, Math.max(0, want - done));
   }
-  function nextSentence() {
+  var lastG = 0;
+  function sentCards() { return Object.keys(S.sent).map(function (k) { return S.sent[k]; }).filter(function (c) { return SMAP[c.id]; }); }
+  function dueSents(t) {   // 学習中 → 間隔の短い文の順。同じ型が続かないように混ぜる(型を選ぶ所から練習になる)
+    var a = sentCards().filter(function (c) { return dueAt(c) <= t; }).sort(function (a, b) { return ((a.state === 'review') - (b.state === 'review')) || (a.ivl - b.ivl) || (a.due - b.due); });
+    var i = a.length && a[0].state === 'review' ? a.findIndex(function (c) { return SMAP[c.id].g !== lastG; }) : 0;
+    if (i > 0) a.unshift(a.splice(i, 1)[0]);
+    return a;
+  }
+  // 当日の確認: 初めて見て言えなかった文だけを、4時間以上あけて1回(言えた文は省く)
+  function eveningSents() {
+    var t = now(), k = dkey();
+    return sentCards().filter(function (c) { return c.born === k && !c.chk && c.f <= 2 && c.state === 'review' && t - c.last >= 4 * 3600000; });
+  }
+  function nextSentence(noEve) {
     var t = now(), log = L(), ph = C.phaseOf(Math.max(0, today()));
-    var due = Object.keys(S.sent).map(function (k) { return S.sent[k]; }).filter(function (c) { return dueAt(c) <= t && SMAP[c.id]; }).sort(function (a, b) { return ((a.state === 'review') - (b.state === 'review')) || (a.ivl - b.ivl) || (a.due - b.due); });
+    var due = dueSents(t), eve = noEve ? [] : eveningSents();
+    if (eve.length && !(due[0] && due[0].state !== 'review')) return { card: eve[0], kind: 'eve' };
     if (due.length) return { card: due[0], kind: 'due' };
     if (log.newS < sentQuota()) {
-      var s = SENTS.find(function (x) { return !S.sent[x.id] && x.g <= ph.grammar[1]; });
+      var s = C.pickSentence(SENTS, S.sent, ph.grammar[1]);
       if (s) return { card: C.newCard(s.id, 's', t), kind: 'new' };
     }
-    var soon = Object.keys(S.sent).map(function (k) { return S.sent[k]; }).filter(function (c) { return c.state !== 'review' && c.due <= t + 20 * 60000; });
+    var soon = sentCards().filter(function (c) { return c.state !== 'review' && c.due <= t + 20 * 60000; });
     if (soon.length) return { card: soon[0], kind: 'early' };
     return null;
+  }
+  function sentLeft() {
+    var g = C.phaseOf(Math.max(0, today())).grammar[1], rest = SENTS.filter(function (x) { return !S.sent[x.id] && x.g <= g; }).length;
+    return { due: dueSents(endOfToday()).length, fresh: Math.min(rest, Math.max(0, sentQuota() - L().newS)) };
   }
   var timerH = null;
   views.flash = function (el) {
     clearInterval(timerH);
     var item = nextSentence(), log = L();
-    var head = '<div class="row muted small"><span class="grow">今日 ' + (log.newS + log.sRev) + '文 ・ 新しい型 ' + log.newS + '/' + sentQuota() + '</span><a href="#flash/types">型の一覧</a></div>';
+    var head = '<div class="row muted small"><span class="grow">今日 ' + (log.newS + log.sRev) + '文 ・ 新しい文 ' + log.newS + '/' + sentQuota() + '（残りの復習 ' + sentLeft().due + '）</span><a href="#flash/types">型の一覧</a></div>';
     if ((location.hash || '').indexOf('/types') > 0) return sentTypes(el);
     if (!item) {
       el.innerHTML = head + '<div class="card flash"><div class="mid">今日の瞬間英作文は終わりです</div><p class="muted">同じ文を、反射で言えるようになるまで何度も繰り返します。<br>明日また出題されます。</p><button id="more">あと5文練習する</button></div>';
@@ -662,8 +681,8 @@
       return;
     }
     var c = item.card, s = SMAP[c.id], gname = (GRAMMAR.find(function (g) { return g.id === s.g; }) || {}).name;
-    var pv = C.preview(c, now());
-    el.innerHTML = head + '<div class="card flash"><div><span class="tag">' + esc(gname) + '</span>' + (item.kind === 'new' ? '<span class="tag">初めて</span>' : '') + '</div>' +
+    var kf = myFactor(true), eve = item.kind === 'eve', pv = C.preview(c, now(), kf);
+    el.innerHTML = head + '<div class="card flash"><div><span class="tag">' + esc(gname) + '</span>' + (item.kind === 'new' ? '<span class="tag">初めて</span>' : eve ? '<span class="tag">🌙 今日の確認</span>' : '') + '</div>' +
       '<div class="mid" style="margin-top:14px">' + esc(s.ja) + '</div>' +
       '<div class="timer"><i id="tbar"></i></div>' +
       '<div class="row" style="justify-content:center"><button id="mic" class="icon">🎤 言う</button><button id="show" class="primary">答え</button></div>' +
@@ -703,19 +722,26 @@
     };
     el.querySelectorAll('.grades button').forEach(function (b) {
       b.onclick = function () {
-        S.sent[c.id] = place(C.review(c, +b.dataset.g, now()), S.sent, c.id); S.sent[c.id].lg = +b.dataset.g;
-        if (item.kind === 'new') log.newS++; else log.sRev++;
+        var g = +b.dataset.g, tn = now(), nc = C.review(c, g, tn, kf);
+        nc = eve && nc.state === 'review' ? nc : place(nc, S.sent, c.id); nc.lg = g; lastG = s.g;
+        if (eve) nc.chk = 1;
+        if (!c.reps) { nc.f = g; nc.b = tn; nc.born = dkey(); }   // f: 初めて見た時に言えたか(型が身についたかの判断に使う)
+        if (!eve && c.state === 'review') { var q = log.sq || [0, 0, 0]; log.sq = [q[0] + 1, q[1] + (g > 1 ? 1 : 0), Math.round((q[2] + C.recallNow(c, tn)) * 1000) / 1000]; }
+        log.sn = (log.sn || 0) + 1; log.ss = Math.round((log.ss || 0) + Math.min(60, (tn - t0) / 1000));
+        S.sent[c.id] = nc;
+        if (item.kind === 'new') log.newS++; else if (!eve) log.sRev++;
         save(); route();
       };
     });
   };
   function sentTypes(el) {
     var ph = C.phaseOf(Math.max(0, today()));
-    el.innerHTML = '<div class="row"><a href="#flash">‹ 瞬間英作文にもどる</a></div><div class="card"><h2>中学文法の型（' + SENTS.length + '文）</h2><p class="muted small">今の段階で出る型: 1〜' + ph.grammar[1] + '。1つの型を反射で言えるようにしてから次の型へ進み、最後に全部を混ぜて練習します。</p><table>' +
+    el.innerHTML = '<div class="row"><a href="#flash">‹ 瞬間英作文にもどる</a></div><div class="card"><h2>中学文法の型（' + SENTS.length + '文）</h2><p class="muted small">今の段階で出る型: 1〜' + ph.grammar[1] + '。初めて見る文を4つ続けて言えた型は「使える型」とし、残りの文を後回しにして、まだ言えない型に時間を使います。</p><table>' +
       GRAMMAR.map(function (g) {
         var ss = SENTS.filter(function (s) { return s.g === g.id; });
         var m = ss.filter(function (s) { var c = S.sent[s.id]; return c && c.state === 'review' && c.ivl >= 7; }).length;
-        return '<tr><td>' + g.id + '. ' + esc(g.name) + '</td><td class="small">' + m + '/' + ss.length + ' 定着</td></tr>';
+        var fs = ss.map(function (x) { return S.sent[x.id]; }).filter(function (c) { return c && c.reps; }).sort(function (a, b) { return (a.b || 0) - (b.b || 0); }).map(C.firstGrade);
+        return '<tr><td>' + g.id + '. ' + esc(g.name) + (C.patternReady(fs) ? ' <span class="tag">使える型</span>' : '') + '</td><td class="small">' + m + '/' + ss.length + ' 定着</td></tr>';
       }).join('') + '</table></div>';
   }
 
