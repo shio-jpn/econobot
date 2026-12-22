@@ -601,11 +601,55 @@
     h += '<article class="nf-top"><a href="#why">' + (MK ? '<div class="nf-hero chart" id="hero-chart" aria-label="S&amp;P 500 の半年の推移"></div>' : '') +
       '<h1 class="nf-h1">' + esc(c ? c.headline : '今日の市場') + '</h1>' + (sum ? '<p class="nf-sum">' + esc(sum) + '</p>' : '') + '</a>' + nfMeta(ago, eve ? '夕方の更新(日本)' : '今日の市場') + '</article>';
     // 要点: 何が起きたか(数字)・どうするか(規則)
-    h += '<section class="nf-facts">' + ['us', 'jp'].map(function (m) { return '<p class="what-l">' + dayPill(m, c) + ' <b>' + MKT_NAME[m] + '</b>' + moveNums(m) + '</p>'; }).join('') + stratTiles() + '</section>';
-    h += offhoursHTML();
+    h += '<section class="nf-facts">' + ['us', 'jp'].map(function (m) { return '<p class="what-l">' + dayPill(m, c) + ' <b>' + MKT_NAME[m] + '</b>' + moveNums(m) + '</p>'; }).join('') + '</section>';
+    h += gistHTML(an, c) + offhoursHTML();
     h += '<section class="nf-more"><ul class="nf-list">' + feedItems(an, ago).filter(function (x) { return x.main; }).map(function (x) { return x.html; }).join('') + '</ul></section>';
     return h;
   }
+  /* 今日の結論(2026-12-22): 理由・今日の向き・5日の予想・どうするか・次の予定を1枚に。前は同じ「待機」が2回並び、
+     予想の「上昇」と規則の「待機」のどちらに従うのか、予想がどのくらい当たっているのかが、ホームでは分からなかった */
+  function dayTrust(hist) { return hist >= 85 ? ['かなり当たる', 'up'] : hist >= 70 ? ['当たりやすい', 'up'] : hist >= 62 ? ['やや当たる', 'flat'] : ['ほぼ五分五分', 'flat']; }
+  /* 5日の予想の信頼度。採点が30件に満たないか、毎回「上昇」と答える的中率(過去の検証)を超えていなければ「参考」 */
+  function fcTrust(t) {
+    var a = t && t.all, b = t && t.bench, base = b && b.us && b.jp ? Math.round((b.us.always_up + b.jp.always_up) / 2) : 45;
+    if (!a || !a.n) return { ok: false, text: 'まだ採点がなく、参考程度です' };
+    var rec = 'これまで' + a.n + '件中' + a.hit + '件的中(' + a.pct + '%)';
+    if (a.pct <= base) return { ok: false, text: rec + '。毎回「上昇」と答えるだけの約' + base + '%にも届いていないので、参考程度です' };
+    return { ok: a.n >= 30, text: rec + (a.n < 30 ? '。件数が少なく、まだ参考程度です' : '') };
+  }
+  function nextEvents() {
+    var today = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10), xs = [];
+    ((NEWS && NEWS.outlook) || []).forEach(function (e) { xs.push({ date: e.date, what: e.what, dir: e.pred && e.pred.dir }); });
+    ((AN.flow && AN.flow.calendar) || []).forEach(function (e) { xs.push({ date: e.date, what: e.what }); });
+    return xs.filter(function (e) { return e.date >= today; }).sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+  }
+  function gistHTML(an, c) {
+    var S = an.strategy || {}, T = an.track || {}, rows = [], f = (c && c.forecast) || {};
+    var row = function (q, a, href) { rows.push('<div class="gist-r"><dt>' + q + (href ? '<a class="gist-a" href="#' + href + '" aria-label="' + q + 'をくわしく見る">くわしく ›</a>' : '') + '</dt><dd>' + a + '</dd></div>'); };
+    var why = c ? ['us', 'jp'].map(function (m) { var x = ((c[m] && c[m].causes) || [])[0]; return x ? '<p><b>' + (m === 'us' ? '米国' : '日本') + '</b> ' + esc(x.title) + '</p>' : ''; }).join('') : '';
+    if (why) row('動いた理由', why, 'why');
+    var d = T.day || {}, L = d.latest, R = d.recent && d.recent[0];
+    if (L) { var tr = dayTrust(L.hist); row('今日の日経', '<p>' + dirPill(L.dir) + ' <span class="pill ' + tr[1] + '">' + tr[0] + '</span></p><p class="sub">先物が前の日の終値より ' + sgnN(L.gap, 2, '%') + '。この差の日は、過去19年で約' + L.hist + '%当たりました</p>', 'outlook'); }
+    else if (R) row('今日の日経', '<p>' + esc(mdDate(R.eval_date)) + ' <b class="' + (R.ret1 > 0 ? 'up' : 'down') + '">' + sgnN(R.ret1, 2, '%') + '</b> ・ 朝の予想「' + esc(R.dir) + '」は' + (R.hit ? '的中' : '外れ') + '</p>', 'track');
+    var ks = ['us', 'jp'].filter(function (k) { return S[k] && S[k].rule; }), wait = ks.filter(function (k) { return S[k].rule.position !== 100; });
+    var ft = fcTrust(T), fm = ['us', 'jp'].filter(function (m) { return f[m]; });
+    if (fm.length) row('次の5営業日', '<p>' + fm.map(function (m) { return '<span class="gist-p">' + (m === 'us' ? '米国 ' : '日本 ') + dirPill(f[m].dir) + '</span>'; }).join('') + (ft.ok ? '' : '<span class="pill flat">参考</span>') + '</p><p class="sub">' + esc(ft.text) + '</p>', 'track');
+    if (ks.length) {
+      var clash = wait.filter(function (k) { return f[k] && f[k].dir === '上昇'; }).length;
+      row('どうするか', ks.map(function (k) {
+        var v = S[k], inv = v.rule.position === 100, cl = v.caution || {};
+        return '<p><b>' + (k === 'us' ? '米国' : '日本') + '</b> <span class="pill ' + (inv ? 'up' : 'down') + '">' + (inv ? '投資' : '待機') + '</span> 注意 <b class="' + (/高/.test(cl.level || '') ? 'down' : 'up') + '">' + esc(cl.level || '—') + '</b>' +
+          (v.flip_watch ? ' <b class="hot">月末に「' + (inv ? '待機' : '投資') + '」へ変わる可能性</b>' : '') + '<span class="sub gist-s">' + (inv ? '200日平均より上' : '200日平均まで あと') + (inv ? '(' + sgnN(v.now_vs_200, 2, '%') + ')' : '') + (inv ? '' : gapTo200(v.now_vs_200)) + '</span></p>';
+      }).join('') + (clash ? '<p class="sub">予想が「上昇」でも、規則は「待機」です。過去の検証で成績を確かめてあるのは規則のほうなので、規則を優先します</p>' : ''), 'plan');
+    }
+    var ev = nextEvents()[0];
+    if (ev) row('次の予定', '<p><b>' + esc(mdDate(ev.date)) + '</b> ' + esc(ev.what) + (ev.dir ? ' <span class="sub">見立て ' + esc(ev.dir) + '</span>' : '') + '</p>', 'outlook');
+    return rows.length ? '<section class="gist"><h2>今日の結論</h2><dl>' + rows.join('') + '</dl></section>' : '';
+  }
+  function gapTo200(p) { return p == null ? ' —' : p >= 0 ? '。いまは上(' + sgnN(p, 2, '%') + ')、月末に判定' : ' ' + ((1 / (1 + p / 100) - 1) * 100).toFixed(1) + '%'; }
+  /* 狭い枠に出す業種の短い名前(4文字で切ると「通信サー」「自動車・」になっていた) */
+  var SHORT = { '通信サービス': '通信', '情報通信・サービス': '情報通信', 'エネルギー': 'エネ', 'エネルギー資源': '資源', '生活必需品': '必需品', '一般消費財': '消費財', 'テクノロジー': 'テック', 'ヘルスケア': '医療', '自動車・輸送機': '自動車', '鉄鋼・非鉄': '鉄鋼', '建設・資材': '建設', '商社・卸売': '商社', '金融(除く銀行)': '金融', '運輸・物流': '運輸', '電力・ガス': '電力', '素材・化学': '化学', '電機・精密': '電機' };
+  function shortName(n) { return SHORT[n] || String(n).slice(0, 4); }
   function topicFeed(an, topic, ago) {
     var name = TOPICS.filter(function (t) { return t[0] === topic; })[0][1];
     var xs = feedItems(an, ago).filter(function (x) { return x.tags.indexOf(topic) >= 0; });
@@ -629,7 +673,7 @@
       var xs = Object.keys(F).map(function (k) { return F[k]; }).filter(function (f) { return f.group === g && f.c1 != null; }).sort(function (a, b) { return b.c1 - a.c1; });
       if (xs.length < 4) return;
       var top = xs[0], bot = xs[xs.length - 1], six = xs.slice(0, 3).concat(xs.slice(-3));
-      var th = '<div class="nf-th grid6">' + six.map(function (f) { return '<em style="background:' + heatBg(f.z1) + '"><span>' + esc(f.name.slice(0, 4)) + '</span><b>' + pctS(f.c1) + '</b></em>'; }).join('') + '</div>';
+      var th = '<div class="nf-th grid6">' + six.map(function (f) { return '<em style="background:' + heatBg(f.z1) + '"><span>' + esc(shortName(f.name)) + '</span><b>' + pctS(f.c1) + '</b></em>'; }).join('') + '</div>';
       add([g, 'sector'], true, nfItem('data', th, NM[g] + 'は' + top.name + 'が' + pctS(top.c1) + 'で首位、' + bot.name + 'は' + pctS(bot.c1), ago, 'データ ・ ' + NM[g] + 'の業種'));
     });
     // 大きく動いた業種と、その理由(業種の画面だけ)
@@ -641,13 +685,13 @@
     ['us', 'jp'].forEach(function (k) {
       var v = S[k]; if (!v || !v.rule) return;
       var inv = v.rule.position === 100, cl = v.caution && v.caution.level;
-      add([k], true, nfItem('plan', '<div class="nf-th ' + (inv ? 'up' : 'down') + '"><b>' + (inv ? '投資' : '待機') + '</b><span>' + esc(v.name) + ' ・ 月末の規則</span></div>',
+      add([k], false, nfItem('plan', '<div class="nf-th ' + (inv ? 'up' : 'down') + '"><b>' + (inv ? '投資' : '待機') + '</b><span>' + esc(v.name) + ' ・ 月末の規則</span></div>',
         v.name + 'は「' + (inv ? '投資' : '待機') + '」' + (v.flip_watch ? '、このまま月末を迎えると「' + (inv ? '待機' : '投資') + '」に変わる' : '') + (cl ? '。注意の度合いは「' + cl + '」' : ''), ago, '戦略'));
     });
     // 需給
     var op = fl.options, vix = op && op.items && op.items['^VIX'];
     if (vix) add(['flow', 'us'], true, nfItem('data', '<div class="nf-th dark"><b>' + vix.last + '</b><span>VIX ・ 1年の' + vix.pct1y + '%の位置</span></div>',
-      fv.options && fv.options.read ? firstS(fv.options.read) : 'VIXは' + vix.last + '、期間構造は' + (op.term > 1 ? '逆転' : '順'), ago, 'データ ・ 需給(オプション)'));
+      '恐怖指数(VIX)は' + vix.last + '。1年の中で低いほうから' + vix.pct1y + '%の位置' + (op.term == null ? '' : op.term > 1 ? 'で、目先の不安が強い形' : 'で、落ち着いた形'), ago, 'データ ・ 需給(オプション)'));
     var vb = fl.volume || {}, v0 = vb[Object.keys(vb)[0]];
     if (v0) add(['flow', 'us'], false, nfItem('data', '<div class="nf-th"><b>' + (v0.dist_days == null ? '—' : v0.dist_days + '日') + '</b><span>' + esc(v0.name) + ' ・ 売り抜けの日(25日)</span></div>',
       fv.volume && fv.volume.read ? firstS(fv.volume.read) : v0.name + 'は「' + v0.phase + '」', ago, 'データ ・ 需給(出来高)'));
@@ -667,25 +711,25 @@
     });
     // この先の予想と日程
     var dl = AN && AN.track && AN.track.day && AN.track.day.latest;
-    if (dl) add(['cal', 'jp'], true, nfItem('outlook', '<div class="nf-th ' + (dl.gap > 0 ? 'up' : 'down') + '"><b>' + (dl.gap > 0 ? '↗' : '↘') + ' ' + sgnN(dl.gap, 2, '%') + '</b><span>今日の日経平均</span></div>',
+    if (dl) add(['cal', 'jp'], false, nfItem('outlook', '<div class="nf-th ' + (dl.gap > 0 ? 'up' : 'down') + '"><b>' + (dl.gap > 0 ? '↗' : '↘') + ' ' + sgnN(dl.gap, 2, '%') + '</b><span>今日の日経平均</span></div>',
       'シカゴの日経平均先物は' + yenR(dl.fut) + '(前の日の終値より ' + sgnN(dl.gap, 2, '%') + ')。今日の日経平均は「' + dl.dir + '」の見込み(過去19年、この差の日は約' + dl.hist + '%当たった)', ago, 'この先 ・ 今日の向き'));
     if (c && c.forecast && (c.forecast.us || c.forecast.jp)) {
       var f = c.forecast, ar = function (d) { return d === '上昇' ? '↗' : d === '下落' ? '↘' : '→'; };
-      add(['cal', 'us', 'jp'], true, nfItem('outlook', '<div class="nf-th"><b>' + ar(f.us && f.us.dir) + ' ' + ar(f.jp && f.jp.dir) + '</b><span>5営業日の予想 米・日</span></div>',
+      add(['cal', 'us', 'jp'], false, nfItem('outlook', '<div class="nf-th"><b>' + ar(f.us && f.us.dir) + ' ' + ar(f.jp && f.jp.dir) + '</b><span>5営業日の予想 米・日</span></div>',
         '次の5営業日は' + ['us', 'jp'].filter(function (m) { return f[m]; }).map(function (m) { return MKT_NAME[m] + '「' + f[m].dir + '」'; }).join('・') + 'の予想', ago, 'この先'));
     }
     (fl.calendar || []).forEach(function (e, i) {
-      add(['cal'], i === 0, nfItem('outlook', '<div class="nf-th"><b>' + esc(mdDate(e.date)) + '</b><span>あと' + e.days + '日</span></div>', e.what + (e.why ? '。' + firstS(e.why).replace(/。$/, '') : ''), ago, 'この先 ・ 日程'));
+      add(['cal'], false, nfItem('outlook', '<div class="nf-th"><b>' + esc(mdDate(e.date)) + '</b><span>あと' + e.days + '日</span></div>', e.what + (e.why ? '。' + firstS(e.why).replace(/。$/, '') : ''), ago, 'この先 ・ 日程'));
     });
     // ニュース(EconoBot の照合済みの要約・主要ニュース・公式の発表)
     var N = NEWS;
     if (N) {
       var nAgo = agoText((N.econ && N.econ.summary_at) || N.updated);
       ((N.econ && N.econ.key_points) || []).forEach(function (k, i) {
-        add(['news'], i < 2, nfItem('news', '<div class="nf-th"><b>' + esc((k.category || 'ニュース').slice(0, 4)) + '</b><span>経済ニュース</span></div>', k.text, nAgo, 'ニュース ・ ' + (k.sources && k.sources[0] ? k.sources[0].source : '経済')));
+        add(['news'], i < 2, nfItem('news', '<div class="nf-th"><b>' + esc(k.category || 'ニュース') + '</b><span>経済ニュース</span></div>', k.text, nAgo, 'ニュース ・ ' + (k.sources && k.sources[0] ? k.sources[0].source : '経済')));
       });
       (N.major || []).forEach(function (m, i) {
-        add(['news'], i === 0, nfItem('news', '<div class="nf-th dark"><b>' + esc((m.category || '主要').slice(0, 5)) + '</b><span>主要ニュース</span></div>', m.title || m.text, nAgo, 'ニュース ・ 主要'));
+        add(['news'], i === 0, nfItem('news', '<div class="nf-th dark"><b>' + esc(m.category || '主要') + '</b><span>主要ニュース</span></div>', m.title || m.text, nAgo, 'ニュース ・ 主要'));
       });
       var fd = (N.official && N.official.feeds) || {};
       Object.keys(fd).forEach(function (k) { (fd[k].items || []).slice(0, 2).forEach(function (it) {
@@ -713,7 +757,7 @@
     }
     // 記録
     var mm = an.memory, mt = mm && mm.type_now;
-    if (mm && mm.n) add([], true, nfItem('track', '<div class="nf-th dark"><b>' + (mt && mt.streak ? mt.streak + '件' : mm.n + '件') + '</b><span>' + (mt && mt.type ? '同じ動きの型が連続' : '分析の記録') + '</span></div>',
+    if (mm && mm.n) add([], true, nfItem('track', '<div class="nf-th dark"><b>' + (mt && mt.streak > 1 ? mt.streak + '件' : mm.n + '件') + '</b><span>' + (mt && mt.type && mt.streak > 1 ? '同じ動きの型が連続' : '分析の記録') + '</span></div>',
       c && c.continuity ? firstS(c.continuity) : (mt && mt.type ? '動きの型「' + mt.type + '」が' + mt.streak + '件続く' : '分析の記録 ' + mm.n + '件'), ago, '記録'));
     return out;
   }
@@ -950,7 +994,7 @@
   }
   function aheadHTML() {
     var c = AN && AN.ai && AN.ai.chief, h = dayHTML();
-    if (c && c.forecast && (c.forecast.us || c.forecast.jp)) h += '<section class="brief ai-card"><h2>' + ico('target') + '次の5営業日の予想<a class="h-r" href="#track">答え合わせ ›</a></h2><dl class="qa">' + ['us', 'jp'].filter(function (m) { return c.forecast[m]; }).map(function (m) { return '<div><dt>' + MKT_NAME[m] + '</dt><dd><p>' + dirPill(c.forecast[m].dir) + '</p><p>' + fcReason(c.forecast[m]) + '</p>' + fcNote(c.forecast[m]) + '</dd></div>'; }).join('') + '</dl>' + (AN.track ? trackMini(AN.track) : '') + '</section>';
+    if (c && c.forecast && (c.forecast.us || c.forecast.jp)) h += '<section class="brief ai-card"><h2>' + ico('target') + '次の5営業日の予想<a class="h-r" href="#track">答え合わせ ›</a></h2><dl class="qa">' + ['us', 'jp'].filter(function (m) { return c.forecast[m]; }).map(function (m) { return '<div><dt>' + MKT_NAME[m] + '</dt><dd><p>' + dirPill(c.forecast[m].dir) + '</p><p>' + fcReason(c.forecast[m]) + '</p>' + fcNote(c.forecast[m]) + '</dd></div>'; }).join('') + '</dl>' + '<p class="notice">' + (fcTrust(AN.track).ok ? '' : '<b>参考</b> ') + esc(fcTrust(AN.track).text) + '。方向より、値幅の予想を備えの目安にしてください。</p>' + (AN.track ? trackMini(AN.track) : '') + '</section>';
     if (c) {
       h += '<section><h2>' + ico('compass') + '見通し(深掘り分析)</h2><div class="dash"><div class="span-6"><h3 class="mini-h">数日〜2週間</h3><p>' + esc(c.outlook_short) + '</p><h3 class="mini-h">1〜3か月</h3><p>' + esc(c.outlook_mid) + '</p></div>' +
         '<div class="span-6">' + (c.change && c.change.length ? '<h3 class="mini-h">見解が変わる条件</h3><ul>' + c.change.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' : '') +
@@ -2427,7 +2471,7 @@
     if (name === 'charts') labUpdate();
     if (name === 'tools') { sizeUpdate(); simUpdate(); }
     var hero = $('#hero-chart');
-    if (hero) hero._draw = function (w) { var src = MK && MK.series.SP500 ? MK.series.SP500.rows.slice(-180).map(function (x) { return x[1]; }) : K.labSeries; hero.innerHTML = K.renderSpark(src, w, Math.round(Math.max(200, Math.min(300, w * 0.52))), true); };
+    if (hero) hero._draw = function (w) { var src = MK && MK.series.SP500 ? MK.series.SP500.rows.slice(-180).map(function (x) { return x[1]; }) : K.labSeries; hero.innerHTML = K.renderSpark(src, w, Math.round(Math.max(130, Math.min(280, w * 0.36))), true); };
     if (name === 'market' && MK) drawMarketCharts();
     if (name === 'drill') drawDrill();
     if (name === 'outlook') paintOutlookAI();

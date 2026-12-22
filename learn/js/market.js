@@ -22,12 +22,21 @@
     return loading;
   };
 
+  /* AIの文に残った空の出典(「[]」「[日経平均, ]」)を消す。2026-12-22 の朝の分に残り、使い回しの日や記録にも出るため、画面でも取り除く */
+  var EMPTY_REF = /\s*(?:[（(\[［][\s,、・/]*[)）\]］]|[\[［][^\[\]［］]{1,60}[,、]\s*[\]］])/g;
+  M.cleanRefs = function clean(x) {
+    if (typeof x === 'string') return x.replace(EMPTY_REF, '').replace(/적/g, '的');
+    if (Array.isArray(x)) return x.map(clean);
+    if (x && typeof x === 'object') Object.keys(x).forEach(function (k) { x[k] = clean(x[k]); });
+    return x;
+  };
+
   /* 深掘り分析(data/analysis.json)。無ければ null */
   var aLoading = null;
   M.loadAnalysis = function (force) {
     if (aLoading && !force) return aLoading;
     if (typeof fetch !== 'function') return (aLoading = Promise.resolve(null));
-    aLoading = getJSON('data/analysis.json').then(function (d) { return d && d.features && Object.keys(d.features).length ? d : null; });
+    aLoading = getJSON('data/analysis.json').then(function (d) { return d && d.features && Object.keys(d.features).length ? (d.ai = M.cleanRefs(d.ai), d.memory = M.cleanRefs(d.memory), d) : null; });
     return aLoading;
   };
 

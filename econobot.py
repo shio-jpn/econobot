@@ -2212,7 +2212,7 @@ def parse_summary(raw, econ_articles, trade_date=None, series=None):
         n, ja = (t or {}).get("n"), str((t or {}).get("ja") or "").strip()
         if not isinstance(n, int) or not 0 < n <= len(econ_articles) or not ja or len(ja) > 60:
             continue
-        if not re.search(r"[ぁ-んァ-ヶ一-龠]", ja) or _nums_problem(ja, [n], econ_articles):
+        if not re.search(r"[ぁ-んァ-ヶ一-龠]", ja) or _nums_problem(ja, [1], [_spell_scale(econ_articles[n - 1])]):
             continue   # 日本語でない・見出しに無い数字を足した訳は使わない
         titles[n] = ja
     print(f"  見出しの日本語訳: AI出力{len(data.get('titles_ja') or [])}件 → 照合通過{len(titles)}件")
@@ -3596,6 +3596,18 @@ def _art(a):
 
 
 TOP_MAX = 6
+_SCALE = re.compile(r"(?<![\d.])(?<!\d[ -])\b(?:(?:a|one)[ -])?(trillion|billion|million)-dollar\b", re.IGNORECASE)
+
+
+def _spell_scale(a):
+    """「trillion-dollar gamble」を「$1 trillion gamble」と読み替えた記事。訳の「1兆ドル」を、元に無い数字として捨てないため(2026-12-22)"""
+    return {**a, **{k: _SCALE.sub(lambda m: f"$1 {m.group(1).lower()}", str(a.get(k) or "")) for k in ("title", "description")}}
+
+
+def _top_order(a):
+    """相場を動かしたニュースの並び: 市場全体 → 業種・3社以上が報じた出来事 → 個別銘柄だけの記事(同じ枠の中は重要度の順)"""
+    lv = a.get("level") or 0
+    return 0 if lv == 3 else 1 if lv == 2 or (a.get("coverage") or 1) >= 3 else 2
 
 
 def _per_source(articles, n, cap=8):
@@ -3636,7 +3648,7 @@ def top_news(econ, ea):
             for x in v:
                 lines.append((x.get("sources") or [], x.get("title") or x.get("what"), x.get("what") if x.get("title") else x.get("why")))
     out = []
-    for i, a in enumerate(ea, 1):
+    for i, a in sorted(enumerate(ea, 1), key=lambda x: _top_order(x[1])):
         if not a.get("key"):
             continue
         d = _art(a)

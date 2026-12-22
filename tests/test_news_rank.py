@@ -158,6 +158,30 @@ class DeepDiveNewsTest(unittest.TestCase):
         self.assertIn("missed_after", cov)
 
 
+
+class InclusionTest(unittest.TestCase):
+    """12/22: 指数への採用と個別株の記事が「市場全体」としてニュース欄の1本目になった"""
+
+    def test_index_inclusion_is_not_market_wide(self):
+        for t in ("GM Stock Surges, Anthropic Falls After Nasdaq-100 Inclusion", "Palantir jumps as it joins the S&P 500",
+                  "キオクシア急騰、日経平均に採用へ", "Anthropic slumps on first day in Nasdaq 100",
+                  "ドイツ株21日 続伸 米株高受け 主力株に買い"):
+            self.assertFalse(R.is_market_wide({"title": t}), t)
+        for t in ("S&P 500 rises for fourth day, Nasdaq adds 0.5%", "日経平均は3日続伸、米株高を好感 6万1000円台を回復",
+                  "Dow enters correction as stocks fall", "Stocks enter bear market as S&P 500 falls", "Nasdaq falls 2% as chip stocks slide"):
+            self.assertTrue(R.is_market_wide({"title": t}), t)
+
+    def test_top_news_puts_single_stocks_last_and_keeps_scale_words(self):
+        import econobot as eb
+        arts = [{"title": "Toyota surges", "source": "A", "key": True, "level": 0}, {"title": "House passes chip bill", "source": "B", "key": True, "coverage": 5},
+                {"title": "S&P 500 rises", "source": "C", "key": True, "level": 3}]
+        self.assertEqual([x["title"] for x in eb.top_news(None, arts)], ["S&P 500 rises", "House passes chip bill", "Toyota surges"])
+        a = eb._spell_scale({"title": "The trillion-dollar gamble", "description": "A $2 trillion-dollar plan"})
+        self.assertIn("$1 trillion gamble", a["title"])
+        self.assertFalse(eb._nums_problem("1兆ドルの賭け", [1], [a]))
+        self.assertTrue(eb._nums_problem("3兆ドルの賭け", [1], [a]))
+
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -246,6 +270,21 @@ class AttributionTest(unittest.TestCase):
         self.assertIsNone(A.lead_missing({"us": {"causes": [{"title": "AIデータセンターの建設停止"}]}}, att))
         self.assertIn("総括記事 2/2本", A.basis({"title": "AIデータセンターの建設停止"}, att))
         self.assertIn("裏付けのある", A.lead_issue(att, "ai")["problem"])
+
+    def test_basis_uses_own_market_and_title_theme(self):
+        """12/22: 米国の主因の裏付けに日本株の値動きが出て、輸出規制の主因にも「AI」の行が付いた"""
+        import attribution as A
+        contrib = {"us": {"d1": {"items": [{"sym": "GOOGL", "name": "アルファベット", "ret": 2.7}]}},
+                   "jp": {"d1": {"items": [{"sym": "9984.T", "name": "ソフトバンクグループ", "ret": 6.9}]}}}
+        arts = [{"title": "AI rally lifts Alphabet", "source": "Reuters"}, {"title": "House passes AI chip export controls", "source": "CNBC"},
+                {"title": "Treasury yields rise", "source": "CNBC"}]
+        att = A.attribute(list(enumerate(arts, 1)), {"^TNX": self.FEAT["^TNX"], "SPY": {"c1": 0.6}, "^N225": {"c1": 1.6}}, contrib)
+        us = A.basis({"title": "AI新モデルの発表"}, att, "us")
+        self.assertIn("アルファベット", us)
+        self.assertNotIn("ソフトバンク", us)
+        self.assertIn("ソフトバンク", A.basis({"title": "AI関連の値がさ株"}, att, "jp"))
+        self.assertTrue(A.basis({"title": "AIチップ輸出規制強化法案の通過による半導体への重し"}, att, "us").startswith("関税・通商・規制"))
+        self.assertTrue(A.basis({"title": "米長期金利の上昇"}, att, "us").startswith("金利"))
 
     def test_run_ai_records_attribution_and_forces_revision(self):
         import deep_dive as dd
