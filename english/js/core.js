@@ -228,6 +228,24 @@
     }
     c.due = d.getTime(); return c;
   }
+  /* 復習の枚数をならす: 予定日の前後(間隔の約1割、最大4日)で、いちばん枚数の少ない学習日に置く。
+     間隔が1割ほど前後しても記憶にはほとんど影響しない。counts: { 日の始まり(ms): 枚数 } */
+  function spreadDue(card, off, counts) {
+    if (card.state !== 'review' || card.ivl < 3) return adjustDue(card, off);
+    var w = Math.min(4, Math.max(1, Math.round(card.ivl * 0.1))), best = null, lastDay = startOfDay(card.last || 0);
+    for (var k = -w; k <= w; k++) {
+      var d = new Date(card.due); d.setDate(d.getDate() + k);
+      var day = startOfDay(d.getTime()); if (isOff(day, off) || day <= lastDay) continue;
+      var score = (counts[day] || 0) + Math.abs(k) * 0.5 + (k > 0 ? 0.1 : 0);   // 同じくらいなら予定日に近い方、早い方
+      if (!best || score < best.score) best = { score: score, due: d.getTime() };
+    }
+    return best ? Object.assign({}, card, { due: best.due }) : adjustDue(card, off);
+  }
+  /* 日→英で言えた語は、意味もわかっている。英→日も復習したものとして予定を先へ送り、同じ語を二度聞かない */
+  function creditRecognition(r, now) {
+    if (!r || r.state !== 'review' || startOfDay(r.last || 0) === startOfDay(now)) return null;
+    var c = review(r, 3, now); c.reps = r.reps; return c;
+  }
   function estimateReviews(nNew) {     // 定常状態の目安: 1日の復習 ≒ 新出 × 8(2方向で) 。1枚 6〜8秒
     var reviews = nNew * 8; return { reviews: reviews, minutes: Math.round((reviews * 7 + nNew * 20) / 60) };
   }
@@ -316,7 +334,7 @@
   var api = { DAY: DAY, STEPS: STEPS, MASTER_DAYS: MASTER_DAYS, PLAN: PLAN, PHASES: PHASES,
     parseWords: parseWords, parseCsv: parseCsv, judgeWord: judgeWord, carryGrade: carryGrade, parseSentences: parseSentences, parseExamples: parseExamples, exParts: exParts, exPlain: exPlain, exAnswer: exAnswer,
     newCard: newCard, review: review, missFactor: missFactor, retr: retr, recallNow: recallNow, personalFactor: personalFactor, MAX_IVL: MAX_IVL, markKnown: markKnown, preview: preview, fmtIvl: fmtIvl, wordLevel: wordLevel,
-    dayIndex: dayIndex, startOfDay: startOfDay, isOff: isOff, studyDays: studyDays, adjustDue: adjustDue, newPerDay: newPerDay, estimateReviews: estimateReviews, phaseOf: phaseOf,
+    dayIndex: dayIndex, startOfDay: startOfDay, isOff: isOff, studyDays: studyDays, adjustDue: adjustDue, spreadDue: spreadDue, creditRecognition: creditRecognition, newPerDay: newPerDay, estimateReviews: estimateReviews, phaseOf: phaseOf,
     tokens: tokens, diffWords: diffWords, bestMatch: bestMatch, gradeFromScore: gradeFromScore };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Core = api;
 })(this);

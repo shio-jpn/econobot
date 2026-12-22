@@ -149,4 +149,15 @@ test('自分の忘れやすさ: 予測より忘れていれば間隔を短く、
   assert.strictEqual(C.personalFactor(20, 5, 18), 1); assert(Math.abs(C.personalFactor(300, 270, 270) - 1) < 0.01);
   assert(C.personalFactor(300, 230, 270) < 0.7); assert(C.personalFactor(300, 290, 270) > 1); assert(C.personalFactor(3000, 0, 2700) >= 0.6);
 });
+test('効率: 日→英で言えたら英→日も先へ、枚数の少ない学習日へならす', function () {
+  var r = { id: 'a:r', state: 'review', ivl: 6, s: 6, d: 5, reps: 4, lapses: 0, step: 0, last: t0 - 5 * D, due: t0 + D };
+  var c = C.creditRecognition(r, t0); assert(c.due > r.due && c.reps === 4);
+  assert.strictEqual(C.creditRecognition(Object.assign({}, r, { last: t0 }), t0), null);
+  assert.strictEqual(C.creditRecognition(Object.assign({}, r, { state: 'relearning' }), t0), null); assert.strictEqual(C.creditRecognition(null, t0), null);
+  var x = { state: 'review', ivl: 10, last: t0, due: t0 + 10 * D }, day = function (k) { return C.startOfDay(t0 + k * D); }, cnt = {};   // 12/1(火) + 10日 = 12/11(金)
+  cnt[day(10)] = 50; cnt[day(9)] = 5;
+  assert.strictEqual(C.startOfDay(C.spreadDue(x, [0, 6], cnt).due), day(9));
+  for (var i = 3; i < 60; i++) { var y = C.spreadDue({ state: 'review', ivl: i, last: t0, due: t0 + i * D }, [0, 6], {}); assert(!C.isOff(y.due, [0, 6]) && Math.abs(y.due - t0 - i * D) <= 4 * D); }
+  assert.strictEqual(C.startOfDay(C.spreadDue({ state: 'review', ivl: 1, last: t0, due: t0 + D }, [0, 6], {}).due), day(1));   // 翌日の復習は動かさない
+});
 console.log(n + ' tests passed');
