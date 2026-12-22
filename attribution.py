@@ -67,6 +67,9 @@ SYMS = {t[0]: t[4] for t in THEMES}
 WRAP_LABELS = ("市場の総括", "市場の総括(米国)", "市場の総括(日本)")
 
 
+_BOTH = {"JPY=X", "CL=F", "GC=F"}   # 米国・日本のどちらの裏付けにも出す値動き
+
+
 def themes_of(text):
     return [k for k, r in _RE.items() if r.search(text or "")]
 
@@ -128,7 +131,7 @@ def attribute(numbered, feat=None, contrib=None, targets=None, keys=None):
                 continue
             size, txt, big = d
             big = big and s in CORE.get(tid, set())
-            moves.append((size + (10 if big else 0), txt, big))
+            moves.append((size + (10 if big else 0), txt, big, "jp" if s.endswith(".T") else "both" if s in _BOTH else "us"))
             strong += 1 if big else 0
         moves.sort(key=lambda x: -x[0])
         hit_movers = [t["label"] for t in targets if any(a.get("hunt") == t["label"] for _, a in arts)]
@@ -136,7 +139,8 @@ def attribute(numbered, feat=None, contrib=None, targets=None, keys=None):
         data_pt = min(strong, 3) + (1 if hit_movers else 0)
         out.append({"id": tid, "name": name, "wraps": len(wraps), "wraps_total": n_wraps, "articles": len(arts), "outlets": len(srcs),
                     "keys": keyn, "nums": [n for n, _ in arts][:8], "movers": hit_movers[:4],
-                    "data": [t for _, t, _ in moves[:4]], "data_strong": strong,
+                    "data": [x[1] for x in moves[:4]], "data_strong": strong,
+                    "data_by": {m: [x[1] for x in moves if x[3] in (m, "both")][:3] for m in ("us", "jp")},
                     "news_pt": round(news_pt, 1), "data_pt": data_pt, "score": round(news_pt * (0.5 + 0.5 * min(data_pt, 3)), 1)})
     out.sort(key=lambda x: -x["score"])
     # 大きく動いた銘柄ごとに、その銘柄の記事が挙げたテーマ
@@ -155,7 +159,7 @@ def attribute(numbered, feat=None, contrib=None, targets=None, keys=None):
     if out and out[0]["data_pt"] >= 1 and (out[0]["wraps"] >= 1 or out[0]["keys"]) and \
             (len(out) == 1 or out[0]["score"] >= 1.3 * out[1]["score"]):
         lead = out[0]["id"]
-    return {"themes": out[:6], "movers": mv, "index": idx, "lead": lead}
+    return {"themes": out[:6], "rest": out[6:], "movers": mv, "index": idx, "lead": lead}
 
 
 def text(att):
@@ -219,18 +223,26 @@ def lead_issue(att, lead):
             "fix": "原因の照合の表を見て、このテーマを主因に入れるか、入れないならデータで理由を書く。具体的な出来事(会社・計画・政策)の名前と記事の番号を根拠に入れる"}
 
 
-def basis(cause, att):
-    """主因1つに合うテーマの裏付けを1行で(画面の「裏取り」に添える)"""
+def basis(cause, att, market=None):
+    """主因1つに合うテーマの裏付けを1行で(画面の「裏取り」に添える)。market は us / jp。
+    2026-12-22: 米国の主因の裏付けにソフトバンクグループ・東京エレクトロンの値動きが出て、輸出規制・金利の主因にも同じ「AI」や
+    「物価」の行が付いた。値動きはその市場のものだけにし、テーマは主因の題名の言葉がいちばん多く当てはまるものを選ぶ"""
     if not att:
         return None
-    t = f"{cause.get('title', '')} {cause.get('explain', '')}"
-    for th in att.get("themes") or []:
-        if _JA[th["id"]].search(t):
-            parts = []
-            if th["wraps_total"]:
-                parts.append(f"総括記事 {th['wraps']}/{th['wraps_total']}本")
-            parts.append(f"記事 {th['articles']}本・{th['outlets']}社")
-            if th["data"]:
-                parts.append("値動き " + "、".join(th["data"][:2]))
-            return f"{th['name']}: " + "・".join(parts)
-    return None
+    title, body = str(cause.get("title") or ""), str(cause.get("explain") or "")
+    best = None
+    for th in (att.get("themes") or []) + (att.get("rest") or []):
+        rx = _JA[th["id"]]
+        w = 2 if th["id"] == "ai" else 5   # 「AI」「半導体」はほとんどの主因に出るので、ほかのテーマの言葉を重くみる
+        pt = w * (3 * len(set(rx.findall(title))) + len(set(rx.findall(body))))
+        if pt and (best is None or pt > best[0]):
+            best = (pt, th)
+    if not best:
+        return None
+    th = best[1]
+    parts = [f"総括記事 {th['wraps']}/{th['wraps_total']}本"] if th["wraps_total"] else []
+    parts.append(f"記事 {th['articles']}本・{th['outlets']}社")
+    data = (th.get("data_by") or {}).get(market) if market else th["data"]
+    if data:
+        parts.append("値動き " + "、".join(data[:2]))
+    return f"{th['name']}: " + "・".join(parts)

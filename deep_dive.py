@@ -429,7 +429,7 @@ def fetch_all(fetch=None, now=None, sleep=time.sleep, waits=None, fetch_movers_f
          "stale": stale, "fails": fails, "checks": cross_checks(rows, close),
          "approx": {k: v for k, v in APPROX.items() if k in rows}}
     q["complete"] = not q["missing"] and not stale and all(c["ok"] for c in q["checks"])
-    exdiv_adjust(rows, close, q["checks"])
+    index_adjust(rows, close, q["checks"])
     print(f"  深掘り用: {len(rows)}/{len(syms)}銘柄 米国の取引日 {exp_us} 遅れ {len(stale)} 欠け {len(q['missing'])}"
           f" 照合 {'OK' if all(c['ok'] for c in q['checks']) else 'ずれあり'}")
     return {"rows": rows, "close": close, "quality": q, "movers": movers}
@@ -445,15 +445,24 @@ def spy_ex_div_day(d):
     return x.month % 3 == 0 and x.weekday() == 4 and 15 <= x.day <= 21
 
 
-def exdiv_adjust(rows, close, checks):
-    """SPYの配当落ちの日(照合の note)は、Yahooがまだ配当を騰落に入れていないので、その日より前の騰落用の値を縮めて
-    その日の騰落を S&P 500 指数と同じにする(配当の調整と同じ扱い。2026-12-18: SPY +1.15% / 指数 +1.46%)"""
-    for c in checks:
-        if "配当落ち" not in str(c.get("note") or "") or "SPY" not in rows:
-            continue
-        d, f = c["date"], (1 + c["b"] / 100) / (1 + c["a"] / 100)
-        rows["SPY"] = [(t, v / f if t < d else v) for t, v in rows["SPY"]]
-        print(f"    [照合] SPYの配当落ち({d}): 騰落を指数に合わせた({c['a']:+.2f}% → {c['b']:+.2f}%)")
+def index_adjust(rows, close, checks):
+    """「S&P 500」として使うSPYの値動きを、指数(^GSPC)の値動きにそろえる。最後の値(SPYの値段)はそのまま。
+    2026-12-18: 配当落ちで SPY +1.15% / 指数 +1.46%。12-21: SPY +0.56% / 指数 +0.66% で、分析の文と画面の数字が食い違った。
+    照合が不合格の日・日付がそろわない日・重なりが短い時は触らない"""
+    spy, ix = rows.get("SPY") or [], close.get("^GSPC") or []
+    c = next((x for x in checks if "SPY" in x["name"]), None)
+    if not (c and c["ok"] and spy and ix and spy[-1][0] == ix[-1][0]):
+        return
+    ref = dict(ix)
+    days = [t for t, _ in spy]
+    if any(not ref.get(t) for t in days[-min(len(days), 70):]):   # 直近に欠けがあると、つぎ目で偽の騰落が出る
+        return
+    k, first = spy[-1][1] / ix[-1][1], next(n for n in range(len(days)) if all(ref.get(t) for t in days[n:]))
+    head = ref[days[first]] * k / spy[first][1]   # 指数が無い古い日は、つぎ目がなめらかになるようSPYの値を縮める
+    rows["SPY"] = [(t, v * head if n < first else ref[t] * k) for n, (t, v) in enumerate(spy)]
+    rows["SPY"][-1] = spy[-1]
+    if abs(c["a"] - c["b"]) >= 0.05:
+        print(f"    [照合] S&P 500の騰落を指数に合わせた({c['date']}: SPY {c['a']:+.2f}% → 指数 {c['b']:+.2f}%)")
 
 
 def cross_checks(rows, close):
@@ -2346,7 +2355,7 @@ def run_ai(feat, sigs, rules, macro, out, contrib=None, movers=None, saved_news=
                 coverage["lead_after"] = A.NAME[la] if la else None
                 for m in ("us", "jp"):   # 主因ごとに、合うテーマの報道と値動きの集計を添える(画面の「裏取り」)
                     for c in (result["chief"].get(m) or {}).get("causes") or []:
-                        b = A.basis(c, att)
+                        b = A.basis(c, att, m)
                         if b and isinstance(c.get("check"), dict):
                             c["check"]["basis"] = b
             da = depth_issues(result["chief"])

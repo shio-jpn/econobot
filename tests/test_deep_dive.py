@@ -392,10 +392,33 @@ class AccuracyTest(unittest.TestCase):
     def test_exdiv_adjusts_spy_return(self):
         rows = {"SPY": [("2026-12-16", 700.0), ("2026-12-17", 719.14), ("2026-12-18", 727.39)]}
         close = {"^GSPC": [("2026-12-17", 7196.6), ("2026-12-18", 7301.33)]}
-        dd.exdiv_adjust(rows, close, dd.cross_checks(rows, close))
+        close["^GSPC"].insert(0, ("2026-12-16", 6966.7))
+        dd.index_adjust(rows, close, dd.cross_checks(rows, close))
         r = rows["SPY"]
         self.assertAlmostEqual((r[-1][1] / r[-2][1] - 1) * 100, 1.46, places=2)
         self.assertEqual(r[-1][1], 727.39)   # その日の値はそのまま
+
+    def test_spy_follows_index_on_ordinary_days(self):
+        """12/21: SPY +0.56% / 指数 +0.66%。分析の文と画面の数字をそろえる"""
+        from datetime import date, timedelta
+        ds = [(date(2026, 8, 1) + timedelta(days=i)).isoformat() for i in range(100)]
+        ix = [(d, 7000.0 + i * 3) for i, d in enumerate(ds)]
+        spy = [(d, v / 10 * (1.001 if i % 2 else 1)) for i, (d, v) in enumerate(ix)]
+        rows, ok = {"SPY": list(spy)}, [{"name": "S&P 500 ETF(SPY)とS&P 500指数", "date": ds[-1], "a": 0.1, "b": 0.04, "ok": True}]
+        dd.index_adjust(rows, {"^GSPC": ix[10:]}, ok)   # 古い10日は指数が無い
+        r = rows["SPY"]
+        self.assertEqual(len(r), 100)
+        self.assertEqual(r[-1], spy[-1])
+        for n in (99, 95, 11):
+            self.assertAlmostEqual(r[n][1] / r[n - 1][1], ix[n][1] / ix[n - 1][1], places=9)
+        self.assertLess(abs(r[10][1] / r[9][1] - 1), 0.002)   # つぎ目で偽の騰落が出ない
+        for bad in ([{**ok[0], "ok": False}], []):            # 照合が不合格・無い時は触らない
+            rows = {"SPY": list(spy)}
+            dd.index_adjust(rows, {"^GSPC": ix}, bad)
+            self.assertEqual(rows["SPY"], spy)
+        rows = {"SPY": list(spy)}
+        dd.index_adjust(rows, {"^GSPC": ix[:-1]}, ok)         # 指数の最後の日が遅れている
+        self.assertEqual(rows["SPY"], spy)
 
     def test_cross_check_allows_spy_ex_dividend_day(self):
         # 2026-12-18(12月の第3金曜日): SPY +1.15% / 指数 +1.46% は配当落ちの分

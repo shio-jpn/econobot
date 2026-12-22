@@ -750,7 +750,7 @@
   /* ホーム: トップ記事と記事の列 */
   .nf-top { padding: 0 0 18px; border-bottom: 1px solid var(--line); }
   .nf-top > a { display: block; color: inherit; text-decoration: none !important; }
-  .nf-hero { margin: 0 calc(-1 * var(--gl)) 16px calc(-1 * var(--gr)); background: #f4f4f4; height: min(56vw, 360px); overflow: hidden; }
+  .nf-hero { margin: 0 calc(-1 * var(--gl)) 16px calc(-1 * var(--gr)); background: #f4f4f4; height: min(36vw, 280px); overflow: hidden; }
   @media (min-width: 900px) { .nf-hero { margin-left: 0; margin-right: 0; } }
   .nf-hero svg { display: block; width: 100%; height: 100%; }
   .nf-h1 { font-size: clamp(1.6rem, 6.4vw, 2.2rem); line-height: 1.32; font-weight: 700; color: #141414; margin: 0 0 12px; }
@@ -849,6 +849,17 @@
   .nw-kp span.pill { white-space: normal; max-width: 100%; overflow-wrap: anywhere; }
   #view { overflow-x: clip; }
   .nw-gl { margin: 0; } .nw-gl dt { font-weight: 800; color: #141414; margin-top: 10px; } .nw-gl dd { margin: 2px 0 0; color: var(--text); }
+  /* 今日の結論 */
+  .gist { padding-top: 14px; }
+  .gist h2 { margin: 0 0 4px; }
+  .gist dl { margin: 0; }
+  .gist-r { display: grid; grid-template-columns: 5.4em minmax(0, 1fr); gap: 4px 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+  .gist-r dt { font-size: 13px; font-weight: 700; line-height: 1.6; color: var(--muted); }
+  .gist-r dd { margin: 0; min-width: 0; font-size: 15px; line-height: 1.6; }
+  .gist-r dd p { margin: 0 0 4px; }
+  .gist-p { margin-right: 10px; white-space: nowrap; }
+  .gist-s { display: block; }
+  .gist-a { display: block; padding: 6px 0; font-size: 12px; font-weight: 400; }
 </style>
 </head>
 <body>
@@ -895,8 +906,8 @@
 <script src="data/macro.js?v=e37b56f73b2d"></script>
 <script src="data/traders.js?v=3cdd1a663d47"></script>
 <script src="data/charts.js?v=14bbe4ac80da"></script>
-<script src="js/market.js?v=e9f861ca3973"></script>
+<script src="js/market.js?v=412b62375494"></script>
 <script src="js/outlook.js?v=299972c14348"></script>
-<script src="js/app.js?v=e35d7ce96d11"></script>
+<script src="js/app.js?v=b2862155f7a0"></script>
 </body>
 </html>

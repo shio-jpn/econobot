@@ -219,6 +219,17 @@ ok('ホーム画面に追加できる(マニフェスト・アイコン・サー
 ok('部品のURLの指紋が中身と合っている(合わないと古い部品が出る。直し方: node learn/tools/stamp.js)', function () {
   assert(require('../tools/stamp.js')(html) === html, 'node learn/tools/stamp.js を実行する');
 });
+ok('AIの文に残った空の出典(「[]」「[日経平均, ]」)を画面で消し、ふつうの括弧は残す', function () {
+  var x = K.mkt.cleanRefs({ a: '4日続伸となった []。堅調だった [日経平均, ]。', b: ['PER(株価収益率)は [注1] 高い(前年比 +2%、)。'], evidence: [], n: 3 });
+  assert.strictEqual(x.a, '4日続伸となった。堅調だった。');
+  assert.strictEqual(x.b[0], 'PER(株価収益率)は [注1] 高い(前年比 +2%、)。');
+  assert(Array.isArray(x.evidence) && x.n === 3);
+});
+ok('ホームに「今日の結論」が1枚あり、規則・予想は記事の列に重ねない', function () {
+  var src = fs.readFileSync(path.join(root, 'js/app.js'), 'utf8');
+  assert(src.indexOf('gistHTML(an, c) + offhoursHTML()') >= 0);
+  assert(/add\(\[k\], false, nfItem\('plan'/.test(src) && src.indexOf("function fcTrust(") >= 0);
+});
 ok('自動更新で描き直す画面に、データ・戦略が入っている(旧 flow は無い)', function () {
   var src = fs.readFileSync(path.join(root, 'js/app.js'), 'utf8'), m = src.match(/var DATA_PAGES = \{([^}]+)\}/)[1];
   ['home', 'why', 'data', 'plan', 'outlook', 'track'].forEach(function (k) { assert(m.indexOf(k + ':') >= 0, k); });

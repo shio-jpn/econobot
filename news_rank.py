@@ -450,12 +450,17 @@ _NOT_MKT = re.compile(r"\bNasdaq(?:'s|’s)? (?:CEO|chief|Inc|exchange|listing|d
                       r"\bWall St(?:reet)?(?:'s|’s) (?:China|Chinese|Japan|Japanese|Europe|European|India|Indian|Asian?|emerging|foreign|overseas|"
                       r"crypto|bitcoin|private|bond|credit|banks?|bankers?|lawyers?)\b",
                       re.IGNORECASE)
+# 2026-12-22 「GM Stock Surges, Anthropic Falls After Nasdaq-100 Inclusion」は指数への採用と個別株の話(ニュース欄の1本目になった)
+_INCLUSION = re.compile(r"\b(?:Nasdaq(?:[- ]100)?|S&P(?: 500)?|Dow|Nikkei(?: 225)?)(?: index)? (?:inclusion|debut|addition|entry|removal|reshuffle|rebalanc\w+)\b|"
+                        r"\bfirst day (?:in|on)(?: the)? (?:Nasdaq|S&P|Dow)\b|^(?:ドイツ|欧州|英国|フランス|中国|香港|韓国|台湾|インド)株|"
+                        r"\b(?:join(?:s|ed|ing)?|added to|enter(?:s|ed|ing)?|inclusion in|removed from|dropped from)(?: the)? (?:Nasdaq|S&P|Dow|Nikkei)\b|"
+                        r"(?:日経平均|ナスダック100|TOPIX|S&P ?500)[^、。]{0,6}(?:採用|除外|入り|入れ替え)", re.IGNORECASE)
 
 
 def is_market_wide(a):
     """見出しが市場全体(指数・株式市場)の値動きを指す記事か。指数の名前と値動きの言葉の両方が要る"""
     t = str(a.get("title") or "")
-    return bool(_WIDE_MKT.search(t)) and bool(_MOVE.search(t)) and not _NOT_MKT.search(t)
+    return bool(_WIDE_MKT.search(t)) and bool(_MOVE.search(t)) and not _NOT_MKT.search(t) and not _INCLUSION.search(t)
 
 
 _UP = re.compile(r"\b(?:rise[sn]?|rising|rose|rall[yiesd]+|gain(?:s|ed)?|jump[sed]*|surg[esd]+|soar[sed]*|climb[sed]*|rebound[sed]*|higher|"
