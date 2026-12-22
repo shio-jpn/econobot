@@ -174,4 +174,10 @@ test('瞬間英作文: 初見で言えた文は10分後を省き、使える型�
   assert.strictEqual(C.pickSentence(ss, k, 2).id, 'x4');              // ほかが終われば残りも出す
   k.x4 = { reps: 1, f: 3, b: 10 }; k.x5 = { reps: 1, f: 3, b: 11 }; assert.strictEqual(C.pickSentence(ss, k, 2), null);
 });
+test('素材の復習: 聞き取れたら間隔を広げ、聞き取れなければ近いうちにもう一度', function () {
+  var a = C.passageNext(null, 2, 5, t0); assert.strictEqual(a.due - t0, D);
+  assert.strictEqual(C.passageNext(null, 0, 5, t0).due - t0, 7 * D);
+  assert.strictEqual(C.passageNext(a, 0, 2, t0).due - t0, 7 * D); assert.strictEqual(C.passageNext(a, 1, 2, t0).due - t0, 3 * D); assert.strictEqual(C.passageNext(a, 2, 2, t0).due - t0, D);
+  assert.strictEqual(C.passageNext({ st: 4 }, 0, 1, t0).due, 0); assert.strictEqual(C.passageNext({ st: 4 }, 1, 1, t0).due - t0, 35 * D);
+});
 console.log(n + ' tests passed');
