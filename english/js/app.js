@@ -281,7 +281,21 @@
 
   /* ---------- 単語の出題 ---------- */
   function cardsOfWord(w) { return { r: S.cards[w.id + ':r'], p: S.cards[w.id + ':p'] }; }
-  function introducedCount() { var n = 0; WORDS.forEach(function (w) { if (S.cards[w.id + ':r']) n++; }); return n; }
+  function introducedCount() { var n = 0; WORDS.forEach(function (w) { if (w.stage !== 'M' && S.cards[w.id + ':r']) n++; }); return n; }   // 素材の表現などは、計画の語数とは別に足す分なので数えない
+  /* 復習は「日」で管理する: 予定日になったら朝から出す(前日の夕方に覚えた語も、翌朝の電車で復習できる)。学習中の 1分・10分後 は時刻どおり */
+  function dueAt(c) { return c.state === 'review' ? C.startOfDay(c.due) : c.due; }
+  /* 自分の忘れやすさ(直近30日の実測)で、間隔の倍率を決める */
+  function recallStats() {
+    var o = { n: 0, ok: 0, pred: 0 }, from = dkey(now() - 30 * C.DAY);
+    Object.keys(S.log).forEach(function (k) { var l = S.log[k]; if (k >= from && l.rn) { o.n += l.rn; o.ok += l.rk || 0; o.pred += l.rp || 0; } });
+    return o;
+  }
+  function myFactor() { var o = recallStats(); return C.personalFactor(o.n, o.ok, o.pred); }
+  /* 寝る前の確認: 忘れるのは覚えた当日が最も速い。今日覚えた語を、4時間以上あけてから1回だけ思い出す(予定は変えない。忘れていたら学び直し) */
+  function eveningCards() {
+    var t = now(), k = dkey();
+    return Object.keys(S.cards).map(function (id) { return S.cards[id]; }).filter(function (c) { return c.born === k && !c.chk && c.state === 'review' && t - c.last >= 4 * 3600000 && WMAP[c.id.slice(0, -2)]; });
+  }
   /* 同じ語の英→日と日→英(穴埋め)を同じ日に続けて出さない。片方を今日答えたら、もう片方の復習は翌日以降に回す
      (直前に答えを見た語をもう一度聞いても思い出す練習にならず、二重の判定になるため)。学習中(1分・10分後)のものは回さない */
   function sibling(c) { return S.cards[c.id.slice(0, -1) + (c.dir === 'p' ? 'r' : 'p')]; }
@@ -291,9 +305,13 @@
   }
   function dueCards(limitMs) {
     var out = [];
-    Object.keys(S.cards).forEach(function (k) { var c = S.cards[k]; if (c.state !== 'new' && c.due <= limitMs && WMAP[k.slice(0, -2)] && !buried(c)) out.push(c); });
+    Object.keys(S.cards).forEach(function (k) { var c = S.cards[k]; if (c.state !== 'new' && dueAt(c) <= limitMs && WMAP[k.slice(0, -2)] && !buried(c)) out.push(c); });
     // 両方向とも期限の時は、日→英(言える・使える)を先に出す。言えれば意味もわかっているので、英→日は翌日以降に回る
-    return out.sort(function (a, b) { var sa = a.dir === 'r' && out.indexOf(sibling(a)) >= 0, sb = b.dir === 'r' && out.indexOf(sibling(b)) >= 0; return (sa - sb) || (a.due - b.due); });
+    // その次は、学習中(1分・10分後)→ 間隔の短い語の順。覚えたての語ほど忘却曲線が急で、1日の遅れで失う量が大きいため
+    var inn = {}; out.forEach(function (c) { inn[c.id] = 1; });
+    function key(c) { return c.dir === 'r' && inn[c.id.slice(0, -1) + 'p'] ? 1 : 0; }
+    function step(c) { return c.state !== 'review' && c.last ? 0 : 1; }
+    return out.sort(function (a, b) { return (key(a) - key(b)) || (step(a) - step(b)) || (step(a) ? (a.ivl || 0) - (b.ivl || 0) : 0) || (a.due - b.due); });
   }
   function quota() {
     var due = dueCards(endOfToday()).length;
@@ -311,9 +329,10 @@
     });
     if (added) save('all');
   }
-  function nextWordCard() {
+  function nextWordCard(noEve) {
     var t = now(), log = L(), q = quota();
-    var due = dueCards(t);
+    var due = dueCards(t), eve = noEve ? [] : eveningCards();
+    if (eve.length && !(due[0] && due[0].state !== 'review' && due[0].last)) return { card: eve[0], kind: 'eve' };
     /* 新出を復習の後回しにしない: 復習4枚ごとに新しい語を1つ混ぜる。復習が多い日でも、電車の短い時間で新出が進む
        (学習中で、さっき答えた1分・10分後のカードがある時は、そちらを先に出す。まだ一度も出していない日→英の追加分は復習と同じ扱い) */
     var mixNew = log.newW < q.n && !due.some(function (c) { return c.state !== 'review' && c.last; }) && (log.since || 0) >= 4;
@@ -407,7 +426,7 @@
 
   function todayTasks() {
     var d = Math.max(0, today()), ph = C.phaseOf(d), log = L(), q = quota(), est = C.estimateReviews(q.n), pd = passageOfDay();
-    var nw = nextWordCard(), ns = nextSentence();
+    var nw = nextWordCard(true), ns = nextSentence();
     var wordsDone = !nw || nw.kind === 'early';
     var sDone = log.newS + log.sRev > 0 && (!ns || ns.kind === 'early');
     var matDone = Object.keys(log.mat).length >= 4;
@@ -419,6 +438,16 @@
     // 電車モードは、電車の中でできる①②③だけにする(家で声を出す・人と話す は出さない)
     if (ph.talk && !train()) tasks.push({ href: '#output', done: log.talk, t: '④ 人と話す', d: ph.speak + '（25分）。言えなかった表現は単語帳に入れましょう' });
     return tasks;
+  }
+  function memoryState() {   // 忘却曲線から、学んだ語のうち今思い出せる見込みの数を出す(語ごとに、英→日のカードで計算)
+    var n = 0, sum = 0, t = now();
+    WORDS.forEach(function (w) { var c = S.cards[w.id + ':r']; if (c && c.reps && c.state !== 'new') { n++; sum += C.recallNow(c, t); } });
+    return { n: n, now: Math.round(sum) };
+  }
+  function memoryLine() {
+    var m = memoryState(), o = recallStats(); if (!m.n) return '';
+    return '<p class="small" style="margin:8px 0 0">🧠 学んだ' + m.n + '語のうち、今思い出せる見込みは<b>約' + m.now + '語（' + Math.round(100 * m.now / m.n) + '%）</b>です。' +
+      (o.n >= 50 ? '直近30日の復習で実際に思い出せた割合は<b>' + Math.round(100 * o.ok / o.n) + '%</b>（目標 90%）です。' : '') + '</p>';
   }
   views.today = function (el) {
     var d = Math.max(0, today()), ph = C.phaseOf(d), log = L(), q = quota(), due = dueCards(endOfToday()).length;
@@ -434,12 +463,13 @@
       '<div class="kpi"><div><b>' + C.studyDays(now() + C.DAY, planEnd(), off()) + '</b><span>残りの学習日</span></div><div><b>' + streak() + '</b><span>日連続</span></div><div><b>' + lv[3] + '</b><span>完全習得の語</span></div></div></div>' +
       (q.behind > 0 ? '<div class="note">📈 予定のペースより<b>' + q.behind + '語</b>遅れています。約1週間（5学習日）で取り戻すよう、今日の新出を<b>' + q.n + '語</b>にしています（毎日自動で調整）。' +
         (sentQuota() > (+S.settings.sentNew || 5) ? '瞬間英作文も、遅れの分を足して今日は新しい文' + sentQuota() + '文です。' : '') + '</div>' : '') +
+      (eveningCards().length ? '<a class="note" href="#words" style="display:block;margin:12px 0;color:inherit;text-decoration:none">🌙 <b>今日覚えた' + eveningCards().length + '語の確認</b>（約' + Math.max(1, Math.round(eveningCards().length * 7 / 60)) + '分）ができます。覚えた当日がいちばん忘れやすいので、寝る前か帰りの電車で1回思い出しておきましょう ›</a>' : '') +
       (offToday() && !allDone ? '<div class="note">🌿 今日は休みの日です。やらなくても連続記録は途切れず、復習も次の学習日に回ります。時間がある時は、いつもどおり進められます。</div>' : '') +
       '<div class="card' + (allDone ? ' alldone' : '') + '"><h2>今日のメニュー <span class="muted small">' + doneN + '/' + tasks.length + '</span></h2>' +
       (allDone ? '<div class="donebanner">🏆 今日のメニューはすべて完了しました。お疲れさまでした！</div><a class="nextgo ghost" href="#listen">🎧 時間があれば、耳で復習 ›</a>' : '<a class="nextgo" href="' + nextT.href + '">▶ 次をやる: ' + esc(nextT.t.replace(/^[①-⑳]\s*/, '')) + '</a>') +
       tasks.map(function (x) { if (x.aloud) return '<div class="task' + (x.done ? ' done' : '') + '" id="aloudTask" style="cursor:pointer"><span class="chk">' + (x.done ? '✓' : '') + '</span><span class="grow"><span class="t">' + esc(x.t) + '</span><br><span class="d">' + esc(x.d) + '</span></span></div>'; return '<a class="task' + (x.done ? ' done' : '') + '" href="' + x.href + '" style="color:inherit;text-decoration:none"><span class="chk">' + (x.done ? '✓' : '') + '</span><span class="grow"><span class="t">' + esc(x.t) + '</span><br><span class="d">' + esc(x.d) + '</span></span><span class="muted">›</span></a>'; }).join('') +
       '<p class="muted small" style="margin:8px 0 0">新出の数: ' + esc(q.reason) + '。忙しい日は①と②だけでもかまいません。毎日続けることを優先しましょう。</p></div>' +
-      '<div class="card"><h2>語彙（' + WORDS.length + '語中）</h2>' + levelBar(lv) +
+      '<div class="card"><h2>語彙（' + WORDS.length + '語中）</h2>' + levelBar(lv) + memoryLine() +
       '<p class="muted small" style="margin:8px 0 0">完全習得とは、英→日と日→英（つづりまで）の両方を、3週間あけても思い出せた語のことです。目標 ' + plan().target + '語（日常会話・ドラマの約95%以上）のうち、中学英語と当たり前の語 約' + plan().known + '語はすでに知っているものとして省き、日常生活で使う語から出題しています。' +
       (WORDS.length < plan().target - plan().known ? '<br>収録は' + WORDS.length + '語です。残りは<a href="#plan">計画 › 単語を追加</a>から追加できます。' : '') + '</p></div>' +
       (train() ? '<div class="note"><b>電車モード</b>: メニューは電車の中でできる①②③だけです。①②は口パクで、③はイヤホンで聞きます。素材の「🔁 リピート」を使うと、1文ごとに口パクでまねする間が入ります。</div>' : '') +
@@ -464,7 +494,7 @@
       return;
     }
     var c = item.card, wid = c.id.slice(0, -2), w = WMAP[wid], isP = c.dir === 'p', t = now();
-    var pv = C.preview(c, t), ex = EX[w.en.toLowerCase()];
+    var kf = myFactor(), eve = item.kind === 'eve', pv = C.preview(c, t, kf), ex = EX[w.en.toLowerCase()];
     var isNew = item.kind === 'new';
     // 日→英は、例文がある語は2回に1回「例文の穴埋め」で出す(使い方まで思い出す)
     var cloze = isP && ex && c.reps % 2 === 1;
@@ -487,7 +517,7 @@
     }
     el.innerHTML = head +
       '<div class="card flash">' +
-      '<div>' + (isNew ? '<span class="tag">新しい語</span>' : c.state === 'review' ? '<span class="tag">復習</span>' : '<span class="tag warn">' + (c.state === 'relearning' ? '学び直し' : '学習中') + '</span>') +
+      '<div>' + (isNew ? '<span class="tag">新しい語</span>' : eve ? '<span class="tag">🌙 今日の確認</span>' : c.state === 'review' ? '<span class="tag">復習</span>' : '<span class="tag warn">' + (c.state === 'relearning' ? '学び直し' : '学習中') + '</span>') +
       (c.lapses ? '<span class="tag warn" title="間違えた回数が多い語ほど、次に出るまでの間隔を短くしています">✕' + c.lapses + '回 → 間隔 ×' + C.missFactor(c.lapses).toFixed(1) + '</span>' : '') +
       '<span class="tag">' + (cloze ? '穴埋め（使える？）' : isP ? '日→英（言える？）' : '英→日（わかる？）') + '</span><span class="muted small">' + esc(stageName(w.stage)) + '</span></div>' +
       front +
@@ -528,8 +558,13 @@
     el.querySelectorAll('.grades button').forEach(function (b) {
       b.onclick = function () {
         var g = +b.dataset.g;
-        S.cards[c.id] = C.adjustDue(C.review(c, g, now()), off()); S.cards[c.id].lg = g;   // 前回の評価を覚えておく(次の自動判定の基準)
-        if (item.kind === 'new') { log.newW++; log.since = 0; } else { log.since = (log.since || 0) + 1; if (c.state === 'review') log.rev++; }   // since: 前の新出から何枚答えたか
+        var tn = now(), nc = C.adjustDue(C.review(c, g, tn, kf), off());
+        if (eve) nc.chk = 1;
+        if (!c.reps) nc.born = dkey();   // 覚えた日(寝る前の確認に使う)
+        S.cards[c.id] = nc; nc.lg = g;   // 前回の評価を覚えておく(次の自動判定の基準)
+        if (!eve && c.state === 'review') { log.rn = (log.rn || 0) + 1; log.rk = (log.rk || 0) + (g > 1 ? 1 : 0); log.rp = Math.round(((log.rp || 0) + C.recallNow(c, tn)) * 1000) / 1000; }   // 実際に思い出せた割合と、忘却曲線の予測
+        if (eve) log.eve = (log.eve || 0) + 1;
+        else if (item.kind === 'new') { log.newW++; log.since = 0; } else { log.since = (log.since || 0) + 1; if (c.state === 'review') log.rev++; }   // since: 前の新出から何枚答えたか
         save([c.id]); route();
       };
     });
@@ -559,7 +594,7 @@
   }
   function stageName(id) { var s = WORD_STAGES.find(function (x) { return x.id === id; }); return s ? s.name : id === 'M' ? '自分の表現' : '追加した語'; }
   function nextDueText() {
-    var ds = Object.keys(S.cards).map(function (k) { return S.cards[k].due; }).filter(function (x) { return x > now(); }).sort(function (a, b) { return a - b; });
+    var ds = Object.keys(S.cards).map(function (k) { return dueAt(S.cards[k]); }).filter(function (x) { return x > now(); }).sort(function (a, b) { return a - b; });
     return ds.length ? C.fmtIvl(ds[0] - now()) + '後' : '—';
   }
   function wordList(el) {
@@ -588,7 +623,7 @@
   }
   function nextSentence() {
     var t = now(), log = L(), ph = C.phaseOf(Math.max(0, today()));
-    var due = Object.keys(S.sent).map(function (k) { return S.sent[k]; }).filter(function (c) { return c.due <= t && SMAP[c.id]; }).sort(function (a, b) { return a.due - b.due; });
+    var due = Object.keys(S.sent).map(function (k) { return S.sent[k]; }).filter(function (c) { return dueAt(c) <= t && SMAP[c.id]; }).sort(function (a, b) { return ((a.state === 'review') - (b.state === 'review')) || (a.ivl - b.ivl) || (a.due - b.due); });
     if (due.length) return { card: due[0], kind: 'due' };
     if (log.newS < sentQuota()) {
       var s = SENTS.find(function (x) { return !S.sent[x.id] && x.g <= ph.grammar[1]; });
@@ -670,6 +705,14 @@
 
   /* ---------- 素材 ---------- */
   function splitSentences(t) { return t.match(/[^.!?]+[.!?]+["”]?\s*/g) || [t]; }
+  /* 素材の復習: 1・3・7・16・35 学習日前の素材を、間隔を広げながらもう一度聞く(全部で5回。1本 約1分) */
+  function reviewPassages() {
+    var n = C.studyDays(S.start, now(), off()), sh = +S.settings.pShift || 0, log = L(), len = PASSAGES.length;
+    var list = [1, 3, 7, 16, 35].filter(function (g) { return n - g >= 0 && n + sh - g >= 0; }).map(function (g) { return { g: g, i: (n + sh - g) % len }; });
+    if (!list.length) return '';
+    return '<div class="card"><h2>🔁 前の素材の復習</h2><p class="muted small">「文字を隠す」で1回聞き、内容を思い出してから英文を確かめましょう。忘れかけた頃に聞き直すと、表現が長く残ります。</p>' +
+      list.map(function (x) { var dn = log.pr && log.pr[x.i]; return '<div class="task' + (dn ? ' done' : '') + '" data-rp="' + x.i + '" style="cursor:pointer"><span class="chk">' + (dn ? '✓' : '') + '</span><span class="grow"><span class="t">' + esc(PASSAGES[x.i].t) + '</span><br><span class="d">' + x.g + '学習日前の素材</span></span><span class="muted">›</span></div>'; }).join('') + '</div>';
+  }
   views.material = function (el) {
     var pd = passageOfDay(), p = pd.p, log = L(), sents = splitSentences(p.en);
     // ‹ › で別の素材を見ている時も、その日のうちだけ(翌日は自動でその日の素材にもどる)
@@ -693,12 +736,12 @@
       '<p class="passage" id="ptext">' + sents.map(function (s, i) { return '<span class="s" data-i="' + i + '">' + esc(s) + '</span>'; }).join('') + '</p>' +
       '<p class="muted hide" id="ja">' + esc(p.ja) + '</p>' +
       '<h3>今日、口で覚える3つの表現</h3><ul class="tight">' + p.chunks.map(function (c, i) { return '<li><a href="javascript:void 0" data-say="' + esc(c) + '">' + esc(c) + '</a>' + (p.cj && p.cj[i] ? '<br><span class="muted small">' + esc(p.cj[i]) + '</span>' : '') + '</li>'; }).join('') + '</ul>' +
-      '<button id="addChunks">この3つを単語帳に入れる</button></div>' +
+      '<button id="addChunks">この3つを単語帳に入れる</button><p class="muted small" style="margin:6px 0 0">手順2に✓を付けると、自動で単語の復習に入ります（忘れる前に、日をあけて出題されます）。</p></div>' +
       '<div class="card' + (matAll ? ' alldone' : '') + '"><h2>手順（約15分） <span class="muted small">' + stepN + '/' + steps.length + '</span></h2>' +
       '<div class="steps-bar"><i style="width:' + (100 * stepN / steps.length) + '%"></i></div>' +
       (matAll ? '<div class="donebanner">🎉 今日の素材はすべて完了しました。よく頑張りました！</div>' : '') +
       steps.map(function (s) { return '<div class="task' + (log.mat[s[0]] ? ' done' : '') + (S._popStep === s[0] ? ' pop' : '') + '" data-step="' + s[0] + '" style="cursor:pointer"><span class="chk">' + (log.mat[s[0]] ? '✓' : '') + '</span><span class="grow"><span class="t">' + s[1] + '</span><br><span class="d">' + s[2] + '</span></span></div>'; }).join('') +
-      '<p class="muted small">終わった手順をタップすると✓が付きます。毎日同じ順番で続けると、10分ほどで終わるようになります。</p></div>' +
+      '<p class="muted small">終わった手順をタップすると✓が付きます。毎日同じ順番で続けると、10分ほどで終わるようになります。</p></div>' + reviewPassages() +
       '<div class="card"><h2>ディクテーション / 書き写し</h2>' +
       '<div class="dnav"><button class="icon" id="dprev" aria-label="前の文">‹</button><select id="dsel">' + sents.map(function (s, i) { return '<option value="' + i + '">' + (i + 1) + '文目 / ' + sents.length + '</option>'; }).join('') + '</select><button class="icon" id="dnext" aria-label="次の文">›</button></div>' +
       '<div class="dlisten"><button class="listenbtn" id="dplay">🔊 この文を聞く</button><button class="listenbtn slow" id="dslow">🐢 ゆっくり</button></div>' +
@@ -749,6 +792,7 @@
     el.querySelectorAll('#ptext .s').forEach(function (s) { s.onclick = function () { mark(+s.dataset.i); playFrom(+s.dataset.i); }; });
     $('#hideT').onchange = function () { $('#ptext').classList.toggle('blur', this.checked); };
     $('#showJa').onchange = function () { $('#ja').classList.toggle('hide', !this.checked); };
+    el.querySelectorAll('[data-rp]').forEach(function (b) { b.onclick = function () { log.pr = log.pr || {}; log.pr[b.dataset.rp] = 1; goP(+b.dataset.rp); window.scrollTo(0, 0); }; });
     function goP(i) { S._pi = { d: dkey(), i: i }; save(); route(); }
     $('#prev').onclick = function () { goP((idx + PASSAGES.length - 1) % PASSAGES.length); };
     $('#next').onclick = function () { goP((idx + 1) % PASSAGES.length); };
@@ -757,7 +801,8 @@
     $('#addChunks').onclick = function () { var n = addMine(p.chunks.map(function (c, i) { return { en: c, ja: chunkJa(p, i) }; })); toast(n + '件を単語帳に入れました'); };
     S._popStep = null;
     el.querySelectorAll('[data-step]').forEach(function (t) { t.onclick = function () {
-      var k = t.dataset.step, y = window.scrollY; if (log.mat[k]) delete log.mat[k]; else { log.mat[k] = 1; S._popStep = k; try { if (navigator.vibrate) navigator.vibrate(25); } catch (e) {} }
+      var k = t.dataset.step, y = window.scrollY; if (log.mat[k]) delete log.mat[k]; else { log.mat[k] = 1; S._popStep = k;
+        if (k === 'read') { var an = addMine(p.chunks.map(function (c, i) { return { en: c, ja: chunkJa(p, i) }; })); if (an) toast('今日の表現' + an + 'つを、単語の復習に入れました'); } try { if (navigator.vibrate) navigator.vibrate(25); } catch (e) {} }
       save(); route(); window.scrollTo(0, y);
       if (steps.every(function (x) { return log.mat[x[0]]; })) setTimeout(function () { celebrate('mat', '今日の素材が完了しました！', '「' + esc(p.t) + '」の6つの手順をすべて終えました') || celebrateAll(); }, 250);
     }; });
@@ -1014,6 +1059,7 @@
       }).join('') + '</table></div>' +
       '<div class="card"><h2>この方法を選んだ理由</h2><ul class="tight small">' +
       '<li><b>間隔反復 + 検索練習（単語・瞬間英作文）</b>: 第二言語の学習でも、まとめて覚えるより、間隔をあけて思い出すほうが長く記憶に残ります（Kim & Webb 2022 のメタ分析では中〜大の効果があり、時間をおいたテストほど差が開きました）。答えを見る前に思い出す一手間が、記憶を強くします。</li>' +
+      '<li><b>忘却曲線（エビングハウス）</b>: 覚えたことは、最初の1日で急に忘れ、その後はゆるやかに忘れていきます。思い出すたびに曲線がゆるやかになるため、このアプリは1枚ごとに「思い出せる確率」を計算し、90%に下がる頃に復習を出します。流れは 1分後 → 10分後 → その日の夜（🌙）→ 翌日 → 数日後 → 1〜2週間後 → 1か月後 → 最長' + C.MAX_IVL + '日後 です。実際に思い出せた割合が予測より低い時は、間隔を自動で短くします（今の倍率 ×' + myFactor().toFixed(2) + '）。</li>' +
       '<li><b>2方向のカード</b>: 英→日（わかる）だけでは話せるようになりません。日→英（言える・書ける）まで、3週間あけても言えた語だけを「完全習得」としています。</li>' +
       '<li><b>よく使う語から</b>: 話し言葉の約95%は、上位2,000〜3,000語族でカバーできます（Nation 2006 / van Zeeland & Schmitt 2012）。日常生活の語 → 句動詞 → 会話の決まり文句 → 高校〜大学基礎の順に出題します。</li>' +
       '<li><b>瞬間英作文</b>: 日本で広く実践されている方法です。中学文法を1つの型ずつ、反射で言えるようになるまで練習し、文を組み立てる処理を自動化します。</li>' +
