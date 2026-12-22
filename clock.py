@@ -7,6 +7,7 @@ GitHubのscheduleは後回しにされ、11/27は7〜9時間以上遅れ、夕�
 
 ・朝:   JST 7:00 に起動 → econobot が 7:25 に取得、8:00 に公開・投稿
 ・夕方: JST 17:15 に起動 → econobot が 17:30 に学習アプリのデータを作り直す
+・いまの相場: JST 12:40・15:50・19:10・22:10・23:55 に now.yml を起動(market_now.py。AIは使わない)
 ・始まった時点で目標の時刻を過ぎていて、その日の分がまだなら(朝は12:00まで、夕方は23:30まで)すぐ起動する(取り戻し)
 ・二重に起動しても、econobot が記録(state/last_posted.txt・state/last_learn.txt)を見て何もせず終わる
 ・リレーが切れた時のため、clock.yml の schedule(数時間おき)が時計を起こし直す。時計が動いていれば何もせず終わる
@@ -23,9 +24,11 @@ SLOTS = [  # (名前, 起動の時刻, 取り戻しの締め切り)
     ("morning", (7, 0), (12, 0)),
     ("stocks", (7, 40), (12, 0)),
     ("evening", (17, 15), (23, 30)),
+    # いまの相場(2026-12-22)。昼休み・日本の引け後・米国の時間外の再開後・米国の取引開始後
+    ("now1", (12, 40), (13, 40)), ("now2", (15, 50), (16, 50)), ("now3", (19, 10), (20, 10)), ("now4", (22, 10), (23, 10)), ("now5", (23, 55), (23, 59)),
 ]
-SLOT_LABEL = {"morning": "朝(7:25取得・8:00投稿)", "stocks": "銘柄の割安・割高の判断", "evening": "夕方(17:30の更新)"}
-SLOT_WORKFLOW = {"stocks": ("stocks.yml", {})}   # econobot.yml 以外を起動する slot
+SLOT_LABEL = {"morning": "朝(7:25取得・8:00投稿)", "stocks": "銘柄の割安・割高の判断", "evening": "夕方(17:30の更新)", **{f"now{i}": "いまの相場" for i in range(1, 6)}}
+SLOT_WORKFLOW = {"stocks": ("stocks.yml", {}), **{f"now{i}": ("now.yml", {}) for i in range(1, 6)}}   # econobot.yml 以外を起動する slot
 BUDGET = 5 * 3600 + 40 * 60   # 1回の時計が待つ長さの上限(ジョブの上限6時間より短く)
 API = "https://api.github.com"
 

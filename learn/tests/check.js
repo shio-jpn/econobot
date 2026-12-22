@@ -230,6 +230,13 @@ ok('ホームに「今日の結論」が1枚あり、規則・予想は記事の
   assert(src.indexOf('gistHTML(an, c) + offhoursHTML()') >= 0);
   assert(/add\(\[k\], false, nfItem\('plan'/.test(src) && src.indexOf("function fcTrust(") >= 0);
 });
+ok('値動きの質問を見分け、いまの相場(値・時刻・材料)で答える', function () {
+  var src = fs.readFileSync(path.join(root, 'js/app.js'), 'utf8');
+  var isMoveQ = new Function(src.match(/function isMoveQ\(q\) \{.*\}/)[0] + '; return isMoveQ;')();
+  ['なぜ夜間取引で大幅に半導体が下落しているのか', 'いま半導体株が動いている理由は?', '日経平均が急騰した原因は'].forEach(function (q) { assert(isMoveQ(q), q); });
+  ['VCPとは何ですか', '決算で窓を開けた株を翌日に買う時、何を確認すればいい?', '今後の勉強の順番は'].forEach(function (q) { assert(!isMoveQ(q), q); });
+  assert(src.indexOf('mk + nowContext(q)') > 0 && src.indexOf('h += nowCard() + gistHTML') > 0);
+});
 ok('自動更新で描き直す画面に、データ・戦略が入っている(旧 flow は無い)', function () {
   var src = fs.readFileSync(path.join(root, 'js/app.js'), 'utf8'), m = src.match(/var DATA_PAGES = \{([^}]+)\}/)[1];
   ['home', 'why', 'data', 'plan', 'outlook', 'track'].forEach(function (k) { assert(m.indexOf(k + ':') >= 0, k); });

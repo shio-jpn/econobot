@@ -237,7 +237,7 @@
   var TYPE_LABEL = { term: '用語', topic: 'トピック', lesson: 'レッスン', macro: '因果マップ', chart: 'チャート', trader: 'トレーダー研究' };
   var TYPE_ORDER = ['term', 'topic', 'macro', 'lesson', 'chart', 'trader'];
   var SUGGEST = ['金利', 'CPI', '逆イールド', '円安', '出来高', 'VCP', '損切り', '決算', '期待値', 'オプション', 'テスタ', '片山'];
-  var ASK_SUGGEST = ['逆イールドが解消に向かう時、なぜ警戒が必要なの?', 'CPIが予想より高いと、どの業種が売られやすい?', 'VCPと普通の保ち合いはどう見分ける?', '決算をまたぐか迷った時の判断基準は?', '損切りが続く時、何を見直せばいい?', '円高の日に日本株で強くなりやすい業種は?'];
+  var ASK_SUGGEST = ['いま半導体株が動いている理由は?', '逆イールドが解消に向かう時、なぜ警戒が必要なの?', 'CPIが予想より高いと、どの業種が売られやすい?', 'VCPと普通の保ち合いはどう見分ける?', '決算をまたぐか迷った時の判断基準は?', '損切りが続く時、何を見直せばいい?', '円高の日に日本株で強くなりやすい業種は?'];
 
   function viewSearch(q) {
     var h = '<div class="page-head"><h1>検索</h1><p class="lead">用語・トピック・因果マップ・レッスン・チャート・トレーダー研究をまとめて探します。文章で聞きたい時は「質問」を使ってください。</p></div>';
@@ -352,8 +352,19 @@
       .then(function (d) { var ch = d && (!NEWS || d.updated !== NEWS.updated); if (d) NEWS = d; newsReady = true; if (ch && (curName === 'news' || curName === 'home' || curName === 'outlook')) { var y = window.scrollY; route(); window.scrollTo(0, y); } return d; });
   }
   loadNews();
+  /* いまの相場(market_now.py → ブランチ market-now。1日5回)。値動き・偏り・報道の突き合わせ */
+  var NOW = null, NOW_MAX_H = 9;
+  function loadNow() {
+    if (typeof fetch !== 'function') return Promise.resolve(null);
+    var h = (typeof location !== 'undefined' && location.hostname) || '', m = h.match(/^([^.]+)\.github\.io$/), repo = (location.pathname || '').split('/')[1];
+    return fetch((m && repo ? 'https://raw.githubusercontent.com/' + m[1] + '/' + repo + '/market-now/' : 'now-local/') + 'now.json?t=' + Math.floor(Date.now() / 300000))
+      .then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; })
+      .then(function (d) { var ch = d && d.verdict && (!NOW || d.at !== NOW.at); if (ch) NOW = d; if (ch && curName === 'home') { var y = window.scrollY; route(); window.scrollTo(0, y); } return NOW; });
+  }
+  loadNow();
   function refreshData() {
     if (document.hidden) return;
+    loadNow();
     loadNews(true);
     loadHealth();
     Promise.all([K.mkt.load(true), K.mkt.loadAnalysis(true), K.mkt.loadTrack(true)]).then(function (r) {
@@ -477,7 +488,7 @@
       return '### ' + name + '\n' + body;
     }).join('\n\n');
     var mk = MK ? '\n\n# 今日の相場データ(公的統計FREDから自動取得)\n' + K.mkt.context(MK) : '\n\n# 今日の相場データ\nこのアプリには今日の相場データがまだ読み込まれていない。';
-    return { text: '# アプリの教材(関連する部分の抜粋)\n' + (ctx || '(該当なし)') + mk, hits: picked };
+    return { text: '# アプリの教材(関連する部分の抜粋)\n' + (ctx || '(該当なし)') + mk + nowContext(q), hits: picked };
   }
   function snippetPlain(d, vars, len) {
     var pos = -1; vars.forEach(function (v) { var p = d.nx.indexOf(v); if (p >= 0 && (pos < 0 || p < pos)) pos = p; });
@@ -506,9 +517,12 @@
   }
   function fallbackAnswer(m) {
     var q = chat[chat.indexOf(m) - 1].content, r = search(keywords(q).join(' '));
+    var mv = isMoveQ(q), nw = mv ? nowHTML(q) : '';
+    if (nw) return '<p class="sub">' + esc(NOW.at.slice(5).replace('-', '/').replace('T', ' ')) + ' 時点の値動きと報道を突き合わせた結果です(1日5回更新)。</p>' + nw + '<p><a href="#why">前回の取引の原因を詳しく見る ›</a></p>';
     var term = r.hits.filter(function (x) { return x.d.type === 'term'; })[0];
     var les = r.hits.filter(function (x) { return x.d.type === 'lesson'; }).slice(0, 3);
     var h = '<p class="sub">AIへの質問は、このページをclaude.aiで開いた時に使えます。ここでは教材から関連する解説を表示します。</p>';
+    if (mv) h += '<p class="warn">いまの値動きのデータが古いか、読み込めていないため、値動きの理由は答えられません。<a href="#why">前回の取引の原因 ›</a></p>';
     if (term) h += '<h4>' + esc(term.d.title) + '</h4><p>' + esc(term.d.text) + '</p>';
     les.forEach(function (x) { h += '<h4><a href="' + x.d.href + '">' + esc(x.d.title) + '</a></h4><p>' + snippet(x.d, r.vars, 220) + '</p>'; });
     if (!term && !les.length) h += '<p>教材に一致する内容が見つかりませんでした。短い言葉(例: 「逆イールド」)で検索してみてください。</p>';
@@ -602,12 +616,58 @@
       '<h1 class="nf-h1">' + esc(c ? c.headline : '今日の市場') + '</h1>' + (sum ? '<p class="nf-sum">' + esc(sum) + '</p>' : '') + '</a>' + nfMeta(ago, eve ? '夕方の更新(日本)' : '今日の市場') + '</article>';
     // 要点: 何が起きたか(数字)・どうするか(規則)
     h += '<section class="nf-facts">' + ['us', 'jp'].map(function (m) { return '<p class="what-l">' + dayPill(m, c) + ' <b>' + MKT_NAME[m] + '</b>' + moveNums(m) + '</p>'; }).join('') + '</section>';
-    h += gistHTML(an, c) + offhoursHTML();
+    h += nowCard() + gistHTML(an, c) + offhoursHTML();
     h += '<section class="nf-more"><ul class="nf-list">' + feedItems(an, ago).filter(function (x) { return x.main; }).map(function (x) { return x.html; }).join('') + '</ul></section>';
     return h;
   }
   /* 今日の結論(2026-12-22): 理由・今日の向き・5日の予想・どうするか・次の予定を1枚に。前は同じ「待機」が2回並び、
      予想の「上昇」と規則の「待機」のどちらに従うのか、予想がどのくらい当たっているのかが、ホームでは分からなかった */
+  /* いまの相場。古い時(9時間より前)は出さない */
+  function nowFresh() { return !!(NOW && NOW.verdict && Date.now() - new Date(NOW.at + ':00+09:00').getTime() < NOW_MAX_H * 3600000); }
+  function nowT(t) { var d = new Date(t * 1000 + 9 * 3600000).toISOString(); return (+d.slice(5, 7)) + '/' + (+d.slice(8, 10)) + ' ' + d.slice(11, 16); }
+  function nowV(v) { return v == null ? '—' : '<b class="' + (v > 0 ? 'up' : v < 0 ? 'down' : '') + '">' + (v > 0 ? '+' : '') + v.toFixed(1) + '%</b>'; }
+  function nowTopic(q) {
+    var ts = (NOW && NOW.topics) || [];
+    for (var i = 0; i < ts.length; i++) { try { if (new RegExp(ts[i].re, 'i').test(q)) return ts[i]; } catch (e) { /* 次の話題へ */ } }
+    return null;
+  }
+  /* 「なぜ下がっているのか」のような、いまの値動きの質問か */
+  function isMoveQ(q) { return /なぜ|理由|原因|どうして|何が|いま|今(?!後)|夜間|本日/.test(q) && /下落|下が|下げ|急落|安い|安く|売られ|上昇|上が|上げ|急騰|急伸|高い|高く|買われ|動い|動き|暴落|反落|反発|続落|続伸/.test(q); }
+  function nowCauses(tid, full) {
+    var cs = (NOW.causes && NOW.causes[tid]) || [];
+    if (!cs.length) return '<p class="sub">信頼できる媒体で、結び付く材料はまだ見つかっていません。</p>';
+    return cs.slice(0, full ? 4 : 2).map(function (c) {
+      var arts = (c.articles || []).slice(0, full ? 4 : 2);
+      return '<p><span class="pill ' + (c.level === '理由' ? 'warn' : 'flat') + '">' + esc(c.level) + '</span> <b>' + esc(c.name) + '</b> <span class="sub">' +
+        (c.linked ? c.linked_outlets + '社が値動きと結び付けて報道' : c.outlets + '社が報道(値動きとの結び付けは無し)') + '</span></p><ul class="now-a">' + arts.map(function (a) {
+          return '<li><a href="' + esc(/^https:/.test(a.url) ? a.url : '#') + '" target="_blank" rel="noopener">' + esc(a.title) + '</a> <span class="sub">' + esc(a.source) + ' ' + nowT(a.t) + '</span></li>'; }).join('') + '</ul>';
+    }).join('');
+  }
+  function nowHTML(q) {
+    if (!nowFresh()) return '';
+    var tp = (q && nowTopic(q)) || null, tid = tp ? tp.id : NOW.topic, us = NOW.us_open, t = NOW.timing;
+    var ix = (NOW.index || []).filter(function (i) { return ['NQ=F', 'ES=F', 'NIY=F'].concat(tid === 'rates' ? ['^TNX'] : tid === 'fx' ? ['JPY=X'] : tid === 'oil' ? ['CL=F'] : []).indexOf(i.sym) >= 0; });
+    var rows = ix.map(function (i) { return '<tr><td>' + esc(i.name) + '</td><td>' + (i.bp != null ? '<b>' + sgnN(i.bp, 1, 'bp') + '</b>' : nowV(i.ret)) + '</td><td>' + nowT(i.t) + '</td></tr>'; }).concat((NOW.groups || []).filter(function (g) { return g.items.length; }).map(function (g) {
+      var af = g.after != null, ts = af ? Math.max.apply(null, g.items.filter(function (i) { return i.after && i.after.fresh; }).map(function (i) { return i.after.t; })) : g.day_t;
+      var note = g.id.indexOf('us_') === 0 ? (us ? '取引中' : af ? '引けの後' : '前回の取引') : '';
+      return '<tr><td>' + esc(g.name) + (note ? ' <span class="sub">' + note + '</span>' : '') + '</td><td>' + nowV(af ? g.after : g.day) + '</td><td>' + nowT(ts) + '</td></tr>';
+    }));
+    var item = function (i) { var a = i.after && i.after.fresh ? i.after : null; return esc(i.name) + ' ' + nowV(a ? a.ret : i.day) + (a && !a.ok ? '<span class="sub">(目安)</span>' : i.after && !a ? '<span class="sub">(通常取引)</span>' : ''); };
+    var more = (NOW.groups || []).filter(function (g) { return g.items.length; }).map(function (g) { return '<p><b>' + esc(g.name) + '</b><br>' + g.items.map(item).join('、') + '</p>'; }).join('');
+    return '<p class="now-v">' + esc(NOW.verdict.text) + '</p>' +
+      (t ? '<p class="sub">ナスダック先物は米国の' + (us ? '取引開始' : '引け') + 'から ' + sgnN(t.total, 2, '%') + '。いちばん動いた1時間は ' + nowT(t.from) + '〜' + nowT(t.to).split(' ')[1] + '(' + sgnN(t.ret, 2, '%') + ')</p>' : '') +
+      '<div class="table-wrap"><table class="num now-t"><thead><tr><th></th><th>動き</th><th>時刻</th></tr></thead><tbody>' + rows.join('') + '</tbody></table></div>' +
+      '<h3>報道が挙げる材料' + (tp ? '(' + esc(tp.name) + ')' : '') + '</h3>' + (NOW.causes && NOW.causes[tid] ? nowCauses(tid, !!q) : '<p class="sub">この話題の報道は、定時の集計では探していません。</p>') +
+      '<details class="now-d"><summary>銘柄ごとの動きと、確かめられていないこと</summary>' + more + (NOW.gaps || []).map(function (g) { return '<p class="sub">・' + esc(g) + '</p>'; }).join('') + '</details>';
+  }
+  function nowContext(q) {
+    if (!nowFresh() || !isMoveQ(q)) return '';
+    return '\n\n# いまの相場(' + NOW.at.replace('T', ' ') + ' 時点。値動きの質問は必ずこれをもとに答え、時刻を添え、level が「背景」の材料を理由と断定せず、gaps も伝える)\n' +
+      JSON.stringify({ verdict: NOW.verdict.text, timing: NOW.timing, index: NOW.index, groups: NOW.groups, causes: NOW.causes, gaps: NOW.gaps }).slice(0, 14000);
+  }
+  function nowCard() {
+    var b = nowHTML(''); return b ? '<section class="now"><h2>いまの相場<span class="h-r sub">' + esc(NOW.at.slice(5).replace('-', '/').replace('T', ' ')) + ' 時点</span></h2>' + b + '</section>' : '';
+  }
   function dayTrust(hist) { return hist >= 85 ? ['かなり当たる', 'up'] : hist >= 70 ? ['当たりやすい', 'up'] : hist >= 62 ? ['やや当たる', 'flat'] : ['ほぼ五分五分', 'flat']; }
   /* 5日の予想の信頼度。採点が30件に満たないか、毎回「上昇」と答える的中率(過去の検証)を超えていなければ「参考」 */
   function fcTrust(t) {

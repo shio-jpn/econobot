@@ -1,0 +1,44 @@
+name: いまの相場(日中・夜間の値動きと理由の突き合わせ)
+
+# market_now.py が、値動き(取引所の前日終値と比較)・どこに偏った動きか・信頼できる媒体の報道を1つの now.json にまとめる。AIは使わない。
+# 時計(clock.py)が 12:40・15:50・19:10・22:10・23:55 に起動する。質問に答える時は手動で起動する(topic に話題の語)。
+# 結果は履歴を持たないブランチ market-now に置き、画面は raw.githubusercontent.com から読む
+on:
+  workflow_dispatch:
+    inputs:
+      topic:
+        description: '話題(例: 半導体、日本株、金利、円相場、原油)。空なら値動きから決める。公開されるので個人的な内容は入れない'
+        type: string
+        default: ''
+
+concurrency:
+  group: market-now
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  now:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: 値動きと報道を集めて突き合わせる
+        env:
+          TOPIC: ${{ inputs.topic }}
+        run: mkdir -p now-out && python -u market_now.py "$TOPIC" --json now-out/now.json
+      - name: 履歴の無いブランチ market-now に置く
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          [ -s now-out/now.json ] || { echo "公開するものが無い(市場が閉まっている)"; exit 0; }
+          cd now-out
+          git init -q
+          git checkout -q -b market-now
+          git add -A
+          git -c user.name="econobot" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "いまの相場 $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push -q -f "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" market-now
