@@ -111,15 +111,56 @@ def _causes(c):
                 yield m, i, x
 
 
+_US = re.compile(r"米国|米(?:半導体|ハイテク|株)|海外")
+_CHIP, _TECH = re.compile(r"半導体"), re.compile(r"ハイテク|テクノロジー")
+_STRONG = re.compile(r"堅調|株高|上昇|続伸|反発|急伸|急騰|買われ")
+_WEAK = re.compile(r"軟調|株安|下落|続落|反落|急落|売られ|不振")
+
+
+def check_prior_us(text, feat, where):
+    """日本の文に書かれた「前の米国の半導体・ハイテク株」の向きを、日本の取引の前に終わった米国の取引日の動きと照らす
+    (2026-12-23: 前の米国の半導体は -0.99% なのに、日本の要約に「米国の取引における半導体関連の堅調さ」と書いた)"""
+    dj = (feat.get("^N225") or {}).get("date")
+    out = []
+    for cl in _clauses(text) if dj else []:
+        if not _US.search(cl):
+            continue
+        up, down = bool(_STRONG.search(cl)), bool(_WEAK.search(cl))
+        rx, sym, nm = (_CHIP, "SMH", "半導体") if _CHIP.search(cl) else (_TECH, "XLK", "ハイテク株")
+        if up == down or not rx.search(cl):
+            continue
+        prev = [x for x in (feat.get(sym) or {}).get("recent") or [] if x[0] < dj]
+        if prev and prev[-1][1] * (1 if up else -1) < -0.3:
+            out.append({"where": where, "claim": f"前の米国の{nm}が{'上昇' if up else '下落'}", "text": cl.strip()[:60],
+                        "data": f"米国の{nm} {prev[-1][0]} {prev[-1][1]:+.2f}%"})
+    return out
+
+
+def drop_prior_us(chief, feat):
+    """日本の要約と主因の説明から、前の米国の業種の向きが逆の文を外す(ほかの文が残る時だけ)。戻り値: 外した文"""
+    jp, cut = (chief or {}).get("jp") or {}, []
+    for box, key in [(jp, "summary")] + [(x, "explain") for x in jp.get("causes") or [] if isinstance(x, dict)]:
+        ss = [s for s in re.findall(r"[^。]+。?", str(box.get(key) or "")) if s.strip()]
+        keep = [s for s in ss if not check_prior_us(s, feat, "")]
+        if keep and len(keep) < len(ss):
+            cut += [s for s in ss if s not in keep]
+            box[key] = "".join(keep)
+    return cut
+
+
 def check(chief, feat):
     """チーフの案の、データと食い違う方向の記述の一覧"""
     c = chief if isinstance(chief, dict) else {}
     out = check_text(c.get("headline"), feat, "見出し", headline=True)
     for m, nm in (("us", "米国"), ("jp", "日本")):
         out += check_text((c.get(m) or {}).get("summary"), feat, f"{nm}の要約")
+        if m == "jp":
+            out += check_prior_us((c.get(m) or {}).get("summary"), feat, "日本の要約")
     for m, i, x in _causes(c):
         txt = "。".join([x.get("title") or "", x.get("explain") or ""] + [s.get("text") or "" for s in (x.get("chain") or []) if isinstance(s, dict)])
         out += check_text(txt, feat, f"{'米国' if m == 'us' else '日本'}の主因{i + 1}「{x.get('title', '')}」")
+        if m == "jp":
+            out += check_prior_us(txt, feat, f"日本の主因{i + 1}「{x.get('title', '')}」")
     seen, uniq = set(), []
     for x in out:
         k = (x["where"], x["claim"])

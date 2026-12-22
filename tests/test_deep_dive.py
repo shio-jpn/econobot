@@ -819,6 +819,18 @@ class VerifyTest(unittest.TestCase):
         self.assertEqual(c["check"]["verdict"], "データと食い違い")   # 改訂の後も直っていなければ、そう記録する
         self.assertTrue(c["check"]["notes"])
 
+    def test_prior_us_sector_direction(self):
+        """12/23: 日本の要約に、前の米国(-0.99%)の「半導体関連の堅調さ」と書いた"""
+        import verify as V
+        feat = {"^N225": {"date": "2026-12-22", "c1": -0.69, "c5": 4.8}, "SMH": {"recent": [["2026-12-21", -0.99], ["2026-12-22", -4.74]]},
+                "XLK": {"recent": [["2026-12-21", 0.1], ["2026-12-22", -2.28]]}}
+        bad = "米国の取引における半導体関連の堅調さを引き継いだ。"
+        c = {"jp": {"summary": bad + "東京エレクトロンなどに売りが出た。", "causes": [{"title": "米半導体株安の波及", "explain": "米国の半導体株安が重荷になった。"}]}}
+        self.assertEqual([f["claim"] for f in V.check(c, feat)], ["前の米国の半導体が上昇"])
+        self.assertEqual(V.drop_prior_us(c, feat), [bad])
+        self.assertEqual((c["jp"]["summary"], V.check(c, feat)), ("東京エレクトロンなどに売りが出た。", []))
+        self.assertEqual(V.check_prior_us("米国のハイテク株の下落と半導体の売り", {**feat, "SMH": {"recent": [["2026-12-21", -2]]}}, ""), [])
+
     def test_headline_checked_against_the_day(self):
         import verify as V
         f = {"SPY": {"c1": -2.9, "c5": -4.8, "sd": 1.2}, "^N225": {"c1": 0.77, "c5": -2.9, "sd": 1.9}}
@@ -905,7 +917,7 @@ class TimeOrderTest(unittest.TestCase):
                 "SPY": {"date": "2026-12-14", "c1": -1.11, "recent": [["2026-12-11", 0.25], ["2026-12-14", -1.11]]},
                 "SMH": {"recent": [["2026-12-11", 3.27], ["2026-12-14", -2.85]]}}
         t = dd.time_order(feat)
-        self.assertIn("米国の取引日は2026-12-11(S&P 500 +0.25%、半導体 +3.27%)", t)
+        self.assertIn("米国の取引日は2026-12-11(S&P 500 +0.25%=上昇、半導体 +3.27%=上昇)", t)
         self.assertIn("米国の2026-12-14の動き(S&P 500 -1.11%、半導体 -2.85%)は日本の2026-12-14の取引が終わった後", t)
         self.assertIn("時間の順番", dd.facts(feat))
         self.assertIn("米国(2026-12-11)から持ち越した分の目安は +0.15%", t)

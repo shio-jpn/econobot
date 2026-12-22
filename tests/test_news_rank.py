@@ -171,6 +171,22 @@ class InclusionTest(unittest.TestCase):
                   "Dow enters correction as stocks fall", "Stocks enter bear market as S&P 500 falls", "Nasdaq falls 2% as chip stocks slide"):
             self.assertTrue(R.is_market_wide({"title": t}), t)
 
+    def test_downgrade_in_market_wrap_is_not_soft(self):
+        """12/23: 本命の総括記事を「格下げ」の1語で外し、個別株と寄付の記事が残った"""
+        for t in ("S&P 500, Nasdaq end lower on chip-export curbs, Nvidia downgrade", "米国株式市場＝5営業日ぶり反落、半導体輸出規制とエヌビディア格下げで"):
+            self.assertTrue(R.is_market_wide({"title": t}), t)
+            self.assertFalse(R.is_soft({"title": t}), t)
+        for t in ("Broadcom downgraded at Goldman", "2 SpaceX shares arrive in millions of Trump Accounts for children"):
+            self.assertTrue(R.is_soft({"title": t}), t)
+        self.assertFalse(R.is_market_wide({"title": "Anthropic’s Nasdaq-Inclusion Rout Worsens as AI Trade Gets Hit"}))
+
+    def test_translation_keeps_company_name(self):
+        import econobot as eb
+        t = "Anthropic’s Nasdaq-Inclusion Rout Worsens as AI Trade Gets Hit"
+        self.assertTrue(eb._lost_name(t, "AI関連株、ナスダックへの組み入れ後も下落"))
+        self.assertFalse(eb._lost_name(t, "アンソロピック、ナスダック採用後の下落が拡大"))
+        self.assertFalse(eb._lost_name("Chip stocks fall", "半導体株が下落"))
+
     def test_top_news_puts_single_stocks_last_and_keeps_scale_words(self):
         import econobot as eb
         arts = [{"title": "Toyota surges", "source": "A", "key": True, "level": 0}, {"title": "House passes chip bill", "source": "B", "key": True, "coverage": 5},
@@ -285,6 +301,7 @@ class AttributionTest(unittest.TestCase):
         self.assertIn("ソフトバンク", A.basis({"title": "AI関連の値がさ株"}, att, "jp"))
         self.assertTrue(A.basis({"title": "AIチップ輸出規制強化法案の通過による半導体への重し"}, att, "us").startswith("関税・通商・規制"))
         self.assertTrue(A.basis({"title": "米長期金利の上昇"}, att, "us").startswith("金利"))
+        self.assertIsNone(A.basis({"title": "自動車・不動産の健闘", "explain": "金利とは別の動き"}, att, "jp"))
 
     def test_run_ai_records_attribution_and_forces_revision(self):
         import deep_dive as dd

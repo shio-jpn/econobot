@@ -1187,7 +1187,8 @@ def time_order(feat):
     if not prev:
         return ""
     du = prev[-1]
-    moves = "、".join(f"{n} {_fmt(on(sym, du))}" for sym, n in ORDER_SYMS if on(sym, du) is not None)
+    word = lambda c: "上昇" if c > 0.1 else "下落" if c < -0.1 else "ほぼ横ばい"
+    moves = "、".join(f"{n} {_fmt(on(sym, du))}={word(on(sym, du))}" for sym, n in ORDER_SYMS if on(sym, du) is not None)
     lines = [f"■時間の順番(日本と米国。必ず守る): 日本の{dj}の取引の前に終わった米国の取引日は{du}({moves})。"
              f"日本の{dj}の値動き(日経平均 {_fmt(jp.get('c1'))})の原因には、この{du}の米国の動きを使う。"]
     spx, c1 = on("SPY", du), jp.get("c1")
@@ -2345,6 +2346,9 @@ def run_ai(feat, sigs, rules, macro, out, contrib=None, movers=None, saved_news=
         result["chief"]["playbook"]["rule"] = list(RULE_LINES)   # 規則の判定はプログラムの文をそのまま出す
         result["empty"] = empty_parts(result["chief"])            # 主因・根本の原因の段が空の所(確認用)
         try:   # 最終版をもう一度照らし、主因ごとに裏付けの度合いを付ける
+            cut = V.drop_prior_us(result["chief"], feat)   # 前の米国の業種の向きが逆のまま残った文は載せない
+            if cut:
+                print(f"  裏取り: 前の米国の業種の向きが逆の文 {len(cut)}件を外した → " + " / ".join(x[:50] for x in cut))
             after = V.check(result["chief"], feat)
             V.grade(result["chief"], feat, news_txt, after)
             verify_info.update({"after": len(after), "flags": after[:6]})
