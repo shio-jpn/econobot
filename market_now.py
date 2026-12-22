@@ -63,8 +63,8 @@ TOPICS = [
 TOPIC_NAME = {"chip": "半導体", "rates": "金利", "fx": "円相場", "oil": "原油", "jp": "日本株", "us": "米国株"}
 LEAD = {"rates": "^TNX", "fx": "JPY=X", "oil": "CL=F", "jp": "^N225", "us": "NQ=F"}   # 話題の向きを見る記号
 ALWAYS = ("chip", "us", "jp", "rates")   # 質問が無い定時の実行でも、報道を探しておく話題
-_DOWN = re.compile(r"\b(?:fall|falls|fell|slid|slides?|drops?|dropped|slumps?|sinks?|tumbles?|plunges?|loses?|losses|lower|selloff|sell-off|dips?|retreats?|down|hit)\b|下落|反落|続落|急落|安い|売り|下げ|重し", re.I)
-_UP = re.compile(r"\b(?:rise|rises|rose|gains?|jumps?|rally|rallies|surges?|soars?|higher|climbs?|rebounds?|up)\b|上昇|反発|続伸|急伸|急騰|高い|買い|上げ", re.I)
+_DOWN = re.compile(r"\b(?:fall|falls|fell|slid|slides?|drops?|dropped|slumps?|sinks?|tumbles?|plunges?|loses?|losses|lower|selloff|sell-off|dips?|retreats?|down|hit)\b|下落|反落|続落|急落|安い|売り(?!上)|(?<![利値])下げ|重し|逆風", re.I)
+_UP = re.compile(r"\b(?:rise|rises|rose|gains?|jumps?|rally|rallies|surges?|soars?|higher|climbs?|rebounds?|up)\b|上昇|反発|続伸|急伸|急騰|高い|買い|(?<![利値り])上げ", re.I)
 
 
 # ---------- 値 ----------
@@ -337,7 +337,8 @@ def causes(arts, topic, direction, since):
             continue
         outlets, lk = {a["source"] for a in x["articles"]}, {a["source"] for a in x["linked"]}
         first = min(x["linked"] or x["articles"], key=lambda a: a["t"])
-        rest = [a for a in x["linked"] + x["articles"]]
+        ja = lambda a: not re.search(r"[ぁ-んァ-ヶ一-龥]", a["title"])   # 日本語の見出しを先に
+        rest = sorted(x["linked"], key=ja) + sorted(x["articles"], key=ja)
         uniq = list({a["title"]: a for a in rest}.values())
         out.append({"id": x["id"], "name": x["name"], "level": "理由" if len(lk) >= 2 else "背景", "n": len(x["articles"]), "outlets": len(outlets),
                     "linked": len(x["linked"]), "linked_outlets": len(lk), "first_t": first["t"], "articles": uniq[:4]})
