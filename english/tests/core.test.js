@@ -31,18 +31,18 @@ test('間隔反復: 新規 → 1分 → 10分 → 1日 → 伸びる', function 
   var c = C.newCard('w:a:r', 'r', t0);
   c = C.review(c, 3, t0); assert.strictEqual(c.state, 'learning'); assert.strictEqual(c.due - t0, 10 * 60000);
   c = C.review(c, 3, t0); assert.strictEqual(c.state, 'review'); assert.strictEqual(c.ivl, 1);
-  c = C.review(c, 3, t0 + D); assert(c.ivl >= 2.4 && c.ivl <= 3, c.ivl);
+  c = C.review(c, 3, t0 + D); assert(c.ivl >= 2 && c.ivl <= 3, c.ivl);
   var prev = c.ivl; c = C.review(c, 3, c.due); assert(c.ivl > prev * 2);
 });
 test('間隔反復: 忘れたら学び直し、間隔とeaseが下がる', function () {
   var c = { id: 'x', state: 'review', ivl: 20, ease: 2.5, due: t0, reps: 5, lapses: 0, step: 0 };
-  var f = C.review(c, 1, t0); assert.strictEqual(f.state, 'relearning'); assert(f.ease < 2.5); assert.strictEqual(f.lapses, 1);
+  var f = C.review(c, 1, t0); assert.strictEqual(f.state, 'relearning'); assert(f.d > 5); assert(f.s < 20); assert.strictEqual(f.lapses, 1);
   f = C.review(f, 3, t0); f = C.review(f, 3, t0); assert.strictEqual(f.state, 'review'); assert(f.ivl >= 1 && f.ivl < 20);
 });
 test('簡単: 新規なら4日、学び直しなら間隔を少し戻す', function () {
   assert.strictEqual(C.review(C.newCard('a', 'r', t0), 4, t0).ivl, 4);
-  var re = { state: 'relearning', ivl: 6, ease: 2.3, step: 0, reps: 3, lapses: 1, due: t0 };
-  assert.strictEqual(C.review(re, 4, t0).ivl, 7);   // 1回間違えているので ×0.8
+  var re = { state: 'relearning', ivl: 6, ease: 2.3, step: 0, reps: 3, lapses: 1, due: t0, last: t0 - 60000 };
+  assert(C.review(re, 4, t0).ivl <= 4);   // 忘れた語は、長くてもまず4日以内に確かめる
 });
 test('間違えた回数が多い語ほど、次の復習までが短い', function () {
   assert.strictEqual(C.missFactor(0), 1); assert(C.missFactor(1) < 1); assert(C.missFactor(3) < C.missFactor(1)); assert.strictEqual(C.missFactor(20), 0.4);
@@ -52,7 +52,7 @@ test('間違えた回数が多い語ほど、次の復習までが短い', funct
   var n = C.newCard('w:b:r', 'r', t0);
   n = C.review(n, 1, t0); assert.strictEqual(n.lapses, 0);          // 初めて見た語の「もう一度」は数えない
   n = C.review(n, 1, t0); assert.strictEqual(n.lapses, 1);          // 一度見たのに思い出せない
-  n = C.review(n, 1, t0); assert.strictEqual(n.lapses, 2); assert(n.ease < 2.5);
+  n = C.review(n, 1, t0); assert.strictEqual(n.lapses, 2); assert(n.d > 5);
   assert(C.review(n, 4, t0).ivl < 4);                               // 何度も間違えた語は「簡単」でも4日より短い
 });
 test('完全習得は両方向で21日以上', function () {
@@ -123,5 +123,55 @@ test('遅れの取り戻し: 予定より遅れた分を約5学習日(1週間)�
   assert.strictEqual(b.behind, 80); assert.strictEqual(b.n, 33);
   var c = C.newPerDay(Object.assign({ introduced: 0, doneDays: 30, remainDays: 90 }, o));      // 大きく遅れても上限 35語
   assert.strictEqual(c.n, 35);
+});
+test('忘却曲線: 安定度の日数で90%、時間とともに下がり、思い出すたびにゆるやかになる', function () {
+  assert(Math.abs(C.retr(10, 10) - 0.9) < 1e-6); assert(C.retr(1, 5) > C.retr(3, 5)); assert(C.retr(3, 10) > C.retr(3, 5));
+  var t = t0, c = C.newCard('w:a:r', 'r', t), iv = [];
+  c = C.review(c, 1, t); t = c.due; c = C.review(c, 3, t); t = c.due; c = C.review(c, 3, t);
+  assert.strictEqual(c.ivl, 1);   // 覚えた語は必ず翌日に1回目の復習
+  for (var i = 0; i < 6; i++) { var s0 = c.s; t = c.due; c = C.review(c, 3, t); assert(c.s > s0); iv.push(c.ivl); }
+  for (i = 1; i < iv.length; i++) assert(iv[i] >= iv[i - 1], iv); assert(iv[5] <= C.MAX_IVL);
+  var a = { id: 'x', state: 'review', ivl: 10, s: 10, d: 5, reps: 4, lapses: 0, step: 0, last: t0 - 10 * D, due: t0 };
+  assert(C.review(a, 3, t0 + 5 * D).s > C.review(a, 3, t0 - 5 * D).s);   // 忘れかけた頃に思い出すほど強くなる
+});
+test('その日の確認: 言えたら予定は変えない、忘れていたら学び直し', function () {
+  var c = { id: 'x', state: 'review', ivl: 1, s: 1, d: 6, reps: 3, lapses: 0, step: 0, last: t0, due: t0 + D };
+  var a = C.review(c, 3, t0 + 6 * 3600000); assert.strictEqual(a.due, c.due); assert.strictEqual(a.ivl, 1);
+  assert.strictEqual(C.review(c, 1, t0 + 6 * 3600000).state, 'relearning');
+});
+test('以前の記録を引き継げる / 学習中のまま日をまたいで言えたら卒業', function () {
+  var o = C.review({ id: 'x', state: 'review', ivl: 12.4, ease: 2.2, reps: 5, lapses: 0, step: 0, last: t0 - 12 * D, due: t0 }, 3, t0);
+  assert(o.ivl > 12 && o.ivl <= 38 && o.s > 12, JSON.stringify(o));
+  var l = C.review({ id: 'x', state: 'learning', ivl: 0, ease: 2.5, reps: 1, lapses: 0, step: 0, last: t0 - D, due: t0 - D }, 3, t0);
+  assert.strictEqual(l.state, 'review');
+});
+test('自分の忘れやすさ: 予測より忘れていれば間隔を短く、記録が少ないうちは変えない', function () {
+  assert.strictEqual(C.personalFactor(20, 5, 18), 1); assert(Math.abs(C.personalFactor(300, 270, 270) - 1) < 0.01);
+  assert(C.personalFactor(300, 230, 270) < 0.7); assert(C.personalFactor(300, 290, 270) > 1); assert(C.personalFactor(3000, 0, 2700) >= 0.6);
+});
+test('効率: 日→英で言えたら英→日も先へ、枚数の少ない学習日へならす', function () {
+  var r = { id: 'a:r', state: 'review', ivl: 6, s: 6, d: 5, reps: 4, lapses: 0, step: 0, last: t0 - 5 * D, due: t0 + D };
+  var c = C.creditRecognition(r, t0); assert(c.due > r.due && c.reps === 4);
+  assert.strictEqual(C.creditRecognition(Object.assign({}, r, { last: t0 }), t0), null);
+  assert.strictEqual(C.creditRecognition(Object.assign({}, r, { state: 'relearning' }), t0), null); assert.strictEqual(C.creditRecognition(null, t0), null);
+  var x = { state: 'review', ivl: 10, last: t0, due: t0 + 10 * D }, day = function (k) { return C.startOfDay(t0 + k * D); }, cnt = {};   // 12/1(火) + 10日 = 12/11(金)
+  cnt[day(10)] = 50; cnt[day(9)] = 5;
+  assert.strictEqual(C.startOfDay(C.spreadDue(x, [0, 6], cnt).due), day(9));
+  for (var i = 3; i < 60; i++) { var y = C.spreadDue({ state: 'review', ivl: i, last: t0, due: t0 + i * D }, [0, 6], {}); assert(!C.isOff(y.due, [0, 6]) && Math.abs(y.due - t0 - i * D) <= 4 * D); }
+  assert.strictEqual(C.startOfDay(C.spreadDue({ state: 'review', ivl: 1, last: t0, due: t0 + D }, [0, 6], {}).due), day(1));   // 翌日の復習は動かさない
+});
+test('瞬間英作文: 初見で言えた文は10分後を省き、使える型は後回し', function () {
+  var c = C.newCard('s:1', 's', t0);
+  assert.strictEqual(C.review(c, 3, t0).ivl, 1); assert.strictEqual(C.review(c, 4, t0).ivl, 4);
+  assert.strictEqual(C.review(c, 1, t0).state, 'learning'); assert.strictEqual(C.review(c, 2, t0).state, 'learning');
+  assert.strictEqual(C.review(C.newCard('w', 'r', t0), 3, t0).state, 'learning');   // 単語は今までどおり10分後に確認
+  var ss = [1, 1, 1, 1, 1, 1, 2, 2, 3].map(function (g, i) { return { id: 'x' + i, g: g }; }), k = {};
+  assert.strictEqual(C.pickSentence(ss, k, 2).id, 'x0');
+  for (var i = 0; i < 4; i++) k['x' + i] = { reps: 1, f: 3, b: i };
+  assert.strictEqual(C.pickSentence(ss, k, 2).id, 'x6');              // 型1は使える → 型2へ
+  k.x3.f = 1; assert.strictEqual(C.pickSentence(ss, k, 2).id, 'x4'); k.x3.f = 3;
+  k.x6 = { reps: 1, f: 1, b: 9 }; k.x7 = { reps: 1, f: 1, b: 9 };
+  assert.strictEqual(C.pickSentence(ss, k, 2).id, 'x4');              // ほかが終われば残りも出す
+  k.x4 = { reps: 1, f: 3, b: 10 }; k.x5 = { reps: 1, f: 3, b: 11 }; assert.strictEqual(C.pickSentence(ss, k, 2), null);
 });
 console.log(n + ' tests passed');
