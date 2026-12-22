@@ -107,6 +107,13 @@ class BuildTest(unittest.TestCase):
         old = [dict(a, t=ts(20, 1)) for a in self.ART]
         self.assertEqual(self._build(world(), arts=old)["causes"]["chip"], [])
 
+    def test_policy_words_are_not_price_moves(self):
+        """「利上げ」「値下げ」「売り上げ」は値動きの言葉ではない(12/22 の本番で「日銀利上げ」を値上がりと数えた)"""
+        for w in ("日銀利上げを注視", "メモリー値上げへ", "半導体の売り上げ増"):
+            self.assertFalse(M._UP.search(w), w)
+        self.assertFalse(M._DOWN.search("FRBの利下げ観測"))
+        self.assertTrue(M._UP.search("上げ幅を拡大") and M._DOWN.search("下げ幅を拡大"))
+
     def test_topics(self):
         for q, t in (("なぜ夜間取引で半導体が下落しているのか", "chip"), ("日経平均はなぜ下がった", "jp"), ("米国株の先物が安い理由", "us"), ("金利の上昇", "rates"), ("円安の理由", "fx")):
             self.assertEqual(M.topic_of(q)[0], t)
