@@ -160,4 +160,18 @@ test('効率: 日→英で言えたら英→日も先へ、枚数の少ない学
   for (var i = 3; i < 60; i++) { var y = C.spreadDue({ state: 'review', ivl: i, last: t0, due: t0 + i * D }, [0, 6], {}); assert(!C.isOff(y.due, [0, 6]) && Math.abs(y.due - t0 - i * D) <= 4 * D); }
   assert.strictEqual(C.startOfDay(C.spreadDue({ state: 'review', ivl: 1, last: t0, due: t0 + D }, [0, 6], {}).due), day(1));   // 翌日の復習は動かさない
 });
+test('瞬間英作文: 初見で言えた文は10分後を省き、使える型は後回し', function () {
+  var c = C.newCard('s:1', 's', t0);
+  assert.strictEqual(C.review(c, 3, t0).ivl, 1); assert.strictEqual(C.review(c, 4, t0).ivl, 4);
+  assert.strictEqual(C.review(c, 1, t0).state, 'learning'); assert.strictEqual(C.review(c, 2, t0).state, 'learning');
+  assert.strictEqual(C.review(C.newCard('w', 'r', t0), 3, t0).state, 'learning');   // 単語は今までどおり10分後に確認
+  var ss = [1, 1, 1, 1, 1, 1, 2, 2, 3].map(function (g, i) { return { id: 'x' + i, g: g }; }), k = {};
+  assert.strictEqual(C.pickSentence(ss, k, 2).id, 'x0');
+  for (var i = 0; i < 4; i++) k['x' + i] = { reps: 1, f: 3, b: i };
+  assert.strictEqual(C.pickSentence(ss, k, 2).id, 'x6');              // 型1は使える → 型2へ
+  k.x3.f = 1; assert.strictEqual(C.pickSentence(ss, k, 2).id, 'x4'); k.x3.f = 3;
+  k.x6 = { reps: 1, f: 1, b: 9 }; k.x7 = { reps: 1, f: 1, b: 9 };
+  assert.strictEqual(C.pickSentence(ss, k, 2).id, 'x4');              // ほかが終われば残りも出す
+  k.x4 = { reps: 1, f: 3, b: 10 }; k.x5 = { reps: 1, f: 3, b: 11 }; assert.strictEqual(C.pickSentence(ss, k, 2), null);
+});
 console.log(n + ' tests passed');
