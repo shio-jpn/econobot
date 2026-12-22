@@ -234,7 +234,10 @@ def basis(cause, att, market=None):
     for th in (att.get("themes") or []) + (att.get("rest") or []):
         rx = _JA[th["id"]]
         w = 2 if th["id"] == "ai" else 5   # 「AI」「半導体」はほとんどの主因に出るので、ほかのテーマの言葉を重くみる
-        pt = w * (3 * len(set(rx.findall(title))) + len(set(rx.findall(body))))
+        nt, nb = len(set(rx.findall(title))), len(set(rx.findall(body)))
+        if not nt and nb < 2:   # 説明に1語出ただけのテーマは付けない(2026-12-23: 自動車・不動産の主因に、「資金」の1語で「信用・資金繰り」が付いた)
+            continue
+        pt = w * (3 * nt + nb)
         if pt and (best is None or pt > best[0]):
             best = (pt, th)
     if not best:

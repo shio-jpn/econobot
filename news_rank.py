@@ -451,7 +451,7 @@ _NOT_MKT = re.compile(r"\bNasdaq(?:'s|’s)? (?:CEO|chief|Inc|exchange|listing|d
                       r"crypto|bitcoin|private|bond|credit|banks?|bankers?|lawyers?)\b",
                       re.IGNORECASE)
 # 2026-12-22 「GM Stock Surges, Anthropic Falls After Nasdaq-100 Inclusion」は指数への採用と個別株の話(ニュース欄の1本目になった)
-_INCLUSION = re.compile(r"\b(?:Nasdaq(?:[- ]100)?|S&P(?: 500)?|Dow|Nikkei(?: 225)?)(?: index)? (?:inclusion|debut|addition|entry|removal|reshuffle|rebalanc\w+)\b|"
+_INCLUSION = re.compile(r"\b(?:Nasdaq(?:[- ]100)?|S&P(?: 500)?|Dow|Nikkei(?: 225)?)(?: index)?[- ](?:inclusion|debut|addition|entry|removal|reshuffle|rebalanc\w+)\b|"
                         r"\bfirst day (?:in|on)(?: the)? (?:Nasdaq|S&P|Dow)\b|^(?:ドイツ|欧州|英国|フランス|中国|香港|韓国|台湾|インド)株|"
                         r"\b(?:join(?:s|ed|ing)?|added to|enter(?:s|ed|ing)?|inclusion in|removed from|dropped from)(?: the)? (?:Nasdaq|S&P|Dow|Nikkei)\b|"
                         r"(?:日経平均|ナスダック100|TOPIX|S&P ?500)[^、。]{0,6}(?:採用|除外|入り|入れ替え)", re.IGNORECASE)
@@ -604,8 +604,17 @@ _SOFT = re.compile(
 )
 
 
+_RATING = re.compile(r"\b(?:up|down)grade[sd]?\b|格上げ|格下げ", re.IGNORECASE)
+_CHARITY = re.compile(r"\bdonat\w+|\bfor (?:children|kids)\b|\bcharit\w+|寄付", re.IGNORECASE)   # 2026-12-23 「SpaceX shares arrive in millions of Trump Accounts for children」
+
+
 def is_soft(a):
-    return bool(_SOFT.search(str(a.get("title") or "")))
+    """見方・特集の記事か。市場全体の記事に出てくる「格下げ」は値動きの理由なので外さない
+    (2026-12-23: ロイターの総括「S&P 500, Nasdaq end lower on chip-export curbs, Nvidia downgrade」を外し、個別株の記事が先頭になった)"""
+    t = str(a.get("title") or "")
+    if is_market_wide(a):
+        t = _RATING.sub(" ", t)
+    return bool(_SOFT.search(t) or _CHARITY.search(t))
 
 
 KEY_MIN = 5.0     # 「重要な出来事」に入れる点の下限

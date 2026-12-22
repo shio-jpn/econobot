@@ -2214,6 +2214,9 @@ def parse_summary(raw, econ_articles, trade_date=None, series=None):
             continue
         if not re.search(r"[ぁ-んァ-ヶ一-龠]", ja) or _nums_problem(ja, [1], [_spell_scale(econ_articles[n - 1])]):
             continue   # 日本語でない・見出しに無い数字を足した訳は使わない
+        if _lost_name(econ_articles[n - 1].get("title"), ja):
+            print(f"    [訳] 会社名が抜けた訳を使わない: {ja}")
+            continue
         titles[n] = ja
     print(f"  見出しの日本語訳: AI出力{len(data.get('titles_ja') or [])}件 → 照合通過{len(titles)}件")
 
@@ -3622,6 +3625,18 @@ def _per_source(articles, n, cap=8):
         if len(out) >= n:
             break
     return out
+
+
+_COMPANY_JA = {"Anthropic": "アンソロピック", "OpenAI": "オープンAI", "SpaceX": "スペースX", "Nvidia": "エヌビディア", "Apple": "アップル", "Microsoft": "マイクロソフト",
+               "Amazon": "アマゾン", "Alphabet": "アルファベット", "Google": "グーグル", "Meta": "メタ", "Tesla": "テスラ", "Broadcom": "ブロードコム",
+               "Micron": "マイクロン", "Intel": "インテル", "Oracle": "オラクル", "Palantir": "パランティア"}
+
+
+def _lost_name(title, ja):
+    """見出しの先頭の会社名が、訳のどこにも無いか(2026-12-23 「Anthropic’s Nasdaq-Inclusion Rout …」が「AI関連株、…」と訳され、業種全体の話に読めた)"""
+    m = re.match(r"\W*([A-Za-z]+)", str(title or ""))
+    k = m.group(1) if m else ""
+    return k in _COMPANY_JA and _COMPANY_JA[k] not in ja and k.lower() not in ja.lower()
 
 
 def _bigrams(t):
