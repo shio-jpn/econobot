@@ -65,58 +65,94 @@
   function exPlain(en) { return exParts(en).map(function (p) { return p.t; }).join(''); }
   function exAnswer(en) { return exParts(en).filter(function (p) { return p.hit; }).map(function (p) { return p.t; }).join(' '); }
 
-  /* ---------- 2. 間隔反復 ----------
+  /* ---------- 2. 間隔反復(忘却曲線にもとづく) ----------
      grade: 1=もう一度(忘れた) 2=難しい 3=できた 4=簡単
-     学習中(learning)は 1分→10分 の短い間隔で、翌日へ卒業。復習(review)は 間隔×ease で伸ばす。
-     忘れたら学習中に戻し、ease を下げる(苦手な語ほど頻繁に出る)。
+     カードごとに記憶の状態を2つ持つ。
+       s = 安定度(日): 思い出せる確率が 90% に下がるまでの日数。大きいほど忘却曲線がゆるやか
+       d = 難しさ(1〜10)
+     t日後に思い出せる確率は R = (1 + 19/81 × t/s)^-0.5 (エビングハウスの忘却曲線を、多数の復習記録に合わせた式。FSRS-5 の公開されている式と既定値)。
+     R が 90% に下がる頃に復習を出す。忘れかけた頃に思い出せた時ほど s が大きく伸び、忘れると s は大きく下がる。
+     学習中(learning)は 1分→10分。初めて覚えた語は、忘却が最も速い時期なので必ず翌日に1回目の復習を入れる。
      さらに、間違えた回数(lapses)が多い語ほど、次の復習までの間隔を短くする(missFactor)。
        0回 ×1.0 / 1回 ×0.8 / 2回 ×0.67 / 3回 ×0.57 / 4回 ×0.5 … 下限 ×0.4
      初めて見た時(その向きで1回目)の「もう一度」は間違いに数えない(知らなくて当然のため)。 */
   function missFactor(n) { return n > 0 ? Math.max(0.4, 1 / (1 + 0.25 * n)) : 1; }
   var STEPS = [1, 10];                 // 分
   var MASTER_DAYS = 21;                // 両方向で 21日以上の間隔に到達 = 完全習得(3週間あけても思い出せる)
+  var MAX_IVL = 90;                    // 半年の計画の中で、覚えた語も必ずもう一度確かめる
+  var FW = [0.40255, 1.18385, 3.173, 15.69105, 7.1949, 0.5345, 1.4604, 0.0046, 1.54575, 0.1192, 1.01925, 1.9395, 0.11, 0.29605, 2.2698, 0.2315, 2.9898, 0.51655, 0.6621];
+  function clamp(x, lo, hi) { return Math.max(lo, Math.min(hi, x)); }
+  function retr(days, s) { return Math.pow(1 + 19 / 81 * Math.max(0, days) / Math.max(0.1, s), -0.5); }
+  function d0(g) { return clamp(FW[4] - Math.exp(FW[5] * (g - 1)) + 1, 1, 10); }
+  function memOf(card) {               // 以前の方式(間隔 × ease)の記録は、間隔 = 安定度 とみなして引き継ぐ
+    if (card.s > 0) return { s: card.s, d: card.d };
+    if (!card.reps) return null;
+    return { s: Math.max(0.5, card.ivl || 0.5), d: clamp(5 + (2.5 - (card.ease || 2.5)) * 4, 1, 10) };
+  }
+  function recallNow(card, now) {      // 今、思い出せる見込み(0〜1)
+    var m = memOf(card); if (!m) return 0;
+    return retr((now - (card.last || now)) / DAY, m.s);
+  }
+  function nextMem(m, g, days) {
+    if (!m) return { s: FW[g - 1], d: d0(g) };
+    var R = retr(days, m.s), s;
+    if (days < 0.5) s = m.s * Math.exp(FW[17] * (g - 3 + FW[18]));       // 同じ日のうちの復習: 効果は小さい
+    else if (g === 1) s = Math.min(m.s, FW[11] * Math.pow(m.d, -FW[12]) * (Math.pow(m.s + 1, FW[13]) - 1) * Math.exp(FW[14] * (1 - R)));
+    else s = m.s * (1 + Math.exp(FW[8]) * (11 - m.d) * Math.pow(m.s, -FW[9]) * (Math.exp(FW[10] * (1 - R)) - 1) * (g === 2 ? FW[15] : g === 4 ? FW[16] : 1));
+    var d = m.d - FW[6] * (g - 3) * (10 - m.d) / 9;
+    return { s: clamp(s, 0.1, 3650), d: clamp(FW[7] * d0(4) + (1 - FW[7]) * d, 1, 10) };
+  }
   function newCard(id, dir, now) {
     return { id: id, dir: dir, state: 'new', step: 0, ivl: 0, ease: 2.5, due: now || 0, reps: 0, lapses: 0, last: 0 };
   }
-  function review(card, grade, now) {
-    var c = Object.assign({}, card);
-    c.reps++; c.last = now;
-    if (c.state === 'new' || c.state === 'learning' || c.state === 'relearning') {
+  function review(card, grade, now, k) {   // k: 自分の忘れやすさによる間隔の倍率(personalFactor)。省略時 1
+    var c = Object.assign({}, card), rev = card.state === 'review';
+    var days = card.last ? Math.max(0, (now - card.last) / DAY) : rev ? card.ivl : 0;
+    var m = nextMem(memOf(card), grade, days);
+    c.s = m.s; c.d = m.d; c.reps++; c.last = now; k = k || 1;
+    if (!rev) {
       if (grade === 1) {
-        if (c.state !== 'new' && c.reps > 1) { c.lapses = (c.lapses || 0) + 1; c.ease = Math.max(1.3, c.ease - 0.1); }   // 一度見たのに思い出せなかった
+        if (c.state !== 'new' && c.reps > 1) c.lapses = (c.lapses || 0) + 1;   // 一度見たのに思い出せなかった
         c.step = 0; c.due = now + STEPS[0] * 60000; if (c.state === 'new') c.state = 'learning'; return c;
       }
-      var f = missFactor(c.lapses);
-      if (grade === 4) { c.ivl = c.state === 'relearning' ? Math.max(2, Math.round(c.ivl * 1.5 * f)) : Math.max(1, Math.round(4 * f)); c.state = 'review'; c.due = now + c.ivl * DAY; return c; }
+      var f = missFactor(c.lapses) * k;
       if (grade === 2) { c.due = now + STEPS[Math.min(c.step, STEPS.length - 1)] * 60000 * 1.5; if (c.state === 'new') c.state = 'learning'; return c; }
       c.step++;
-      if (c.step >= STEPS.length) {
-        var wasRe = c.state === 'relearning';
-        c.state = 'review'; c.ivl = wasRe ? Math.max(1, Math.round(c.ivl)) : 1; c.due = now + c.ivl * DAY;
-      } else { c.state = c.state === 'new' ? 'learning' : c.state; c.due = now + STEPS[c.step] * 60000; }
+      // 卒業: 10分後も言えた時、簡単だった時、または前に見てから半日以上たっても言えた時
+      if (grade === 4 || c.step >= STEPS.length || (card.reps > 0 && days >= 0.5)) {
+        var top = grade === 4 ? 4 : c.state === 'relearning' || days >= 0.5 ? 3 : 1;   // 覚えたての語は長くあけない(翌日に確認)
+        c.state = 'review'; c.ivl = clamp(Math.round(c.s * f), 1, top); c.due = now + c.ivl * DAY;
+      } else { if (c.state === 'new') c.state = 'learning'; c.due = now + STEPS[c.step] * 60000; }
       return c;
     }
-    // review
-    var overdue = Math.max(0, (now - card.due) / DAY);
     if (grade === 1) {
-      c.lapses = (c.lapses || 0) + 1; c.ease = Math.max(1.3, c.ease - 0.2); c.ivl = Math.max(1, c.ivl * 0.3 * missFactor(c.lapses));
+      c.lapses = (c.lapses || 0) + 1; c.ivl = Math.max(1, Math.round(c.s));
       c.state = 'relearning'; c.step = 0; c.due = now + STEPS[0] * 60000; return c;
     }
-    var mf = missFactor(c.lapses);   // 間違えた回数が多い語ほど、伸ばす幅を小さくする
-    if (grade === 2) { c.ease = Math.max(1.3, c.ease - 0.15); c.ivl = Math.max(1, Math.max(c.ivl + 1, c.ivl * 1.2) * mf); }
-    if (grade === 3) { c.ivl = Math.max(c.ivl + 1, (c.ivl + overdue / 2) * c.ease * mf); }
-    if (grade === 4) { c.ease += 0.15; c.ivl = Math.max(c.ivl + 2, (c.ivl + overdue) * c.ease * 1.3 * mf); }
-    c.ivl = Math.min(c.ivl, 365);
-    c.due = now + Math.round(c.ivl) * DAY;
+    // その日のうちの確認(寝る前の復習)で言えた時は、次の予定を変えない
+    if (card.last && startOfDay(card.last) === startOfDay(now)) return c;
+    var want = c.s * missFactor(c.lapses) * k, lo = card.ivl + (grade === 2 ? 0 : grade === 3 ? 1 : 2), hi = card.ivl * (grade === 2 ? 1.2 : grade === 3 ? 3 : 4);
+    if (grade === 2) lo = Math.max(1, card.ivl * missFactor(c.lapses));   // 難しい: ほとんど伸ばさない
+    // 予定より遅れて復習したのに言えた時は、あいた日数を基準にしてよい
+    if (grade > 2 && days > card.ivl) hi = Math.max(hi, days * 2);
+    c.ivl = Math.min(MAX_IVL, Math.round(clamp(want, lo, Math.max(lo, hi))));
+    c.due = now + c.ivl * DAY;
     return c;
+  }
+  /* 自分の忘れやすさ: 実際に思い出せた割合を、忘却曲線の予測と比べ、間隔の倍率を決める。
+     n: 復習した枚数 / ok: 思い出せた枚数 / pred: 予測した確率の合計。記録が少ないうちは 1 に近づける */
+  function personalFactor(n, ok, pred) {
+    if (!n || n < 50) return 1;
+    var p = clamp((pred + 45) / (n + 50), 0.5, 0.98), a = clamp((ok + 50 * p) / (n + 50), 0.5, 0.98);
+    return clamp((Math.pow(p, -2) - 1) / (Math.pow(a, -2) - 1), 0.6, 1.2);
   }
   function markKnown(card, now) {      // 「もう知っている」: いきなり4日後の確認へ。そこで言えなければ通常の学習に戻る
     var c = Object.assign({}, card);
-    c.state = 'review'; c.ivl = 4; c.due = now + 4 * DAY; c.reps++; c.last = now; c.known = true;
+    c.state = 'review'; c.ivl = 4; c.due = now + 4 * DAY; c.reps++; c.last = now; c.known = true; c.s = 8; c.d = 4;
     return c;
   }
-  function preview(card, now) {        // 各ボタンを押した時の次回(ボタンに「10分」「3日」と出す)
-    return [1, 2, 3, 4].map(function (g) { return review(card, g, now).due - now; });
+  function preview(card, now, k) {      // 各ボタンを押した時の次回(ボタンに「10分」「3日」と出す)
+    return [1, 2, 3, 4].map(function (g) { return Math.max(0, review(card, g, now, k).due - now); });
   }
   function fmtIvl(ms) {
     var m = ms / 60000;
@@ -279,7 +315,7 @@
 
   var api = { DAY: DAY, STEPS: STEPS, MASTER_DAYS: MASTER_DAYS, PLAN: PLAN, PHASES: PHASES,
     parseWords: parseWords, parseCsv: parseCsv, judgeWord: judgeWord, carryGrade: carryGrade, parseSentences: parseSentences, parseExamples: parseExamples, exParts: exParts, exPlain: exPlain, exAnswer: exAnswer,
-    newCard: newCard, review: review, missFactor: missFactor, markKnown: markKnown, preview: preview, fmtIvl: fmtIvl, wordLevel: wordLevel,
+    newCard: newCard, review: review, missFactor: missFactor, retr: retr, recallNow: recallNow, personalFactor: personalFactor, MAX_IVL: MAX_IVL, markKnown: markKnown, preview: preview, fmtIvl: fmtIvl, wordLevel: wordLevel,
     dayIndex: dayIndex, startOfDay: startOfDay, isOff: isOff, studyDays: studyDays, adjustDue: adjustDue, newPerDay: newPerDay, estimateReviews: estimateReviews, phaseOf: phaseOf,
     tokens: tokens, diffWords: diffWords, bestMatch: bestMatch, gradeFromScore: gradeFromScore };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Core = api;
