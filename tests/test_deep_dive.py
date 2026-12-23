@@ -819,6 +819,30 @@ class VerifyTest(unittest.TestCase):
         self.assertEqual(c["check"]["verdict"], "データと食い違い")   # 改訂の後も直っていなければ、そう記録する
         self.assertTrue(c["check"]["notes"])
 
+    def test_policy_stance_and_streak(self):
+        """12/24: 利上げの2週間後、利回りも上がっているのに米国株高を「利下げ期待」と書いた。12/23夕方: 2日続落を「4営業日連続の続落」と書いた"""
+        import verify as V
+        from datetime import date
+        feat = {"^TNX": {"date": "2026-12-23", "c1": 1.7, "c5": 13.3, "sd": 5.6}, "^N225": {"recent": [["a", 1.58], ["b", -0.64], ["c", -1.39]]}}
+        hike = {"lo": 4.0, "hi": 4.25, "changed": "2026-12-10", "delta": 0.25}
+        self.addCleanup(lambda: (V.POLICY.clear(), V.STREAK.clear()))
+        V.set_context(feat, hike, date(2026, 12, 24))
+        bad = "インフレ指標の落ち着きを受けてFRBの利下げ期待が強まった"
+        self.assertTrue(V.cut_conflict(bad))
+        for ok in ("FRBの利下げ期待が後退し、長期金利が上昇した", "原油安で追加の利上げへの警戒が和らいだ", "需給の緩和観測が意識された"):
+            self.assertFalse(V.cut_conflict(ok), ok)
+        self.assertEqual([f["where"] for f in V.check_policy({"us": {"summary": bad + "。"}})], ["米国の要約"])
+        dropped = []
+        self.assertEqual(dd.scrub(bad + "。エヌビディアが反発した。", set(), dropped), "エヌビディアが反発した。")
+        self.assertEqual(len(dropped), 1)
+        self.assertIn("利上げの局面", dd.facts(feat | {"^N225": {"date": "2026-12-23", "c1": -1.39}}))
+        self.assertEqual(V.fix_streak("米国株安を受け、日経平均は4営業日連続の続落となった。"), "米国株安を受け、日経平均は2日続落となった。")
+        self.assertEqual(V.fix_streak("日経平均は下げ、S&P 500は5日続落した"), "日経平均は下げ、S&P 500は5日続落した")
+        V.set_context({"^TNX": {"c1": -9, "c5": -20, "sd": 5.6}}, hike, date(2026, 12, 24))
+        self.assertFalse(V.cut_conflict(bad))   # 利回りが実際に下がっていれば、市場の期待として書いてよい
+        V.set_context(feat, dict(hike, delta=-0.25), date(2026, 12, 24))
+        self.assertFalse(V.cut_conflict(bad))
+
     def test_prior_us_sector_direction(self):
         """12/23: 日本の要約に、前の米国(-0.99%)の「半導体関連の堅調さ」と書いた"""
         import verify as V
