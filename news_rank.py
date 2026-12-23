@@ -605,7 +605,7 @@ _SOFT = re.compile(
 
 
 _RATING = re.compile(r"\b(?:up|down)grade[sd]?\b|格上げ|格下げ", re.IGNORECASE)
-_CHARITY = re.compile(r"\bdonat\w+|\bfor (?:children|kids)\b|\bcharit\w+|寄付", re.IGNORECASE)   # 2026-12-23 「SpaceX shares arrive in millions of Trump Accounts for children」
+_CHARITY = re.compile(r"\bchristmas tree\b|\bstock markets? (?:open|closed?|hours|closes? early)\b.*(?:\?|christmas|holiday|thanksgiving|new year)|\b(?:is|are|does|will) the (?:stock )?markets? (?:open|closed?)\b|\bdonat\w+|\bfor (?:children|kids)\b|\bcharit\w+|寄付", re.IGNORECASE)   # 2026-12-23 「SpaceX shares arrive in millions of Trump Accounts for children」
 
 
 def is_soft(a):

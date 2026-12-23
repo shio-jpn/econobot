@@ -226,3 +226,91 @@ def issues(flags):
     """改訂に渡す形(査読の指摘と同じ形)"""
     return [{"where": f["where"], "problem": f"「{f['text']}」は{f['claim']}と読めるが、データは {f['data']}(逆の向き)",
              "fix": "データの向きに合わせて書き直す。期間(1日・5日)を書き分け、裏付けの無い要因は重みを下げるか外す"} for f in flags]
+
+
+# ---- 政策金利の向きと、連続記録(2026-12-24) ----
+# 12/24の朝、12/10に利上げしたばかりで10年債利回りも5日で+13bpなのに、米国株高の主因を「利下げ期待」と書いた。
+# 政策金利は画面の表に出すだけで、AIに渡していなかった。夕方には、2日続落の日経平均を「4営業日連続の続落」と書いた
+POLICY = {}       # {"last": 利上げ/利下げ, "date": 日付, "lo", "hi", "yield_down": 米国債の利回りが下がっているか, "note": AIに渡す文}
+STREAK = {}       # {"n": 日経平均が同じ向きに続いた日数, "dir": +1/-1}
+POLICY_DAYS = 120   # 最後の変更からこの日数の間は、その向きの局面とみなす
+_CUT = re.compile(r"利下げ(?:への|の)?(?:強い|早い)?(?:期待|観測|思惑)|早期(?:の)?利下げ|金融(?:環境の)?緩和(?:への|の)?(?:期待|観測|思惑)|金融緩和や利下げ")
+_CUT_OK = re.compile(r"後退|遠の|遅|弱ま|しぼ|薄れ|消え|剥落|不透明|低下させ|可能性を低|時期尚早|できな|ではな|無い|ない|場合|すれば|なれば|もし|予測|予想")
+
+
+def set_context(feat, policy, today):
+    """その日の政策金利(econobot.policy_rate_info)と値動きを覚える"""
+    POLICY.clear()
+    STREAK.clear()
+    if policy and policy.get("changed") and policy.get("delta"):
+        from datetime import date
+        d = date.fromisoformat(str(policy["changed"])[:10])
+        if 0 <= (today - d).days <= POLICY_DAYS:
+            word = "利上げ" if policy["delta"] > 0 else "利下げ"
+            down = any(move(feat, s, h)[0] == -1 for s in ("^TNX", "^FVX") for h in (1, 5))
+            y = "、".join(t for t in (move(feat, "^TNX", h)[1] for h in (1, 5)) if t)
+            note = (f"■米国の政策金利: {policy['lo']:.2f}〜{policy['hi']:.2f}%。最後の変更は{d.isoformat()}の{word}({policy['delta']:+.2f}ポイント)。"
+                    + (f"米10年債利回りは {y}。" if y else ""))
+            if word == "利上げ":
+                note += ("FRBは利上げの局面にある。「利下げ期待・緩和期待で上昇」とは、ニュースの本文がそう書いていて、かつ利回りが下がっている時だけ書く。"
+                         "物価の鈍化は「追加の利上げへの警戒が和らぐ」かどうかで考え、前月比と前年比、総合とコアを区別する")
+            POLICY.update({"last": word, "date": d.isoformat(), "yield_down": down, "note": note})
+    rec = [x[1] for x in (feat.get("^N225") or {}).get("recent") or [] if isinstance(x[1], (int, float))]
+    if rec and rec[-1]:
+        sg, n = (1 if rec[-1] > 0 else -1), 0
+        for c in reversed(rec):
+            if c * sg <= 0:
+                break
+            n += 1
+        if n < len(rec):   # 手元の日数すべてが同じ向きの時は、何日続いたか分からない
+            STREAK.update({"n": n, "dir": sg})
+
+
+def cut_conflict(sentence):
+    """利上げの局面で利回りも下がっていないのに、利下げ・緩和の期待を理由に書いた文か"""
+    if POLICY.get("last") != "利上げ" or POLICY.get("yield_down"):
+        return False
+    m = _CUT.search(sentence or "")
+    return bool(m) and not _CUT_OK.search(sentence[m.end():m.end() + 24]) and not re.search(r"もし|仮に|日銀|日本銀行", sentence[:m.start()])
+
+
+def check_policy(chief):
+    """チーフの案の、政策金利の向きと合わない記述(改訂に渡す)"""
+    c = chief if isinstance(chief, dict) else {}
+    rows = [("見出し", c.get("headline"))]
+    for m, nm in (("us", "米国"), ("jp", "日本")):
+        rows.append((f"{nm}の要約", (c.get(m) or {}).get("summary")))
+    for m, i, x in _causes(c):
+        rows.append((f"{'米国' if m == 'us' else '日本'}の主因{i + 1}「{x.get('title', '')}」", "。".join(
+            [x.get("title") or "", x.get("explain") or ""] + [s.get("text") or "" for s in (x.get("chain") or []) if isinstance(s, dict)])))
+    rows += [("根本の原因", (c.get("root_cause") or {}).get("summary")), ("短期の見通し", c.get("outlook_short"))]
+    out = []
+    for where, t in rows:
+        bad = next((s for s in re.split(r"。", t or "") if cut_conflict(s)), None)
+        if bad:
+            out.append({"where": where, "claim": "利下げ期待が株高の理由", "text": bad.strip()[:60],
+                        "data": f"FRBの最後の変更は{POLICY['date']}の利上げで、米国債の利回りも下がっていない"})
+    return out
+
+
+def fix_office(text):
+    """AIの古い知識による肩書きの誤り(2026-12-24「トランプ前大統領」)。任期は2029-01-20まで"""
+    from datetime import date
+    return (text or "").replace("トランプ前大統領", "トランプ大統領") if date.today() < date(2029, 1, 20) else (text or "")
+
+
+def fix_streak(sentence):
+    """日経平均の「N日続落・N日連続の下落」の日数を、実際の値動きに直す。向きが逆の時は触らない"""
+    if not STREAK:
+        return sentence
+    n, sg = STREAK["n"], STREAK["dir"]
+
+    def rep(m):
+        before = sentence[:m.start()]
+        i = max(before.rfind(w) for w in ("日経平均", "日本株", "東京株"))
+        if i < 0 or i < max(before.rfind(w) for w in ("S&P", "ナスダック", "ダウ", "米国株", "米株", "半導体株は", "TOPIX")):
+            return m.group(0)
+        if (1 if m.group(2) in ("続伸", "上昇") else -1) != sg or int(m.group(1)) == n:
+            return m.group(0)
+        return f"{n}日{'続伸' if sg > 0 else '続落'}" if n > 1 else ("上昇" if sg > 0 else "下落")
+    return re.sub(r"(\d+)(?:営業)?日(?:連続(?:の|で)?|続けて)?(続落|続伸|下落|上昇)", rep, sentence)

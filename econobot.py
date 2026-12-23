@@ -771,6 +771,7 @@ ECON_PROMPT = """あなたは米国経済ニュースの編集者です。読者
 
 下の【記事】は信頼できる報道機関(ロイター通信・ブルームバーグ・CNBC・BBC・日本経済新聞・NHK など)のニュースです。英語の記事と日本語の記事があります。要約はすべて日本語で書きます。各記事の先頭に[番号]、媒体名、米国東部時間の配信日と曜日が付いています。
 記事は取得の都合で1〜3日前のものが中心です。最新の終値の日は {last_trade_label} です。
+{policy_note}
 どの日の出来事を書いた記事かは、配信日ではなく記事の文から読み取ってください。
 
 指定したJSONの形だけを返してください。
@@ -781,6 +782,7 @@ ECON_PROMPT = """あなたは米国経済ニュースの編集者です。読者
 2. 金額は「$500 million」を「5億ドル」、「$1.2 trillion」を「1.2兆ドル」のように、億・兆の単位を1つだけ使って書いてかまいません(プログラムで元の数字と照合します)。「1兆2000億ドル」のように単位を重ねる書き方はしません。
 3. 途中で切れている数値(「51...」「7,8…」など)は使いません。
 4. 記者・専門家・媒体の意見や予想は、事実として書かず「〜との見方を(媒体名)が報じた」と、誰の見方かを書きます。
+- 法案は「提出・可決・成立」を区別します。議会で可決されても、大統領が署名するまでは「成立」と書きません。
 5. 理由・影響・見通しが記事に書かれていなければ、その欄は null にします。空欄があってかまいません。推測で埋める方が、読者を誤らせるので害が大きいためです。
 6. markets は、記事に指数などの値が書かれている時だけ作ります。その数値が書かれた英語の文を quote に一字一句そのまま写し、記事番号を source に入れます。quote に無い数値を value_text や change_value に入れません。値や変動率が記事に無ければ null にします。下落は change_value を負の数(例:-0.69)、上昇は正の数にします。
 
@@ -895,10 +897,33 @@ sources:記事番号。
 """
 
 
+_POLICY_NOW = {}   # 今の政策金利(build_outputs が要約の前に埋める)
+
+
+def _policy_note():
+    """要約に渡す政策金利の事実(2026-12-24: 渡していなかったため、利上げの2週間後に「利下げ観測につながり株価上昇」と書いた)"""
+    if not _POLICY_NOW.get("changed"):
+        return ""
+    note = f"事実の確認: {policy_rate_text(_POLICY_NOW)}。"
+    if _POLICY_NOW["delta"] > 0:
+        note += "FRBは利上げの局面です。記事がはっきり書いていない限り、「利下げ期待」「利下げ観測」を値動きの理由にしません。"
+    return note + "物価の指標は、前月比と前年比、総合とコアを区別して書きます。"
+
+
+def _cut_unsupported(text, srcs, articles):
+    """利上げの局面で「利下げ期待」を理由に書いているのに、出典の記事に利下げの話が無いか"""
+    if not _POLICY_NOW.get("changed") or _POLICY_NOW["delta"] <= 0:
+        return False
+    if not re.search(r"利下げ(?:への|の)?(?:期待|観測|思惑)|金融緩和(?:への|の)?(?:期待|観測)", text) or re.search(r"後退|遠の|弱ま|日銀", text):
+        return False
+    body = " ".join(f"{articles[n - 1].get('title')} {articles[n - 1].get('description')}" for n in srcs)
+    return not re.search(r"rate[- ]cuts?|cut(?:s|ting)? (?:interest )?rates|easing|利下げ|緩和", body, re.I)
+
+
 def summarize_with_gemini(econ_articles, last_trade_label="(取得できませんでした)"):
     """経済ニュースの要約(Gemini 1回)。返り値はGeminiの生テキスト(JSONのはず)"""
     prompt = ECON_PROMPT.format(numbered_news_text=_numbered(econ_articles),
-                                last_trade_label=last_trade_label, glossary_terms=GLOSSARY_TERMS)
+                                last_trade_label=last_trade_label, policy_note=_policy_note(), glossary_terms=GLOSSARY_TERMS)
     return _call_gemini(prompt, ECON_SCHEMA, "経済")
 
 
@@ -1057,6 +1082,34 @@ def _clean(v):
     return "" if _is_empty(v) else v
 
 
+def _fix_facts(text, srcs, articles):
+    """AIが取り違えやすい事実を出典と照らして直す(2026-12-24)。
+    ・「トランプ前大統領」 → 大統領
+    ・出典に成立・署名の話が無いのに「法案が成立」 → 可決(議会を通っただけの輸出規制法案を「成立」と書いた。大統領は拒否権を示唆していた)
+    ・総合の物価の数字を「コア」と書いた文は捨てる(記事は PCE 全体の予想 3.7%、要約は「コアPCEは3.7%上昇」)"""
+    if not text:
+        return text
+    import verify
+    text = verify.fix_office(text)
+    parts = [str(articles[n - 1].get(k) or "") for n in srcs for k in ("title", "description")]
+    body = " ".join(parts)
+    if not re.search(r"成立(?!なら|すれば|した場合)|署名|\bsign(?:s|ed)\b|\binto law\b|\benacted\b", body, re.I):
+        text = re.sub(r"(法案(?:が|の)?)成立(?!すれば|なら|した場合|する|を目指|の可能性|の見通し)", r"\1可決", text)
+    sents = [s for p in parts for s in re.split(r"(?<=[.。])\s*(?=[A-Z一-龠ぁ-んァ-ヶ]|$)", p) if s]
+    keep = []
+    for s in re.findall(r"[^。]*。|[^。]+$", text):
+        bad = False
+        if "コア" in s:
+            for v in re.findall(r"(\d+(?:\.\d+)?)[%%]", s):
+                hit = [x for x in sents if re.search(rf"(?<![\d.]){re.escape(v)}(?![\d.]*\d)", x)]
+                bad = bad or bool(hit) and not any(re.search(r"\bcore\b|コア", x, re.I) for x in hit)
+        if bad:
+            print(f"    [drop 文] 総合の数字をコアと書いた: {s[:40]}")
+        else:
+            keep.append(s)
+    return "".join(keep).strip()
+
+
 def _check_line(item, articles, opt=("why", "effect")):
     """1項目を検証する。ダメなら None(その項目だけ捨てる)。
     title と本文(what/body/text)の数字が出典に無ければ項目ごと捨て、why・effect だけが合わなければその欄だけ空にする"""
@@ -1070,6 +1123,9 @@ def _check_line(item, articles, opt=("why", "effect")):
     if not srcs:
         print(f"    [drop] 出典なし: {text[:30]}")
         return None
+    title, text = _fix_facts(title, srcs, articles), _fix_facts(text, srcs, articles)
+    if not text:
+        return None
     for s in (title, text):
         reason = _nums_problem(s, srcs, articles)
         if reason:
@@ -1081,11 +1137,14 @@ def _check_line(item, articles, opt=("why", "effect")):
     if "category" in item:
         out["category"] = item.get("category")
     for k in opt:
-        v = _strip_filler(_clean(item.get(k)))
+        v = _fix_facts(_strip_filler(_clean(item.get(k))), srcs, articles)
         if v:
             reason = _nums_problem(v, srcs, articles)
             if reason:
                 print(f"    [drop {k}] {reason}: {v[:30]}")
+                v = ""
+            elif _cut_unsupported(v, srcs, articles):
+                print(f"    [drop {k}] 出典に利下げの話が無い: {v[:30]}")
                 v = ""
         out[k] = _unbp(v) or None
     return out
@@ -3447,6 +3506,9 @@ def build_outputs(now=None, econ_summarizer=None, major_summarizer=None):
     major_articles = usable_major_articles(fetch_major_news(rss))
     print(f"  {len(major_articles)}件取得")
 
+    policy = fetch_policy_rate()   # 要約の前に取り、利上げ・利下げの局面をAIに伝える
+    _POLICY_NOW.clear()
+    _POLICY_NOW.update(policy or {})
     print("🤖 経済ニュースを要約中...")
     econ = parse_summary(summarize(econ_summarizer, "経済ニュース", econ_articles, trade_label), econ_articles, td,
                          market.get("series"))
@@ -3458,7 +3520,7 @@ def build_outputs(now=None, econ_summarizer=None, major_summarizer=None):
     econ["trends"] = build_index_trends(market)
     print("📊 物価・雇用・政策金利(FRED)を取得中...")
     econ["macro"] = fetch_macro()
-    econ["policy"] = fetch_policy_rate()
+    econ["policy"] = policy
     print(f"  見出し: {econ['headline']}")
 
     print("🤖 主要ニュースを要約中...")
@@ -3650,6 +3712,17 @@ def _ja_similar(a, b, th=0.6):
     return bool(A and B) and len(A & B) / min(len(A), len(B)) >= th
 
 
+def _best_line(cands, tj):
+    """記事を使った要約の文のうち、見出しの訳にいちばん近いもの。どれも見出しと別の話なら None(訳を出す)。
+    2026-12-24: 「トランプ氏、輸出規制法案は貿易戦争を招くと発言」の記事に「エヌビディア、一時反発も…」と付いた"""
+    if not cands or not tj:
+        return cands[0] if cands else None
+    g = _bigrams(tj)
+    sc = [len(g & _bigrams(f"{t} {sub or ''}")) / max(1, len(g)) for t, sub in cands]
+    k = max(range(len(sc)), key=lambda j: sc[j])
+    return cands[k] if sc[k] >= 0.25 else None
+
+
 def top_news(econ, ea):
     """ニュース欄の先頭「相場を動かしたニュース」: 重要度の高い出来事(key)と、それを使った要約の日本語の文"""
     lines = []
@@ -3667,13 +3740,13 @@ def top_news(econ, ea):
         if not a.get("key"):
             continue
         d = _art(a)
-        ja = next(((t, sub) for srcs, t, sub in lines if i in srcs and t), None)
+        tjs = ((econ or {}).get("titles_ja") or {}) if econ and econ.get("ok") else {}
+        tj = tjs.get(i) or tjs.get(str(i))   # 保存して読み直すとキーが文字列になる
+        ja = _best_line([(t, sub) for srcs, t, sub in lines if i in srcs and t], tj)
         if ja:
             d["ja"], d["ja_sub"] = ja[0], ja[1]
         if ja and any(o.get("ja") == ja[0] for o in out):   # 同じ要約文(同じ出来事)は1本だけ
             continue
-        tjs = ((econ or {}).get("titles_ja") or {}) if econ and econ.get("ok") else {}
-        tj = tjs.get(i) or tjs.get(str(i))   # 保存して読み直すとキーが文字列になる
         if not ja and tj:   # 要約で使わなかった英語の記事は、見出しの日本語訳を出す(2026-12-14)
             d["ja"], d["ja_title"] = tj, True
         if d.get("ja") and any(_ja_similar(d["ja"], o.get("ja")) for o in out):

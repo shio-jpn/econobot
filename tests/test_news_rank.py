@@ -180,6 +180,40 @@ class InclusionTest(unittest.TestCase):
             self.assertTrue(R.is_soft({"title": t}), t)
         self.assertFalse(R.is_market_wide({"title": "Anthropic’s Nasdaq-Inclusion Rout Worsens as AI Trade Gets Hit"}))
 
+    def test_market_hours_and_novelty_are_not_events(self):
+        for t in ("Does the stock market close early tomorrow for Christmas Eve? What’s open on Christmas Day?", "Christmas tree indicator points to cautious consumer spending"):
+            self.assertTrue(R.is_soft({"title": t}), t)
+        self.assertFalse(R.is_soft({"title": "US stock market closes at record as Nvidia rallies"}))
+
+    def test_top_news_line_matches_the_article(self):
+        import econobot as eb
+        c = [("エヌビディア、一時反発も半導体株は不安定", "中国への先端技術の輸出規制"), ("トランプ氏、輸出規制法案は貿易戦争を招くと発言", None)]
+        tj = "トランプ氏、中国への輸出規制法案は貿易戦争を招くと発言"
+        self.assertEqual(eb._best_line(c, tj), c[1])
+        self.assertIsNone(eb._best_line(c[:1], "クリスマス前の消費は慎重"))
+        self.assertEqual(eb._best_line(c, None), c[0])
+
+    def test_fix_facts_against_sources(self):
+        """12/24: 可決しただけの法案を「成立」、現職を「前大統領」、総合の予想3.7%を「コア」と書いた"""
+        import econobot as eb
+        arts = [{"title": "Trump Says Bill Restricting Chip Exports Will Likely Cause Trade War", "description": ""},
+                {"title": "Core inflation accelerated to a three-year high", "description": "Economists expected November PCE inflation to be flat month over month but rise 3.7% year over year."},
+                {"title": "Trump signs farm bill into law", "description": ""}]
+        self.assertEqual(eb._fix_facts("輸出規制法案が成立し、トランプ前大統領は貿易戦争に言及した。", [1], arts), "輸出規制法案が可決し、トランプ大統領は貿易戦争に言及した。")
+        self.assertEqual(eb._fix_facts("法案が成立すれば報復する。", [1], arts), "法案が成立すれば報復する。")
+        self.assertEqual(eb._fix_facts("農業法案が成立した。", [3], arts), "農業法案が成立した。")
+        self.assertEqual(eb._fix_facts("コアPCEは3.7%上昇した。3年ぶりの高い伸びだった。", [2], arts), "3年ぶりの高い伸びだった。")
+        self.assertEqual(eb._fix_facts("コアCPIは3.1%上昇した。", [1], [{"title": "Core CPI rose 3.1%", "description": ""}]), "コアCPIは3.1%上昇した。")
+
+    def test_rate_cut_reason_needs_source(self):
+        import econobot as eb
+        self.addCleanup(eb._POLICY_NOW.clear)
+        eb._POLICY_NOW.update({"lo": 4.0, "hi": 4.25, "changed": "2026-12-10", "delta": 0.25})
+        t = "インフレ鈍化はFRBの利下げ観測につながった"
+        self.assertTrue(eb._cut_unsupported(t, [1], [{"title": "US Stocks Rise as Key Inflation Print Cools", "description": ""}]))
+        self.assertFalse(eb._cut_unsupported(t, [1], [{"title": "Stocks rise on rate-cut bets", "description": ""}]))
+        self.assertIn("利上げの局面", eb._policy_note())
+
     def test_translation_keeps_company_name(self):
         import econobot as eb
         t = "Anthropic’s Nasdaq-Inclusion Rout Worsens as AI Trade Gets Hit"

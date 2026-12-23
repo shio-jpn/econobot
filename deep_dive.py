@@ -1163,7 +1163,8 @@ def facts(feat):
                 w = "上昇" if c > tol(0.1) else "下落" if c < -tol(0.1) else "ほぼ横ばい"
                 words.append(f"{h}日 {c:+.2f}%({w})")
         out.append(f"{name}({f['date']}): " + "、".join(words))
-    order = time_order(feat)
+    import verify as V
+    order = "\n".join(x for x in (V.POLICY.get("note"), time_order(feat)) if x)
     return "■事実の確認(方向をこのとおりに書く。これと逆の記述は誤り)\n" + "\n".join(out) + ("\n" + order if order else "")
 
 
@@ -1921,6 +1922,9 @@ def allowed_numbers(feat, sigs, macro, news_texts, contrib=None, movers=None, fl
     """単位ごとに、使ってよい数字の集合。{"pct": [...], "bp": [...], "x": [...], "lvl": [...]}
     %はデータの騰落率と利回りの水準、bpは利回りの変化、倍はz値、価格(円・ドル・ポイント)は水準。ニュースの数字はどの単位でも使ってよい"""
     vals = {"pct": set(), "bp": set(), "x": set(), "lvl": set()}
+    import verify as V
+    if V.POLICY:   # AIに渡した政策金利の数字は使ってよい
+        news_texts = list(news_texts or []) + [V.POLICY["note"].split("%。")[0], V.POLICY["note"].split("(")[1].split(")")[0]]
 
     def add(kind, x):
         if isinstance(x, (int, float)) and not isinstance(x, bool):
@@ -2017,10 +2021,22 @@ def rule_conflict(sentence):
     return all(v != said for v in RULE_POS.values())
 
 
+def set_policy(feat, out=None):
+    """政策金利の向きと日経平均の連続日数を、その日のデータで埋める(verify)。取れなくても分析は続ける"""
+    import verify as V
+    eb = _eb()
+    try:
+        p = ((out or {}).get("econ") or {}).get("policy") or eb.fetch_policy_rate()
+        V.set_context(feat, p, datetime.now(eb.JST).date())
+    except Exception as e:
+        print(f"  [WARN] 政策金利の向きを確かめられない: {type(e).__name__}: {e}")
+
+
 def scrub(text, allowed, dropped):
     """記号を取り除き、確かめられない数字を含む文と、規則の判定と食い違う文を捨てる"""
     if not isinstance(text, str):
         return ""
+    import verify as V
     text = strip_codes(text)
     keep = []
     for s in re.split(r"(?<=。)", text):
@@ -2029,6 +2045,10 @@ def scrub(text, allowed, dropped):
         bad = bad_numbers(s, allowed)
         if bad:
             dropped.append(f"{'・'.join(bad)}: {s.strip()[:40]}")
+            continue
+        s = V.fix_office(V.fix_streak(s))
+        if V.cut_conflict(s):
+            dropped.append(f"利上げの局面と食い違う: {s.strip()[:40]}")
             continue
         if rule_conflict(s):
             dropped.append(f"規則の判定と食い違う: {s.strip()[:40]}")
@@ -2195,6 +2215,7 @@ def run_ai(feat, sigs, rules, macro, out, contrib=None, movers=None, saved_news=
     CODE_NAMES.clear()
     CODE_NAMES.update({k: v for k, v in labels.items() if k not in ("SPY",)})   # SPYはそのままでも通じる
     SWINGS[:] = fetch_swings()
+    set_policy(feat, out)
     data_txt = data_block(feat, sigs, macro, contrib, movers, flow, strat, st)
     if SWINGS:
         data_txt = swing_lines() + "\n\n" + data_txt
@@ -2269,7 +2290,7 @@ def run_ai(feat, sigs, rules, macro, out, contrib=None, movers=None, saved_news=
         steps.append("チーフアナリスト")
         chief = draft
         # 2026-12-11: 方向の記述をデータと照らす(食い違いがあれば、査読が「問題なし」でも改訂させる)
-        flags = V.check(draft, feat)
+        flags = V.check(draft, feat) + V.check_policy(draft)
         verify_info["before"] = len(flags)
         miss = R.missed(draft, keys)
         coverage["missed_before"] = len(miss)
@@ -2483,6 +2504,7 @@ def evening_jp(res, out=None, saved_news=None, now=None):
         RULE_POS.clear()
         RULE_POS.update({v["name"]: (v.get("rule") or {}).get("position") for v in (strat or {}).values() if v.get("rule")})
         SWINGS[:] = [sw for sw in fetch_swings(nj) if sw.get("sym") == "^N225" and sw.get("date") == dj]
+        set_policy(feat, out)
         data_txt = (swing_lines() + "\n\n" if SWINGS else "") + data_block(feat, sigs, None, contrib, movers, flow, strat, st)
         targets = R.movers_of(movers, contrib, feat, quota={"index": 2, "swing": 1, "jp_sector": 2, "jp_stock": 2}, swings=SWINGS)
         targets = [t for t in targets if t.get("kind") != "index" or t.get("key") == "^N225"]
