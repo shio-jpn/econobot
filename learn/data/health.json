@@ -1,21 +1,11 @@
 {
- "checked": "2026-12-25T08:09+09:00",
+ "checked": "2026-12-25T08:13+09:00",
  "status": "注意",
  "items": [
   {
    "area": "深掘り分析",
    "level": "注意",
    "text": "市場データが揃っていない(quality.complete が偽)"
-  },
-  {
-   "area": "深掘り分析",
-   "level": "注意",
-   "text": "重要な出来事1件を分析が扱っていない: Quest Global Files for $1.2 Billion India IPO Backed by Carlyle Group"
-  },
-  {
-   "area": "深掘り分析",
-   "level": "注意",
-   "text": "根本の原因の掘り下げが足りない: 抽象的な言葉で説明が止まっている: 「懸念」"
   },
   {
    "area": "ニュース",
