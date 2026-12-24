@@ -313,4 +313,10 @@ def fix_streak(sentence):
         if (1 if m.group(2) in ("続伸", "上昇") else -1) != sg or int(m.group(1)) == n:
             return m.group(0)
         return f"{n}日{'続伸' if sg > 0 else '続落'}" if n > 1 else ("上昇" if sg > 0 else "下落")
-    return re.sub(r"(\d+)(?:営業)?日(?:連続(?:の|で)?|続けて)?(続落|続伸|下落|上昇)", rep, sentence)
+    sentence = re.sub(r"(\d+)(?:営業)?日(?:連続(?:の|で)?|続けて)?(続落|続伸|下落|上昇)", rep, sentence)
+    if n == 1:   # 前の日と逆の向き。2026-12-25: 3日ぶりに反発した日に「日米株は揃って続伸」と書いた
+        old, one = ("続伸", "反発") if sg > 0 else ("続落", "反落")
+        both = "上昇" if sg > 0 else "下落"
+        sentence = re.sub(rf"((?:日米|米日)(?:の)?(?:株|株式市場|両市場)[^、。]{{0,8}}?){old}", rf"\1{both}", sentence)
+        sentence = re.sub(rf"((?:日経平均|日本株|東京株)(?:株価)?(?:は|が|も)?){old}", rf"\1{one}", sentence)
+    return sentence

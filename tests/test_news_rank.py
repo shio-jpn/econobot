@@ -205,6 +205,33 @@ class InclusionTest(unittest.TestCase):
         self.assertEqual(eb._fix_facts("コアPCEは3.7%上昇した。3年ぶりの高い伸びだった。", [2], arts), "3年ぶりの高い伸びだった。")
         self.assertEqual(eb._fix_facts("コアCPIは3.1%上昇した。", [1], [{"title": "Core CPI rose 3.1%", "description": ""}]), "コアCPIは3.1%上昇した。")
 
+    def test_policy_event_counted_across_languages(self):
+        """12/25: 「輸出規制法案に署名する」が日英で別の出来事と数えられ、重要な出来事から漏れた。代わりに「India」の1語でIPOの申請が入った"""
+        t = "2026-12-25T05:00:00+09:00"
+        rows = [("トランプ氏、半導体輸出規制法案に署名へ 中国は対抗措置警告", "Reuters"), ("トランプ氏、半導体輸出規制法案に「署名する」 米メディアに", "日本経済新聞"),
+                ("Rare-Earth Stocks Rebound on Trump’s Pledge to Sign Chip Export Bill", "Barron's"),
+                ("Quest Global Files for $1.2 Billion India IPO Backed by Carlyle Group", "Bloomberg"), ("Megabanks are betting billions on India credit boom", "CNBC"),
+                ("India central bank holds rates steady", "WSJ")]
+        r = R.rank([{"title": a, "source": b, "description": "", "publishedAt": t} for a, b in rows])
+        cov = {x["title"][:5]: x["coverage"] for x in r}
+        self.assertGreaterEqual(cov["トランプ氏"], 3)
+        self.assertEqual(cov["Quest"], 1)
+        keys = [k["title"] for k in R.key_events(r)]
+        self.assertEqual(len([k for k in keys if "署名" in k or "Sign Chip" in k]), 1)
+        self.assertFalse([k for k in keys if "Quest" in k])
+
+    def test_old_preview_is_dropped(self):
+        a = {"title": "Treasury yields are little changed ahead of PCE inflation data", "source": "CNBC", "publishedAt": "2026-12-23T10:06:00Z"}
+        b = {"title": "S&P 500 rises", "source": "Reuters", "publishedAt": "2026-12-24T19:00:00Z"}
+        self.assertEqual([x["title"] for x in R.rank([a, b])], ["S&P 500 rises"])
+        self.assertEqual(len(R.rank([dict(a, publishedAt="2026-12-24T12:00:00Z"), b])), 2)
+
+    def test_signing_plan_is_not_done(self):
+        import econobot as eb
+        self.assertEqual(eb._fix_facts("半導体輸出規制法案署名が材料となった。", [1], [{"title": "Trump to sign bill restricting China's access to AI chips"}]), "半導体輸出規制法案への署名方針が材料となった。")
+        self.assertEqual(eb._fix_facts("規制法案に署名した。", [1], [{"title": "Trump signs chip bill into law"}]), "規制法案に署名した。")
+        self.assertEqual(eb._fix_facts("規制法案に署名する意向。", [1], [{"title": "Trump to sign bill"}]), "規制法案に署名する意向。")
+
     def test_rate_cut_reason_needs_source(self):
         import econobot as eb
         self.addCleanup(eb._POLICY_NOW.clear)

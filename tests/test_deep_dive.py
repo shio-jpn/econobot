@@ -354,6 +354,17 @@ class AccuracyTest(unittest.TestCase):
         # 引けの前(米東部15時)は前の取引日
         self.assertEqual(dd.expected_us_date(datetime(2026, 11, 23, 20, 0, tzinfo=utc)), "2026-11-20")
 
+    def test_foreign_holiday_is_not_incomplete(self):
+        """12/24: ドイツの休場で「データが揃っていない」とし、取り直しで更新も7分遅れた"""
+        rows = base_rows()
+        rows["^GDAXI"] = rows["^GDAXI"][:-1]
+        sleeps = []
+        with mock.patch.object(dd, "expected_us_date", return_value=rows["SPY"][-1][0]):
+            f = dd.fetch_all(fetch=fetcher(rows), waits=(1, 2), sleep=sleeps.append)
+        self.assertEqual(sleeps, [])
+        self.assertTrue(f["quality"]["complete"], f["quality"])
+        self.assertIn("^GDAXI", f["quality"]["stale"])   # 古い印は残す
+
     def test_late_symbol_is_retried_then_flagged(self):
         rows = base_rows()
         last = rows["SPY"][-1][0]
@@ -842,6 +853,15 @@ class VerifyTest(unittest.TestCase):
         self.assertFalse(V.cut_conflict(bad))   # 利回りが実際に下がっていれば、市場の期待として書いてよい
         V.set_context(feat, dict(hike, delta=-0.25), date(2026, 12, 24))
         self.assertFalse(V.cut_conflict(bad))
+
+    def test_first_day_reversal_is_not_streak(self):
+        """12/25: 日経平均が3日ぶりに反発した日に「日米株は揃って続伸」と書いた"""
+        import verify as V
+        from datetime import date
+        self.addCleanup(lambda: (V.POLICY.clear(), V.STREAK.clear()))
+        V.set_context({"^N225": {"recent": [["a", -0.6], ["b", -1.4], ["c", 0.7]]}}, None, date(2026, 12, 25))
+        self.assertEqual(V.fix_streak("日米株は揃って続伸"), "日米株は揃って上昇")
+        self.assertEqual(V.fix_streak("日経平均は続伸、S&P 500は続伸"), "日経平均は反発、S&P 500は続伸")
 
     def test_prior_us_sector_direction(self):
         """12/23: 日本の要約に、前の米国(-0.99%)の「半導体関連の堅調さ」と書いた"""

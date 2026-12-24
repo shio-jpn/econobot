@@ -532,6 +532,40 @@ def _proper(a):
     return {w.lower() for w in distinct_words(a)}
 
 
+# 日本語と英語の見出しは語が重ならないため、大きな政策の出来事は共通の名前でまとめて媒体を数える
+# (2026-12-25: 大統領の「輸出規制法案に署名する」をロイター・日経・バロンズが報じたのに2社ずつと数え、重要な出来事から漏れた)
+_CONCEPTS = [
+    ("chip-export-bill", re.compile(r"\bchips?\b.{0,40}\b(?:bill|crackdown|curbs?|export)|(?:bill|curbs?|restrict\w*).{0,60}\bchips?\b|\bsemiconductor export|半導体.{0,6}(?:輸出)?規制", re.IGNORECASE)),
+    ("trade-truce", re.compile(r"\btrade (?:truce|deal|agreement)|\btruce extend|貿易(?:休戦|合意)", re.IGNORECASE)),
+    ("us-shutdown", re.compile(r"\bgovernment shutdown|政府(?:機関)?(?:の)?閉鎖", re.IGNORECASE)),
+]
+# 国の名前だけの一致では、同じ出来事としない(2026-12-25: 「India」の1語で、IPOの申請と銀行の融資の記事を同じ出来事と数え、3社が報道とした)
+_PLACES = {"india", "indian", "korea", "korean", "germany", "german", "france", "french", "britain", "british", "canada", "mexico", "brazil",
+           "asia", "asian", "インド", "ドイツ", "フランス", "カナダ", "メキシコ", "ブラジル", "アジア"}
+
+
+_ACTION = re.compile(r"\bsign(?:s|ed)?\b|\bpass(?:es|ed)?\b|\bagree[sd]?\b|\bveto|署名|可決|成立|合意|拒否権", re.IGNORECASE)
+
+
+def concepts(a):
+    """見出しが触れている、政策の大きな出来事の名前"""
+    t = str(a.get("title") or "")
+    return {k for k, rx in _CONCEPTS if rx.search(t)}
+
+
+_PREVIEW = re.compile(r"\bahead of\b.{0,40}\b(?:data|report|inflation|cpi|pce|jobs|payrolls|fed|fomc|decision)\b|(?:指標|発表|会合|FOMC|統計)(?:を)?(?:前に|控え)", re.IGNORECASE)
+
+
+def old_preview(a, newest):
+    """発表の前に書かれ、発表が済んだ頃の記事か(2026-12-25: 23日のPCE発表の前の記事から「PCEの発表を前に小動き」と要約した)"""
+    from datetime import datetime
+    p = lambda x: datetime.fromisoformat(str(x).replace("Z", "+00:00"))   # noqa: E731
+    try:
+        return bool(_PREVIEW.search(str(a.get("title") or ""))) and (p(newest) - p(a.get("publishedAt"))).total_seconds() > 20 * 3600
+    except (ValueError, TypeError):
+        return False
+
+
 def dedupe_near(arts):
     """ほぼ同じ見出しは1本にする(点の高い方を残すため、呼ぶ前に並べておく)"""
     out, toks = [], []
@@ -555,16 +589,18 @@ def coverage(arts, common=None):
             df[w] = df.get(w, 0) + 1
     rare_max = max(3, int(len(arts) * 0.2))
     common = {c.lower() for c in common or ()}
+    cons = [concepts(a) for a in arts]
+    wide = [is_market_wide(a) for a in arts]   # 市場全体の記事は、理由として触れているだけなので、報じた媒体には数えるが自分の点は上げない
     out = []
     for i, a in enumerate(arts):
         srcs = {str(a.get("source") or "")}
-        rare_i = {w for w in props[i] if df.get(w, 0) <= rare_max and w not in common}
+        rare_i = {w for w in props[i] if df.get(w, 0) <= rare_max and w not in common and w not in _PLACES}
         for j, b in enumerate(arts):
             if i == j:
                 continue
             x, y = toks[i], toks[j]
             sim = bool(x and y) and (len(x & y) / len(x | y) >= 0.35)
-            if sim or (rare_i & props[j]):
+            if sim or (rare_i & props[j]) or (not wide[i] and cons[i] & cons[j]):
                 srcs.add(str(b.get("source") or ""))
         out.append(len(srcs))
     return out
@@ -572,7 +608,8 @@ def coverage(arts, common=None):
 
 def rank(arts, targets=None):
     """雑音を外し、ほぼ同じ記事を1本にし、重要度の高い順に並べる。各記事に score・coverage・hits を付ける"""
-    arts = [a for a in arts if a.get("title") and not is_noise(a)]
+    newest = max((str(a.get("publishedAt") or "") for a in arts), default="")
+    arts = [a for a in arts if a.get("title") and not is_noise(a) and not old_preview(a, newest)]
     common = [n for t in targets or [] for n in t.get("names") or []]   # 動いた銘柄の名前は、別々の出来事でも共有するため除く
     cov = coverage(arts, common)
     scored = []
@@ -581,6 +618,8 @@ def rank(arts, targets=None):
         h = entity_hits(a, targets)
         b.update({"score": score(a, targets, c), "coverage": c, "hits": h,
                   "level": 3 if is_market_wide(a) else (level_of(h, targets) if h else None)})
+        if c >= KEY_COVER and concepts(a) and not is_market_wide(a) and _ACTION.search(a["title"]):
+            b["score"] = round(b["score"] + 1.5, 2)   # 出来事そのもの(署名・可決・合意)を報じた記事を、影響の解説より上に
         if contra(a, targets):   # 引けの動きと逆の見出しは、重要な出来事にしない
             b["contra"] = True
             b["score"] = round(b["score"] - 8, 2)
@@ -627,7 +666,7 @@ def key_events(ranked, n=KEY_MAX, targets=None):
     """必ず検討させる出来事: 点が高く、動いた対象に触れているか・3社以上が報じたか・値動きから探した記事。見方・特集の記事は除く。
     同じ出来事(珍しい固有名詞を共有する)は1つだけ"""
     common = {x.lower() for t in targets or [] for x in t.get("names") or []}
-    out, used, used_hits, stocks, used_toks = [], set(), set(), 0, []
+    out, used, used_hits, stocks, used_toks, used_con = [], set(), set(), 0, [], set()
     for a in ranked:
         if len(out) >= n:
             break
@@ -636,14 +675,15 @@ def key_events(ranked, n=KEY_MAX, targets=None):
         p, h = _proper(a) - common, set(a.get("hits") or [])
         # 動いた銘柄の名前は固有名詞の比較から除くため、同じ銘柄の記事は「動いた対象」で同じ出来事とみなす
         # (2026-12-12: ブロードコムの記事2本が両方入り、ニュース欄に同じ要約が2回並んだ)
-        tk = _tokens(a)
-        if (p & used) or (h and h <= used_hits) or any(tk and t and len(tk & t) / len(tk | t) >= 0.35 for t in used_toks):
+        tk, con = _tokens(a), set() if is_market_wide(a) else concepts(a)
+        if (con and con <= used_con) or (p & used) or (h and h <= used_hits) or any(tk and t and len(tk & t) / len(tk | t) >= 0.35 for t in used_toks):
             continue   # 見出しの重なりが大きい記事も同じ出来事(2026-12-21 上院の輸出規制法案の可決を Bloomberg と CNBC が報道)
         single = bool(h) and level_of(h, targets) == 0 and not is_market_wide(a)
         if single and stocks >= KEY_STOCKS:   # 個別銘柄だけの出来事は2つまで(大きい枠の出来事の場所を取らないように)
             continue
         stocks += single
         used |= p
+        used_con |= con
         used_hits |= h
         used_toks.append(tk)
         out.append(a)
