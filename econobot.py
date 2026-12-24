@@ -1095,6 +1095,10 @@ def _fix_facts(text, srcs, articles):
     body = " ".join(parts)
     if not re.search(r"成立(?!なら|すれば|した場合)|署名|\bsign(?:s|ed)\b|\binto law\b|\benacted\b", body, re.I):
         text = re.sub(r"(法案(?:が|の)?)成立(?!すれば|なら|した場合|する|を目指|の可能性|の見通し)", r"\1可決", text)
+    # 署名の予定を、済んだことのように書かない(2026-12-25: 「署名する」と述べた段階で「法案署名」と書いた)
+    if re.search(r"\bto sign\b|will sign|pledge to sign|signals? .{0,60}signing|署名へ|署名する|署名の?意向", body, re.I) and \
+            not re.search(r"\bsign(?:s|ed)\b|\binto law\b|署名した|署名し、|署名済|に署名(?:$|[\s。])", body, re.I):
+        text = re.sub(r"法案(?:への|に|の)?署名(?!へ|する|方針|の?意向|を|の?見通し|の?予定|すれば|しない)(?:した|し(?=、))?", "法案への署名方針", text)
     sents = [s for p in parts for s in re.split(r"(?<=[.。])\s*(?=[A-Z一-龠ぁ-んァ-ヶ]|$)", p) if s]
     keep = []
     for s in re.findall(r"[^。]*。|[^。]+$", text):
@@ -2215,7 +2219,7 @@ def parse_summary(raw, econ_articles, trade_date=None, series=None):
             cut = max(h.rfind("、", 0, 30), h.rfind("。", 0, 30))
             h = h[:cut] if cut >= 8 else ""
         headline = h or DEFAULT_HEADLINE
-    headline = headline.replace("**", "").strip()
+    headline = _fix_facts(headline.replace("**", "").strip(), list(range(1, len(econ_articles) + 1)), econ_articles) or DEFAULT_HEADLINE
     if not _headline_ok(headline, series):
         print(f"  [見出し] 値動きの見出しのため既定文に差し替え: {headline}")
         headline = DEFAULT_HEADLINE

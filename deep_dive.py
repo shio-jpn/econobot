@@ -372,7 +372,7 @@ def fill_gaps(rows, close, gaps, hourly):
 def fetch_all(fetch=None, now=None, sleep=time.sleep, waits=None, fetch_movers_fn=None):
     """全銘柄を取得し、各市場の最新の取引日と照らす。遅れ・失敗の銘柄は時間をおいて取り直す。
     戻り値 {"rows": {記号: 騰落用の行}, "close": {記号: 終値の行}, "quality": {...}}"""
-    from datetime import datetime, timezone
+    from datetime import date, datetime, timezone
     now = now or datetime.now(timezone.utc)
     waits = RETRY_WAITS if waits is None else waits
     if fetch is None:
@@ -403,8 +403,15 @@ def fetch_all(fetch=None, now=None, sleep=time.sleep, waits=None, fetch_movers_f
             else:
                 fails[s] = f"データが少ない({len(r)}日)"
 
+    def holiday_like(s):
+        """欧州・アジアの指数の遅れは、その国の休場のことが多い(2026-12-24: ドイツの休場で「データが揃っていない」とし、取り直しで更新も7分遅れた)。
+        参考の指数なので10日までの遅れは取り直さず、「揃っていない」にも数えない(古い印は付ける)"""
+        if region(s) not in ("eu", "asia") or not expected(s):
+            return False
+        return (date.fromisoformat(expected(s)) - date.fromisoformat(rows[s][-1][0])).days <= 10
+
     def late():
-        return [s for s in syms if s not in rows or (expected(s) and rows[s][-1][0] < expected(s))]
+        return [s for s in syms if s not in rows or (expected(s) and rows[s][-1][0] < expected(s) and not holiday_like(s))]
     get(syms)
     for w in waits:
         todo = late()
@@ -428,7 +435,7 @@ def fetch_all(fetch=None, now=None, sleep=time.sleep, waits=None, fetch_movers_f
     q = {"expected_us": exp_us, "expected_jp": expected("1306.T"), "movers": len(movers), "movers_errors": merr, "missing": sorted(set(syms) - set(rows)),
          "stale": stale, "fails": fails, "checks": cross_checks(rows, close),
          "approx": {k: v for k, v in APPROX.items() if k in rows}}
-    q["complete"] = not q["missing"] and not stale and all(c["ok"] for c in q["checks"])
+    q["complete"] = not q["missing"] and all(holiday_like(s) for s in stale) and all(c["ok"] for c in q["checks"])
     index_adjust(rows, close, q["checks"])
     print(f"  深掘り用: {len(rows)}/{len(syms)}銘柄 米国の取引日 {exp_us} 遅れ {len(stale)} 欠け {len(q['missing'])}"
           f" 照合 {'OK' if all(c['ok'] for c in q['checks']) else 'ずれあり'}")
