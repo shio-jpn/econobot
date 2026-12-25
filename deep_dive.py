@@ -195,6 +195,17 @@ def next_jp_session(now_jst):
     return d
 
 
+def last_jp_session(now_jst):
+    """終値が出ているはずの、日本のいちばん新しい取引日"""
+    from datetime import timedelta
+    d = now_jst.date()
+    if (now_jst.hour, now_jst.minute) < (15, 30):
+        d -= timedelta(days=1)
+    while not jp_trading_day(d):
+        d -= timedelta(days=1)
+    return d
+
+
 def us_trading_day(d):
     return d.weekday() < 5 and d not in nyse_holidays(d.year)
 

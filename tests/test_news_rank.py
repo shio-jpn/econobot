@@ -220,6 +220,18 @@ class InclusionTest(unittest.TestCase):
         self.assertEqual(len([k for k in keys if "署名" in k or "Sign Chip" in k]), 1)
         self.assertFalse([k for k in keys if "Quest" in k])
 
+    def test_index_move_needs_latest_day(self):
+        """12/26: 日経平均の12/25の値が取れない時に、前の日の +0.70% を使うところだった(正しい「反落」の記事を外してしまう)"""
+        import deep_dive as dd
+        import econobot as eb
+        now = datetime(2026, 12, 25, 23, 0, tzinfo=timezone.utc)
+        old = [("2026-12-23", 100.0), ("2026-12-24", 100.7)]
+        for rows, want in ((old, None), (old + [("2026-12-25", 100.0)], -0.7)):
+            with mock.patch.object(dd, "fetch_one", return_value=(rows, [])):
+                self.assertEqual(eb._index_move(dd, "^N225", now), want)
+        with mock.patch.object(dd, "fetch_one", return_value=(old, [])):
+            self.assertEqual(eb._index_move(dd, "SPY", now), 0.7)   # 米国は12/25が休み
+
     def test_christmas_does_not_link_articles(self):
         rows = [("Pope Leo issues Christmas 'wake-up' call over AI and global wars", "Reuters"), ("Is the stock market open on Christmas?", "MarketWatch"),
                 ("Is it fair to ask a family member for a loan right before Christmas?", "WSJ"), ("Christmas shows fears can be met with hope", "BBC News")]
