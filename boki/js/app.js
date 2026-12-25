@@ -183,18 +183,30 @@
     var el = $('play'), mid = el.querySelector('.pmid'), q = cur.q, k = cur.act, n = cur.a.m.filter(Boolean).length, h = '';
     if (mid && !fresh) cur.y[cur.on] = mid.scrollTop;
     var turned = cur.on !== cur.tab; cur.on = cur.tab;
+    if (mid && !fresh && !turned) {   // 同じ面の入力では、変わった所だけ直す(長い資料を描き直さない)
+      mid.querySelectorAll('[data-act=bcell]').forEach(function (b) { var i = +b.dataset.i, v = val(cur.a.m[i]), t = bigAmt(v); b.classList.toggle('on', !!k && k.i === i); if (b.dataset.t !== String(v)) { b.innerHTML = t; b.dataset.t = String(v); } });
+      mid.querySelectorAll('[data-act=bopt]').forEach(function (b) { b.classList.toggle('on', cur.a.m[+b.dataset.i] === q.f[+b.dataset.i][3][+b.dataset.j]); });
+      el.querySelector('.ptop .bar i').style.width = n / q.f.length * 100 + '%';
+      var tabA = el.querySelector('.btabs [data-t=ans]'); if (tabA) tabA.textContent = '解答欄 ' + n + '/' + q.f.length;
+      el.querySelector('.pbot').innerHTML = bigPanel();
+      return bigSeek(el, mid, false);
+    }
     if (cur.tab === 'doc') h = '<p class="qhead">' + badge(q) + '第' + cur.p.q + '問 ' + esc(cur.p.title) + '</p><div class="qt">' + esc(q.t) + '</div>' + q.doc.map(function (d) { return '<div class="card doc"><h2>' + esc(d.h) + '</h2>' + (d.p ? '<p>' + qtext(d.p, true) + '</p>' : '') + (d.tr ? table(d) : '') + '</div>'; }).join('');
     else h = (q.solo ? '<div class="qt">' + esc(q.t) + '</div>' : '') + q.ans.map(function (s) {
       return (s.h ? '<h3 class="bh">' + esc(s.h) + '</h3>' : '') + s.c.map(function (x) {
         if (x.o) return '<div class="tf"><p>' + (x.i + 1) + '. ' + esc(x.l) + '</p><div class="two">' + x.o.map(function (o, j) { return '<button class="opt' + (cur.a.m[x.i] === o ? ' on' : '') + '" data-act="bopt" data-i="' + x.i + '" data-j="' + j + '">' + esc(o) + '</button>'; }).join('') + '</div></div>';
         if (x.g) return '<div class="mf gv"><span>' + esc(x.l) + '</span><button data-act="num" data-v="' + x.a + '">' + F(x.a) + '</button></div>';
-        var v = val(cur.a.m[x.i]); return '<div class="mf' + (x.b ? ' sum' : '') + '"><span>' + esc(x.l) + '</span><button data-act="bcell" data-i="' + x.i + '" class="' + (k && k.i === x.i ? 'on' : '') + '">' + (v == null ? '<span class="ph muted">金額</span>' : F(v)) + '</button></div>';
+        var v = val(cur.a.m[x.i]); return '<div class="mf' + (x.b ? ' sum' : '') + '"><span>' + esc(x.l) + '</span><button data-act="bcell" data-i="' + x.i + '" class="' + (k && k.i === x.i ? 'on' : '') + '">' + bigAmt(v) + '</button></div>';
       }).join('');
     }).join('');
     el.innerHTML = '<div class="ptop"><button class="x" data-act="close" aria-label="中断する">✕</button><div class="bar"><i class="l3" style="width:' + n / q.f.length * 100 + '%"></i></div><div class="c">' + mmss(ses.r.u) + ' / ' + cur.p.min + '分</div></div>' +
       (q.solo ? '' : '<div class="btabs"><button data-act="btab" data-t="doc" class="' + (cur.tab === 'doc' ? 'on' : '') + '">資料</button><button data-act="btab" data-t="ans" class="' + (cur.tab === 'ans' ? 'on' : '') + '">解答欄 ' + n + '/' + q.f.length + '</button></div>') +
       '<div class="pmid">' + h + '</div><div class="pbot">' + bigPanel() + '</div>';
     mid = el.querySelector('.pmid'); mid.scrollTop = cur.y[cur.tab];
+    bigSeek(el, mid, turned);
+  }
+  function bigAmt(v) { return v == null ? '<span class="ph muted">金額</span>' : F(v); }
+  function bigSeek(el, mid, turned) {   // 選んだ欄を見える所へ
     var on = cur.tab === 'ans' && (cur.moved || turned) && mid.querySelector('.mf .on'); cur.moved = false;
     if (on) { var r = on.getBoundingClientRect(), b = mid.getBoundingClientRect(); if (r.bottom > b.bottom - 50) mid.scrollTop += r.bottom - b.bottom + 60; else if (r.top < b.top + 30) mid.scrollTop -= b.top - r.top + 40; }
     var e = el.querySelector('.disp .e'); if (e) e.scrollLeft = 0;
