@@ -86,8 +86,8 @@
   }
   function draw(html) { $('view').innerHTML = html; countUp($('view')); }
   function row(act, t, n, sub, x) { return '<button class="item" data-act="' + act + '"' + (x || '') + '><span class="g">' + t + (sub ? '<small>' + sub + '</small>' : '') + '</span><span class="n">' + (n == null ? '' : n) + '</span></button>'; }
-  function theme() { document.documentElement.dataset.theme = S.set.theme; document.querySelector('meta[name=theme-color]').content = '#2a7cab'; }
-  function tint(home) { document.querySelector('meta[name=theme-color]').content = home ? '#2a7cab' : S.set.theme === 'light' ? '#f5f5f3' : '#0a0c0f'; }
+  function theme() { document.documentElement.dataset.theme = S.set.theme; document.querySelector('meta[name=theme-color]').content = '#275d87'; }
+  function tint(home) { document.querySelector('meta[name=theme-color]').content = home ? '#275d87' : S.set.theme === 'light' ? '#f7f6f2' : '#12161a'; }
 
   /* ---------- はじめに ---------- */
   function howTo() {
@@ -467,7 +467,7 @@
     var q = cur.q, a = cur.a, k = cur.act;
     if (q.type === 's') return q.o.map(function (o, i) { return '<button class="opt' + (a.s === o ? ' on' : '') + '" data-act="opt" data-i="' + i + '">' + esc(o) + '</button>'; }).join('');
     if (q.type === 'm') return q.f.map(function (f, i) { var v = val(a.m[i]); return '<div class="mf"><span>' + esc(f[0]) + '</span><button data-act="mcell" data-i="' + i + '" class="' + (k && k.i === i ? 'on' : '') + '">' + (v == null ? '<span class="ph muted">金額</span>' : F(v)) + ' <small class="muted">' + esc(f[2] || '') + '</small></button></div>'; }).join('');
-    /* 借方=青、貸方=赤の面。上の辺が天びんで、重い側へ傾き、合うと水平になる */
+    /* 借方=紺、貸方=黄の面。上の辺が天びんで、重い側へ傾き、合うと水平になる */
     var D = tot('d'), K = tot('c'), x = D - K, ok = D && Math.abs(x) < 0.005, deg = ok || Math.abs(x) < 0.005 ? 0 : +(-Math.sign(x) * (2 + 4 * Math.abs(x) / Math.max(D, K))).toFixed(2);
     return '<div class="jr' + (ok ? ' bal' : '') + '"><div class="beam" data-deg="' + deg + '" style="transform:skewY(' + deg + 'deg)"><b>借方</b><b>貸方</b></div>' + ['d', 'c'].map(function (s) {
       return '<div class="col">' + a[s].map(function (l, i) {
