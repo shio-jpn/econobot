@@ -287,8 +287,8 @@
   function exLast() { return S.mocks.filter(function (x) { return x.f; }).pop(); }
   function exNew() {
     var sc = scope(), j = mockSet(sc), e = { j: j, sig: jSig(j), u: 0 };
-    e.b = [2, 3, 4, 5].map(function (k) {   // 解いた回数の少ない種類から。正誤だけの問題は本試験の形ではないので出さない
-      var n = function (g) { return S.big[g.id] ? S.big[g.id].n : 0; }, a = B.big.filter(function (g) { return g.q === k && !C.build(g, 1, 0, sc).solo; }), m = Math.min.apply(null, a.map(n)), g = C.shuffle(a.filter(function (x) { return n(x) === m; }), Math.random)[0];
+    e.b = [2, 3, 4, 5].map(function (k) {   // 解いた回数の少ない種類から。正誤だけの問題(solo)と、本試験では仕訳で出る本社工場会計(sub)は出さない
+      var n = function (g) { return S.big[g.id] ? S.big[g.id].n : 0; }, a = B.big.filter(function (g) { return g.q === k && !C.build(g, 1, 0, sc).solo && !C.build(g, 1, 0, sc).sub; }), m = Math.min.apply(null, a.map(n)), g = C.shuffle(a.filter(function (x) { return n(x) === m; }), Math.random)[0];
       return bigMake(g.id, sc);
     });
     S.ex = e; save(); exHub();
