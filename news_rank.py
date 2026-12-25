@@ -644,7 +644,7 @@ _SOFT = re.compile(
 
 
 _RATING = re.compile(r"\b(?:up|down)grade[sd]?\b|格上げ|格下げ", re.IGNORECASE)
-_CHARITY = re.compile(r"\bchristmas tree\b|\bstock markets? (?:open|closed?|hours|closes? early)\b.*(?:\?|christmas|holiday|thanksgiving|new year)|\b(?:is|are|does|will) the (?:stock )?markets? (?:open|closed?)\b|\bdonat\w+|\bfor (?:children|kids)\b|\bcharit\w+|寄付", re.IGNORECASE)   # 2026-12-23 「SpaceX shares arrive in millions of Trump Accounts for children」
+_CHARITY = re.compile(r"\bpope\b|\bvatican\b|ローマ教皇|\bchristmas tree\b|\bstock markets? (?:open|closed?|hours|closes? early)\b.*(?:\?|christmas|holiday|thanksgiving|new year)|\b(?:is|are|does|will) the (?:stock )?markets? (?:open|closed?)\b|\bdonat\w+|\bfor (?:children|kids)\b|\bcharit\w+|寄付", re.IGNORECASE)   # 2026-12-23 「SpaceX shares arrive in millions of Trump Accounts for children」
 
 
 def is_soft(a):
@@ -725,6 +725,8 @@ _GENERIC_CAPS = {"stocks", "stock", "shares", "wall", "street", "fed", "ai", "us
                  "wednesday", "thursday", "friday", "saturday", "sunday", "today", "news", "live", "update", "updates", "breaking",
                  "here", "this", "these", "why", "how", "what", "when", "where", "who", "will", "can", "could", "should", "would",
                  "is", "are", "the", "a", "an", "as", "in", "on", "after", "before", "more", "most", "new", "big", "top", "first",
+                 # 祝日の名前は別々の記事でも共有する(2026-12-26: 「Christmas」の1語で、教皇の言葉・家計の相談・取引時間の案内が4社の報道とされた)
+                 "christmas", "xmas", "eve", "santa", "holiday", "holidays", "thanksgiving", "easter", "year",
                  "global", "world", "economy", "investors", "traders", "bank", "banks", "china", "japan", "europe", "european",
                  "american", "trump", "biden", "white", "house", "federal", "reserve", "treasury", "dollar", "oil", "gold",
                  # 議会・役所の名前は別々の出来事でも共有する(2026-12-21 「Lutnick ... after Senate hearing」と

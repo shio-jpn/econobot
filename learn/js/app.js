@@ -1115,7 +1115,7 @@
       '<ol class="nw-kp">' + o.items.map(function (x) {
         return '<li><b>' + esc(x.title) + '</b>' + (x.sectors && x.sectors.length ? ' ' + x.sectors.map(function (t) { return '<span class="pill flat">' + esc(t) + '</span>'; }).join(' ') : '') +
           '<p class="kp-detail">' + esc(x.what) + '</p>' + (x.why ? '<p class="sub"><b>なぜ効くか:</b> ' + esc(x.why) + '</p>' : '') + (x.effect ? '<p class="sub"><b>影響:</b> ' + esc(x.effect) + '</p>' : '') + srcLinks(x.sources) + '</li>';
-      }).join('') + '</ol>' + (o.jp_today ? '<p><b>今日の日本株:</b> ' + esc(o.jp_today) + '</p>' : '') +
+      }).join('') + '</ol>' + (o.jp_today ? '<p><b>' + (!o.jp_date || o.jp_date === String(o.updated).slice(0, 10) ? '今日の日本株' : '次の日本株の取引(' + esc(mdDate(o.jp_date)) + ')') + ':</b> ' + esc(o.jp_today) + '</p>' : '') +
       '<p class="sub">市場が閉まっている間(週末・夜間)に3社以上が報じた出来事を、AIがまとめました。上の分析の見解は前回の取引のもので、この出来事はまだ入っていません。</p></section>';
   }
   /* 夕方の更新(日本の部分を今日の取引で書き直したもの)が、今表示している日本の数字と同じ日か */
@@ -1418,7 +1418,7 @@
     h += briefHTML(false);
     h += offhoursHTML();
     // 2. 原因を根本までたどる
-    if (rc || typesHTML()) h += '<section class="root-card" id="why-root"><h2>' + ico('flow') + '原因を根本までたどる</h2>' + (rc ? '<p class="why-head small">' + esc(rc.summary) + '</p>' + whyHTML(rc.why) + chainHTML(rc.chain, !(rc.why && rc.why.length)) : '') + typesHTML() + '</section>';
+    if (rc || typesHTML()) h += '<section class="root-card" id="why-root"><h2>' + ico('flow') + '原因を根本までたどる</h2>' + (rc && eveningNow() ? '<p class="notice">' + esc(mdDate(AN.asof.us)) + ' の米国の取引までの動きの説明です。' + esc(mdDate(AN.asof.jp)) + ' の日本株の理由は、下の「市場ごとの説明」の日本を見てください。</p>' : '') + (rc ? '<p class="why-head small">' + esc(rc.summary) + '</p>' + whyHTML(rc.why) + chainHTML(rc.chain, !(rc.why && rc.why.length)) : '') + typesHTML() + '</section>';
     // 2b. これまでとのつながり(分析の記録)
     var mem = AN.memory;
     if ((c && c.continuity) || (mem && mem.changes && mem.changes.length)) h += '<section><h2>' + ico('redo') + 'これまでとのつながり<a class="h-r" href="#track">記録 ›</a></h2>' + (c && c.continuity ? bullets(c.continuity) : '') +
@@ -1972,7 +1972,7 @@
     if (!rc || !AN.updated || !N.updated) return '';
     if (Math.abs(new Date(N.updated) - new Date(AN.updated)) > 86400000) return '';
     var lead = AN.ai.attribution && AN.ai.attribution.themes && AN.ai.attribution.themes[0];
-    return '<p><b>分析の結論(報道と値動きの照合より):</b> ' + esc(firstS(rc)) + '</p>' +
+    return '<p><b>分析の結論(' + (eveningNow() ? esc(mdDate(AN.asof.us)) + ' の米国の取引まで。' : '') + '報道と値動きの照合より):</b> ' + esc(firstS(rc)) + '</p>' +
       (lead ? '<p class="sub">いちばん裏付けのあるテーマ: ' + esc(lead.name) + '(総括記事 ' + lead.wraps + '/' + lead.wraps_total + '本・記事 ' + lead.articles + '本' + (lead.data && lead.data.length ? '・値動き ' + esc(lead.data.slice(0, 2).join('、')) : '') + ')</p>' : '') +
       '<p class="sub"><a href="#why">なぜ動いたか(詳しい分析) ›</a></p>';
   }

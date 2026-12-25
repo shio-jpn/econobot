@@ -164,6 +164,37 @@ def nyse_holidays(y):
     return {d for d in hs if d.year == y}
 
 
+def jp_holidays(y):
+    """東証の休業日(国民の祝日・振替休日・国民の休日・年末年始)"""
+    from datetime import date, timedelta
+    vernal, autumn = int(20.8431 + 0.242194 * (y - 1980) - (y - 1980) // 4), int(23.2488 + 0.242194 * (y - 1980) - (y - 1980) // 4)
+    hs = {date(y, m, d) for m, d in ((1, 1), (2, 11), (2, 23), (3, vernal), (4, 29), (5, 3), (5, 4), (5, 5), (8, 11), (9, autumn), (11, 3), (11, 23))}
+    hs |= {_nth_weekday(y, 1, 0, 2), _nth_weekday(y, 7, 0, 3), _nth_weekday(y, 9, 0, 3), _nth_weekday(y, 10, 0, 2)}
+    for h in sorted(hs):
+        if h.weekday() == 6:   # 日曜の祝日は、次の祝日でない日が休み
+            d = h + timedelta(days=1)
+            while d in hs:
+                d += timedelta(days=1)
+            hs.add(d)
+    hs |= {h + timedelta(days=1) for h in hs if h + timedelta(days=2) in hs and (h + timedelta(days=1)).weekday() != 6}   # 祝日にはさまれた日
+    return hs | {date(y, 1, 2), date(y, 1, 3), date(y, 12, 31)}
+
+
+def jp_trading_day(d):
+    return d.weekday() < 5 and d not in jp_holidays(d.year)
+
+
+def next_jp_session(now_jst):
+    """これから始まる(か、いま取引中の)日本の取引日"""
+    from datetime import timedelta
+    d = now_jst.date()
+    if (now_jst.hour, now_jst.minute) >= (15, 30):
+        d += timedelta(days=1)
+    while not jp_trading_day(d):
+        d += timedelta(days=1)
+    return d
+
+
 def us_trading_day(d):
     return d.weekday() < 5 and d not in nyse_holidays(d.year)
 
@@ -2578,17 +2609,18 @@ def offhours_events(articles, since):
     return keys, [a for a in ranked if not any(a is k for k in keys)]
 
 
-def _offhours_prompt(chief, since_txt, data_txt, news_txt):
+def _offhours_prompt(chief, since_txt, data_txt, news_txt, when="今日", timing=""):
     prev = {"headline": (chief or {}).get("headline"), "root": ((chief or {}).get("root_cause") or {}).get("summary")}
     return COMMON + f"""
 あなたの役割: 取引時間外の担当。前回の分析({since_txt})の後、株式市場が閉まっている間(週末・夜間・祝日)に出た重要なニュースを、
-今日の取引の前に投資家へ伝える。前回の分析の見解は下の『前回の見解』。
+次の取引の前に投資家へ伝える。前回の分析の見解は下の『前回の見解』。
+{timing}
 - 『重要な出来事』の記事を中心に、相場への影響が大きい順に1〜4件。市場全体・業種(半導体など)に効くものを先に、個別企業はその例として
 - それぞれ title(20字以内の日本語)、what(何が起きたか。だれが・何を・いつ。1〜2文)、why(なぜ株価に効くか。仕組みを1〜2文)、
   effect(米国株・日本株のどの業種にどちら向きに効きそうか。確かでない時は「〜の可能性」と書き、決めつけない)、
   sectors(効きそうな業種の名前)、evidence(根拠の記事の番号 N1 など)
 - 記事に無い事実・数字を作らない。法案・政策は、まだ決まっていない手続き(下院の審議など)があればそう書く
-- jp_today: 今日の日本株の取引で、これらの出来事がどう効きそうかを1〜2文。下の『データ』にシカゴの日経平均先物があれば、
+- jp_today: {when}の日本株の取引で、これらの出来事がどう効きそうかを1〜2文。下の『データ』にシカゴの日経平均先物があれば、
   その時刻より後に出たニュースはまだ先物に入っていないことに注意する
 - headline: 取引時間外の出来事を一言で(30字以内)
 ■前回の見解
@@ -2642,7 +2674,14 @@ def offhours_update(res, out=None, closes=None, now=None):
                               res.get("strategy"), res.get("structure"))
     try:
         eb._gemini_reset(DEEP_BUDGET)
-        r = _ask(_offhours_prompt(ai["chief"], ai["reused_from"][:16].replace("T", " "), "\n".join(data), "\n".join(lines)),
+        # 2026-12-26(土): 市場が休みの日に「東京市場でも売りが先行し」と、済んだ取引の材料をこれからの話として書いた
+        nxt, wd = next_jp_session(nj), "月火水木金土日"
+        when = "今日" if nxt == nj.date() else f"次({nxt.month}/{nxt.day} {wd[nxt.weekday()]})"
+        timing = f"- 今は{nj.month}/{nj.day}({wd[nj.weekday()]})の{nj.hour}時台。日本の次の取引は{nxt.month}/{nxt.day}({wd[nxt.weekday()]})。"
+        dj, c1 = _f(feat, "^N225", "date"), _f(feat, "^N225", "c1")
+        if dj and c1 is not None and datetime.fromisoformat(f"{dj}T15:30:00+09:00") > since:
+            timing += f"日本の{dj}の取引(日経平均 {_fmt(c1)})は前回の分析の後に終わっている。その日の15:30より前に出たニュースはもう日本株に入っているので、これから初めて響くようには書かず、すでに反応したと書く。"
+        r = _ask(_offhours_prompt(ai["chief"], ai["reused_from"][:16].replace("T", " "), "\n".join(data), "\n".join(lines), when, timing),
                  OFFHOURS_SCHEMA, "取引時間外の重要ニュース", tries=1, models=CHIEF_MODELS)
     except Exception as e:
         print(f"  [WARN] 取引時間外の重要ニュースのまとめに失敗: {type(e).__name__}: {e}")
@@ -2663,7 +2702,7 @@ def offhours_update(res, out=None, closes=None, now=None):
         return False
     ai["offhours"] = {"updated": res.get("updated") or nj.strftime("%Y-%m-%dT%H:%M+09:00"), "since": ai["reused_from"],
                       "headline": scrub(r.get("headline"), allowed, dropped), "items": items,
-                      "jp_today": scrub(r.get("jp_today"), allowed, dropped), "dropped": dropped[:10],
+                      "jp_today": scrub(r.get("jp_today"), allowed, dropped), "jp_date": nxt.isoformat(), "dropped": dropped[:10],
                       "keys": [k.get("title", "") for k in keys]}
     res["ai"] = ai
     print(f"  取引時間外の重要ニュース: {ai['offhours']['headline']}(出来事 {len(items)}件・重要な記事 {len(keys)}本・捨てた文 {len(dropped)})")
