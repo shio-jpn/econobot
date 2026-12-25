@@ -491,8 +491,8 @@
   function fnKeys() { return more ? '<div class="keys six">' + ['(', ')', '%', '.', '=', 'C'].map(function (x) { return key(x); }).join('') + '</div>' : ''; }
   function fnBtn() { return '<button class="key fn' + (more ? ' on' : '') + '" data-act="fn" aria-label="かっこや%を出す">( ) %</button>'; }
   function enter() { return key('入力', ' go'); }
-  function keypad(last) {   // last: 差額 / ▾(閉じるキー) / 00
-    return fnKeys() + '<div class="keys">' + ['7', '8', '9', '÷', '4', '5', '6', '×', '1', '2', '3', '−', '0', '000', '⌫', '+'].map(function (x) { return key(x); }).join('') + fnBtn() + (last === '▾' ? '<button class="key fn" data-act="bkeys" aria-label="電卓を閉じる">閉じる</button>' : key(last, ' fn')) + enter() + '</div>';
+  function keypad(last) {   // last: 差額 / ▾(閉じるキー) / C(全部消す)
+    return fnKeys() + '<div class="keys">' + ['7', '8', '9', '÷', '4', '5', '6', '×', '1', '2', '3', '−', '0', '00', '⌫', '+'].map(function (x) { return key(x); }).join('') + fnBtn() + (last === '▾' ? '<button class="key fn" data-act="bkeys" aria-label="電卓を閉じる">閉じる</button>' : key(last, ' fn')) + enter() + '</div>';
   }
   function minipad() {   // 資料を広く見せる時の形。数字は資料を押して入れる
     return fnKeys() + '<div class="keys five">' + ['+', '−', '×', '÷', '⌫'].map(function (x) { return key(x); }).join('') + '</div><div class="keys">' + fnBtn() + '<button class="key fn" data-act="bkeys" aria-label="数字の電卓を出す">123</button>' + enter() + '</div>';
@@ -503,7 +503,7 @@
     if (k && k.f === 'a') {
       var sel = cur.a[k.s][k.i][0];
       h = '<div class="side ' + k.s + '">' + (k.s === 'd' ? '借方' : '貸方') + 'の科目' + (sel || cur.a[k.s][k.i][1] ? '<button class="link" data-act="delrow">この行を消す</button>' : '') + '</div><div class="chips">' + q.cand.map(function (c, i) { return '<button class="chip' + (c === sel ? ' on' : '') + '" data-act="acc" data-i="' + i + '">' + esc(c) + '</button>'; }).join('') + '</div>';
-    } else if (k) h = disp() + tape() + keypad(q.type === 'j' ? '差額' : '00');
+    } else if (k) h = disp() + tape() + keypad(q.type === 'j' ? '差額' : 'C');
     if (ses.mode === 'mock') { var m = mk(), last = m.i === (ses.ex ? ses.hi : m.qs.length) - 1; return h + '<div class="pact two"><button class="btn" data-act="mprev"' + (m.i > (ses.lo || 0) ? '' : ' disabled') + '>前へ</button><button class="btn' + (ready() ? ' primary' : '') + '" data-act="' + (last ? ses.ex ? 'exhub' : 'mend' : 'mnext') + '">' + (last ? ses.ex ? '問の一覧へ' : '採点する' : '次へ') + '</button></div>'; }
     return h + (ready() ? '<button class="btn primary last show" data-act="check">答え合わせ</button>' : h ? '' : '<p class="muted" style="text-align:center">' + (q.type === 's' ? '1つ選んでください' : '入れる欄を押してください') + '</p>');   // 貸借が合うまでは出さない。途中で見たい時は「?」から
   }
