@@ -108,4 +108,9 @@ test('画面の部品: index.html と sw.js の部品がそろっている', fun
   JSON.parse(fs.readFileSync(path.join(root, 'manifest.webmanifest'), 'utf8')).icons.forEach(function (i) { assert(fs.existsSync(path.join(root, i.src))); });
   var tag = require('../tools/stamp.js')(); assert(sw.indexOf("'" + tag + "'") > 0, '中身を変えたら node boki/tools/stamp.js');
 });
+test('書体: 画面に出る字がすべて入っている(足りない字は端末の書体になり、中国の字形で出ることがある)', function () {
+  var have = new Set(fs.readFileSync(path.join(root, 'fonts/chars.txt'), 'utf8')), lack = new Set();
+  ['index.html'].concat(['data', 'js'].reduce(function (a, d) { return a.concat(fs.readdirSync(path.join(root, d)).filter(function (f) { return /\.js$/.test(f); }).map(function (f) { return d + '/' + f; })); }, [])).forEach(function (f) { for (var c of fs.readFileSync(path.join(root, f), 'utf8')) if (c >= ' ' && !have.has(c)) lack.add(c); });
+  assert(!lack.size, '足りない字 ' + [...lack].join('') + '。boki/tools/fonts.py を実行');
+});
 console.log(n + '件すべて合格');

@@ -56,7 +56,7 @@
     var up = UP[h], on = up ? up[0] : h, left = S.set.exam ? Math.round((C.startOfDay(S.set.exam) - C.startOfDay(Date.now())) / C.DAY) : null;
     $('play').classList.add('hide'); $('home').classList.remove('hide'); $('tabs').classList.toggle('hide', !S.set.ready);
     document.querySelectorAll('nav.tabs a').forEach(function (a) { a.classList.toggle('on', a.dataset.v === on); });
-    $('top').classList.toggle('hide', !S.set.ready);
+    $('top').className = 'top' + (up ? ' sub' : '') + (S.set.ready ? '' : ' hide'); tint(true);
     $('top').innerHTML = up ? '<a class="back" href="#' + up[0] + '" aria-label="戻る">‹</a><h1>' + up[1] + '</h1>' : '<h1>' + NAME[h] + '</h1>' + (left == null ? '' : '<button class="hpill" data-act="settings">' + (left > 0 ? '試験まで<b>' + left + '</b>日' : left === 0 ? '今日が試験日' : '受験日を過ぎました') + '</button>');
     $('view').className = up && lastV === up[0] ? 'fwd' : UP[lastV] && UP[lastV][0] === h ? 'bwd' : ''; lastV = h;
     if (S.set.ready) VIEWS[h](); else vStart();
@@ -78,7 +78,7 @@
   function glide(el) {   // 進み具合の棒と天びんを、前の位置から動かす
     var i = el.querySelector('.ptop .bar i'), w = i ? parseFloat(i.style.width) : 0, b = el.querySelector('.beam'), g = b ? +b.dataset.deg : 0;
     if (i && w !== was.w) anim(i, [{ width: was.w + '%' }, { width: w + '%' }], 450);
-    if (b && g !== was.deg && !still()) b.animate([{ transform: 'rotate(' + was.deg + 'deg)' }, { transform: 'rotate(' + (g + (g - was.deg) * .35) + 'deg)', offset: .5 }, { transform: 'rotate(' + g + 'deg)' }], { duration: 480, easing: 'ease-out' });
+    if (b && g !== was.deg && !still()) b.animate([{ transform: 'skewY(' + was.deg + 'deg)' }, { transform: 'skewY(' + (g + (g - was.deg) * .35) + 'deg)', offset: .5 }, { transform: 'skewY(' + g + 'deg)' }], { duration: 480, easing: 'ease-out' });
     was.w = w; was.deg = g;
   }
   function countUp(root) {   // 大きな数字を 0 から数え上げる
@@ -86,7 +86,8 @@
   }
   function draw(html) { $('view').innerHTML = html; countUp($('view')); }
   function row(act, t, n, sub, x) { return '<button class="item" data-act="' + act + '"' + (x || '') + '><span class="g">' + t + (sub ? '<small>' + sub + '</small>' : '') + '</span><span class="n">' + (n == null ? '' : n) + '</span></button>'; }
-  function theme() { document.documentElement.dataset.theme = S.set.theme; document.querySelector('meta[name=theme-color]').content = S.set.theme === 'light' ? '#faf8f2' : '#0d1412'; }
+  function theme() { document.documentElement.dataset.theme = S.set.theme; document.querySelector('meta[name=theme-color]').content = '#2a7cab'; }
+  function tint(home) { document.querySelector('meta[name=theme-color]').content = home ? '#2a7cab' : S.set.theme === 'light' ? '#f5f5f3' : '#0a0c0f'; }
 
   /* ---------- はじめに ---------- */
   function howTo() {
@@ -104,7 +105,7 @@
   function pdate(s) { var a = s.split('-'); return new Date(+a[0], a[1] - 1, +a[2]).getTime(); }
   function vStart() {   // 1画面に質問は1つ
     form = form || newForm(); var k = form.step;
-    draw('<div class="start">' + (k === 0 ? '<div class="scale" aria-hidden="true"><b>借</b><i></i><b>貸</b></div><h1>数字が変わっても、<br>書ける。</h1><p class="muted">簿記2級の仕訳 ' + B.list.length + '論点を、忘れる頃にもう一度。</p>' + (standalone() ? '' : '<details' + (isIOS() ? ' open' : '') + '><summary>ホーム画面に置く</summary>' + howTo() + '</details>') + '<button class="btn primary" data-act="step" data-k="1">はじめる</button><button class="link" data-act="import">前の記録を読み込む</button>'
+    draw('<div class="start">' + (k === 0 ? '<div class="poster"><p class="cr">日商簿記2級<br>仕訳 ' + B.list.length + '論点<br>2026年度・2027年度</p><p class="tate">数字が変わっても、書ける。<br>忘れる頃に、もう一度。</p><div class="photo" aria-hidden="true"><b>借</b><b>貸</b></div><div class="title"><h1>仕訳道場</h1><button class="btn white" data-act="step" data-k="1">はじめる</button><div class="links">' + (standalone() ? '' : '<button class="link" data-act="howto">ホーム画面に置く</button>') + '<button class="link" data-act="import">前の記録を読み込む</button></div></div></div>'
       : k === 1 ? '<h1>受験日は?</h1>' + examDate() + '<button class="btn primary" data-act="step" data-k="2">次へ</button><button class="link" data-act="step" data-k="0">戻る</button>'
       : '<h1>3級の仕訳は?</h1><div class="seg"><button data-act="start" data-v="known">だいたい覚えている<small>2級と混ぜて確かめる</small></button><button data-act="start" data-v="new">自信がない<small>3級を先に固める</small></button></div><button class="link" data-act="step" data-k="1">戻る</button>') + '</div>');
   }
@@ -117,9 +118,9 @@
   function pct(a, b) { return b ? Math.floor(a / b * 100) + '%' : '0%'; }
   function vToday() {
     var t = today(), n = counts(inS().map(function (p) { return p.id; })), all = n[0] + n[1] + n[2] + n[3], todo = t.due.length + t.fresh.length, L = t.L, did = L.n + L.r;
-    draw('<div class="hero">' + ring(todo ? did / (did + todo) : 1, todo ? '<b data-up="' + todo + '">' + todo + '</b><span>問</span>' : '<b class="txt">完了</b>') + '<p class="muted">' + (todo ? '約' + Math.max(1, Math.round(todo * 1.3)) + '分' : nextDue()) + '</p>' +
-      (todo ? '<button class="btn primary" data-act="go" data-n="0">' + (did ? '続ける' : 'はじめる') + '</button>' + (todo > 7 ? '<button class="link" data-act="go" data-n="5">5問だけ解く</button>' : '') : t.rest ? '<button class="btn" data-act="more">あと5つ進める</button>' : '') + '</div>' + week() +
-      '<button class="item" data-act="nav" data-h="log"><span class="g">習得' + bar(n) + '</span><span class="n">' + n[3] + ' / ' + all + '</span></button>' + nudge(t, todo, all ? n[3] / all : 0));
+    draw('<div class="hero"><p class="fig">' + (todo ? '<b data-up="' + todo + '">' + todo + '</b><span>問</span>' : '<b class="txt">完了</b>') + '</p><p class="muted">' + (todo ? '約' + Math.max(1, Math.round(todo * 1.3)) + '分' : nextDue()) + (todo > 7 ? '<button class="link" data-act="go" data-n="5">5問だけ解く</button>' : '') + '</p></div>' +
+      '<button class="item" data-act="nav" data-h="log"><span class="g">習得' + bar(n) + '</span><span class="n">' + n[3] + ' / ' + all + '</span></button>' + nudge(t, todo, all ? n[3] / all : 0) +
+      (todo ? '<button class="slab" data-act="go" data-n="0"><span>' + (did ? '続ける' : 'はじめる') + '</span></button>' : t.rest ? '<button class="slab" data-act="more"><span>あと5つ</span></button>' : ''));
   }
   function nudge(t, todo, r) {   // 次にすると良いことを、1つだけ
     var bn = Object.keys(S.big).length, xl = exLast(), cl = weakest();
@@ -129,9 +130,8 @@
     if (cl) return row('misses', 'ケアレスミスを直す', '', '「' + C.CTYPE[cl.t] + '」が14日で' + cl.n + '回');
     return standalone() ? '' : row('howto', 'ホーム画面に置く');
   }
-  function ring(f, h) { var R = 92, c = 2 * Math.PI * R; return '<div class="ring"><svg viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="' + R + '"/>' + (f ? '<circle class="s" cx="100" cy="100" r="' + R + '" style="--c:' + c + ';stroke-dasharray:' + f * c + ' ' + c + '"/>' : '') + '</svg><div>' + h + '</div></div>'; }
   function week() {   // 直近7日。解いた日に印
-    var o = ''; for (var i = 6; i >= 0; i--) { var t = C.addDays(Date.now(), -i), l = S.log[dk(t)], on = l && l.n + l.r; o += '<span class="' + (on ? 'on' : '') + (i ? '' : ' now') + '"><i></i>' + '日月火水木金土'[new Date(t).getDay()] + '</span>'; }
+    var o = '', i; for (i = 6; i >= 0; i--) { var t = C.addDays(Date.now(), -i), l = S.log[dk(t)], on = l && l.n + l.r; o += '<span class="' + (on ? 'on' : '') + (i ? '' : ' now') + '"><i></i>' + '日月火水木金土'[new Date(t).getDay()] + '</span>'; }
     return '<div class="week">' + o + '</div>';
   }
   var TIPS = {
@@ -270,7 +270,7 @@
       '<button class="btn primary" data-act="bigps">関係する論点を練習する</button><button class="btn" data-act="close">閉じる</button></div>';
     ses.ps = bigPs(q);
   }
-  function score(t, a, b, sub) { return '<div class="done"><div class="muted">' + t + '</div>' + ring(a / b, '<div class="big"><span data-up="' + a + '">' + a + '</span><small> / ' + b + '点</small></div>') + '<p class="muted">' + sub + '</p></div>'; }
+  function score(t, a, b, sub) { return '<div class="done"><div class="muted">' + t + '</div>' + '<div class="big"><span data-up="' + a + '">' + a + '</span><small> / ' + b + '点</small></div><div class="bar"><i class="l3" style="width:' + a / b * 100 + '%"></i></div>' + '<p class="muted">' + sub + '</p></div>'; }
   function mmss(s) { s = Math.round(s); return Math.floor(s / 60) + ':' + ('0' + s % 60).slice(-2); }
   function mockSet(sc) {   // 商業5問・工業3問
     var used = {}, qs = [];
@@ -380,7 +380,7 @@
     for (i = 0; i < 7; i++) if ((l = S.log[dk(C.addDays(now, -i))])) { wk.a += l.n + l.r; wk.ok += l.ok; wk.ms += l.ms; wk.pre += l.pre; }
     Object.keys(C.CTYPE).forEach(function (k) { if (a[k] || b[k]) rows += '<tr><td>' + C.CTYPE[k] + '</td><td>' + (b[k] || 0) + '</td><td>' + (a[k] || 0) + '</td></tr>'; });
     vLog.rows = rows; var n = counts(inS().map(function (p) { return p.id; }));
-    draw('<div class="kpi"><div><b data-up="' + wk.a + '">' + wk.a + '</b><span>この7日の問題</span></div><div><b>' + pct(wk.ok, wk.a) + '</b><span>正解率</span></div><div><b data-up="' + days + '">' + days + '</b><span>日連続</span></div></div>' + bar(n) + legend(n) + '<div class="list" style="margin-top:28px">' +
+    draw('<div class="kpi"><div><b data-up="' + wk.a + '">' + wk.a + '</b><span>この7日の問題</span></div><div><b>' + pct(wk.ok, wk.a) + '</b><span>正解率</span></div><div><b data-up="' + days + '">' + days + '</b><span>日連続</span></div></div>' + week() + bar(n) + legend(n) + '<div class="list" style="margin-top:28px">' +
       row('nav', '範囲の地図', '', '', ' data-h="map"') + row('misses', 'ケアレスミスの傾向') + row('mocks', '模試の結果', S.mocks.length || '') + row('nav', '設定', '', '', ' data-h="set"') + '</div>');
   }
   function missSheet() {
@@ -402,7 +402,7 @@
   function doImport(t) { var o = null; try { o = fix(JSON.parse(t)); } catch (e) {} if (!o) return toast('このアプリの記録ではないようです'); S = o; S.set.ready = true; save(); form = null; theme(); closeSheet(); route(); toast('読み込みました(' + Object.keys(S.cards).length + '論点)'); }
 
   /* ---------- 解く ---------- */
-  function showPlay() { $('home').classList.add('hide'); $('tabs').classList.add('hide'); $('play').classList.remove('hide'); }
+  function showPlay() { $('home').classList.add('hide'); $('tabs').classList.add('hide'); $('play').classList.remove('hide'); tint(); }
   function begin(ids, mode) {
     if (!ids.length) return toast('出せる問題がありません');
     ses = { mode: mode, q: ids.slice(), total: ids.length, done: {}, n: 0, ok: 0, c: {}, k: 0, up: 0, t: Date.now() }; go('play'); showPlay(); closeSheet(); next();
@@ -441,7 +441,7 @@
       var skip = !tap || /[第×#A-Za-z]$|#\d+-$|No\.$|No\.\d+-$|\d月$/.test(b) || /^月(?!数|割|額)|^[級分]の?[法品製]|^分の|^級|^-\d|^ドル ?$|^年\d|^か所/.test(a) || (/^日/.test(a) && /月$/.test(b)) || (/^年度/.test(a));
       out += esc(t.slice(last, m.index)) + (skip ? esc(m[0]) : '<button class="num" data-act="num" data-v="' + m[0].replace(/,/g, '') + '">' + m[0] + '</button>'); last = m.index + m[0].length;
     }
-    return (out + esc(t.slice(last))).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>');
+    return (out + esc(t.slice(last))).replace(/(<button class="num"[^>]*>[^<]*<\/button>)([、。」)%]+)/g, '<span class="nb">$1$2</span>').replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>');   // 句読点を行の頭に出さない
   }
   function badge(q) { return q.v ? '<span class="tag y">' + (q.v === '27' ? '2027年度から' : '2026年度まで') + '</span>' : ''; }
   function top() {
@@ -467,9 +467,9 @@
     var q = cur.q, a = cur.a, k = cur.act;
     if (q.type === 's') return q.o.map(function (o, i) { return '<button class="opt' + (a.s === o ? ' on' : '') + '" data-act="opt" data-i="' + i + '">' + esc(o) + '</button>'; }).join('');
     if (q.type === 'm') return q.f.map(function (f, i) { var v = val(a.m[i]); return '<div class="mf"><span>' + esc(f[0]) + '</span><button data-act="mcell" data-i="' + i + '" class="' + (k && k.i === i ? 'on' : '') + '">' + (v == null ? '<span class="ph muted">金額</span>' : F(v)) + ' <small class="muted">' + esc(f[2] || '') + '</small></button></div>'; }).join('');
-    /* T字勘定の横線が天びん。重い側へ傾き、合うと水平になる */
-    var D = tot('d'), K = tot('c'), x = D - K, ok = D && Math.abs(x) < 0.005, deg = ok || Math.abs(x) < 0.005 ? 0 : +(-Math.sign(x) * (1 + 2.2 * Math.abs(x) / Math.max(D, K))).toFixed(2);
-    return '<div class="jr' + (ok ? ' bal' : '') + '"><div class="heads"><b>借方</b><b>貸方</b></div><i class="beam" data-deg="' + deg + '" style="transform:rotate(' + deg + 'deg)"></i>' + ['d', 'c'].map(function (s) {
+    /* 借方=青、貸方=赤の面。上の辺が天びんで、重い側へ傾き、合うと水平になる */
+    var D = tot('d'), K = tot('c'), x = D - K, ok = D && Math.abs(x) < 0.005, deg = ok || Math.abs(x) < 0.005 ? 0 : +(-Math.sign(x) * (2 + 4 * Math.abs(x) / Math.max(D, K))).toFixed(2);
+    return '<div class="jr' + (ok ? ' bal' : '') + '"><div class="beam" data-deg="' + deg + '" style="transform:skewY(' + deg + 'deg)"><b>借方</b><b>貸方</b></div>' + ['d', 'c'].map(function (s) {
       return '<div class="col">' + a[s].map(function (l, i) {
         var on = function (f) { return k && k.s === s && k.i === i && k.f === f ? ' on' : ''; }, v = val(l[1]), at = ' data-act="cell" data-s="' + s + '" data-i="' + i + '" data-f="';
         if (i && !l[0] && !l[1] && !(k && k.s === s && k.i === i)) return '<div class="cell"><button class="add"' + at + 'a" aria-label="行を足す">＋</button></div>';
@@ -490,7 +490,7 @@
   function key(x, c) { return '<button class="key' + (/[÷×−+()%=]/.test(x) ? ' op' : '') + (c || '') + '" data-act="key" data-k="' + x + '"' + (x === '⌫' ? ' aria-label="1文字消す"' : x === 'C' ? ' aria-label="全部消す"' : '') + '>' + x + '</button>'; }
   function fnKeys() { return more ? '<div class="keys six">' + ['(', ')', '%', '.', '=', 'C'].map(function (x) { return key(x); }).join('') + '</div>' : ''; }
   function fnBtn() { return '<button class="key fn' + (more ? ' on' : '') + '" data-act="fn" aria-label="かっこや%を出す">( ) %</button>'; }
-  function enter() { return key('入力', ' go'); }
+  function enter() { return key('入力', ' go' + (cur.act && cur.act.s === 'c' ? ' c' : '')); }
   function keypad(last) {   // last: 差額 / ▾(閉じるキー) / 00
     return fnKeys() + '<div class="keys">' + ['7', '8', '9', '÷', '4', '5', '6', '×', '1', '2', '3', '−', '0', '000', '⌫', '+'].map(function (x) { return key(x); }).join('') + fnBtn() + (last === '▾' ? '<button class="key fn" data-act="bkeys" aria-label="電卓を閉じる">閉じる</button>' : key(last, ' fn')) + enter() + '</div>';
   }
@@ -558,11 +558,11 @@
     closeSheet(); cur.g = C.grade(q, a); cur.ms = Math.min(300000, Date.now() - cur.t0); S.draft = null; if (cur.g.ok && cur.pre) dayLog().pre++; save(); paint(true);
   }
   function verdict() {
-    var g = cur.g, k = g.ok ? 'ok' : g.kind; return '<div class="verdict ' + k + '"><span class="seal" aria-hidden="true">' + (g.ok ? '正' : k === 'careless' ? '惜' : '再') + '</span><b>' + (g.ok ? '正解' : k === 'careless' ? 'ケアレスミス: ' + C.CTYPE[g.type] : g.side ? '借方と貸方が逆です' : '不正解') + '</b>' + (g.why.length ? '<p>' + g.why.map(esc).join('<br>') + '</p>' : '') + '</div>';
+    var g = cur.g, k = g.ok ? 'ok' : g.kind; return '<div class="verdict ' + k + '"><b>' + (g.ok ? '正解' : k === 'careless' ? '惜しい' : '不正解') + '</b>' + (k === 'careless' ? '<p>ケアレスミス: ' + C.CTYPE[g.type] + '</p>' : g.side ? '<p>借方と貸方が逆です</p>' : '') + (g.why.length ? '<p>' + g.why.map(esc).join('<br>') + '</p>' : '') + '</div>';
   }
   function jt(d, c, D, X) {   // 仕訳の表。D・X があれば、正解と違う行に色を付ける
     var col = function (r, w) { return '<div class="col">' + r.map(function (l) { var ng = w && !w.some(function (m) { return m[0] === l[0] && Math.abs(m[1] - (l[1] || 0)) < 0.005; }); return '<div class="l' + (ng ? ' ng' : '') + '">' + esc(l[0] || '(科目なし)') + '<b>' + (l[1] == null ? '(金額なし)' : F(l[1])) + '</b></div>'; }).join('') + '</div>'; };
-    return '<div class="jr done2"><div class="heads"><b>借方</b><b>貸方</b></div><i class="beam"></i>' + col(d, D) + col(c, X) + '</div>';
+    return '<div class="jr done2"><div class="beam"><b>借方</b><b>貸方</b></div>' + col(d, D) + col(c, X) + '</div>';
   }
   function explain(p, q, a, g, full) {
     var h = '', x = core(q, a);
@@ -596,7 +596,7 @@
   }
   function finish() {
     var c = Object.keys(ses.c), t = today(), left = t.due.length + t.fresh.length; cur = null; ses.over = true;
-    $('play').innerHTML = '<div class="ptop"><button class="x" data-act="close" aria-label="閉じる">✕</button></div><div class="pmid"><div class="done"><div class="seal xl" aria-hidden="true">' + (left ? '済' : '皆済') + '</div><h1>' + (left ? 'ここまで完了' : '今日の分は完了') + '</h1><p class="muted">' + ses.n + '回中 ' + ses.ok + '回正解' + (ses.up ? '・新しく習得 ' + ses.up : '') + '</p></div>' +
+    $('play').innerHTML = '<div class="ptop"><button class="x" data-act="close" aria-label="閉じる">✕</button></div><div class="pmid"><div class="done end"><h1>' + (left ? 'ここまで' : '皆済') + '</h1><p class="muted">' + (left ? '' : '今日の分は完了。') + ses.n + '回中 ' + ses.ok + '回正解' + (ses.up ? '・新しく習得 ' + ses.up : '') + '</p></div>' +
       (c.length ? '<p class="warnbox"><b>' + C.CTYPE[c[0]] + '</b><br>' + TIPS[c[0]] + '</p>' : '') + '</div><div class="pbot">' + (left ? '<button class="btn primary last" data-act="go" data-n="' + (left > 7 ? 5 : 0) + '">続ける<small>残り' + left + '問</small></button><div class="links"><button class="link" data-act="close">閉じる</button></div>' : '<button class="btn primary last" data-act="close">閉じる</button>') + '</div>';
   }
 

@@ -1,7 +1,7 @@
 /* 簿記2級 仕訳道場のサービスワーカー。部品を全部端末に置き、電波がなくてもすぐ開く。
    中身を変えたら node boki/tools/stamp.js で CACHE の名前が変わり、次に開いた時に新しい版へ入れ替わる */
-var CACHE = 'boki2-03e2fca9626c';
-var SHELL = ['./', 'index.html', 'css/app.css', 'data/lib.js', 'data/syllabus.js', 'data/q1.js', 'data/q2.js', 'data/q3.js', 'data/q4.js', 'data/q5.js', 'data/q6.js', 'data/big.js', 'data/big2.js', 'js/core.js', 'js/app.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png'];
+var CACHE = 'boki2-edf3ba58da3e';
+var SHELL = ['./', 'index.html', 'css/app.css', 'fonts/text.woff2', 'fonts/bold.woff2', 'fonts/mincho.woff2', 'fonts/num.woff2', 'fonts/numb.woff2', 'data/lib.js', 'data/syllabus.js', 'data/q1.js', 'data/q2.js', 'data/q3.js', 'data/q4.js', 'data/q5.js', 'data/q6.js', 'data/big.js', 'data/big2.js', 'js/core.js', 'js/app.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png'];
 function fill() {   // 足りない分だけ取る。同じ場所にある株・英語のアプリは、更新の時に他のアプリの保存分まで消すため、開くたびに補う
   return caches.open(CACHE).then(function (c) { return Promise.all(SHELL.map(function (f) { return c.match(f).then(function (hit) { return hit || c.add(new Request(f, { cache: 'reload' })); }); })); });
 }
