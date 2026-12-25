@@ -9,8 +9,8 @@
   var S = load(), ses = null, cur = null, inst = null, tick = null;
 
   /* ---------- 記録 ---------- */
-  function blank() { return { v: 1, cards: {}, set: { exam: null, scope: 'both', base: 'known', cap: 15, theme: 'dark', ready: false }, log: {}, mocks: [], mock: null, draft: null, big: {}, bigd: null, bigl: null }; }
-  function fix(o) { var b = blank(); if (!o || typeof o !== 'object' || o.v !== 1 || !o.cards || typeof o.cards !== 'object') return null; Object.keys(b).forEach(function (k) { if (o[k] == null) o[k] = b[k]; }); o.set = Object.assign(b.set, o.set); return o; }
+  function blank() { return { v: 1, cards: {}, set: { exam: null, scope: 'both', base: 'known', cap: 15, theme: 'dark', ready: false }, log: {}, mocks: [], mock: null, draft: null, big: {}, bigd: null, bigl: null, ex: null, exl: null }; }
+  function fix(o) { var b = blank(); if (!o || typeof o !== 'object' || o.v !== 1 || !o.cards || typeof o.cards !== 'object') return null; Object.keys(b).forEach(function (k) { if (o[k] == null) o[k] = b[k]; }); if (!Array.isArray(o.mocks)) o.mocks = []; o.set = Object.assign(b.set, o.set); return o; }
   function load() { try { return fix(JSON.parse(localStorage.getItem(KEY))) || blank(); } catch (e) { return blank(); } }
   function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('保存できませんでした。端末の空き容量を確かめてください'); } }
   function dk(t) { var d = new Date(t || Date.now()); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
@@ -48,7 +48,7 @@
   function route() {
     var h = location.hash.slice(1);
     if (h === 'play') { if (ses) return; history.replaceState(null, '', '#today'); h = 'today'; }
-    if (ses) { stash(); ses = null; cur = null; }
+    if (ses) { stash(); if (ses.ex) save(); ses = null; cur = null; }
     clearInterval(tick); closeSheet();
     if (!VIEWS[h]) h = 'today';
     $('play').classList.add('hide'); $('home').classList.remove('hide'); $('tabs').classList.toggle('hide', !S.set.ready);
@@ -99,7 +99,9 @@
       (todo ? '<button class="btn primary" data-act="go" data-n="0">' + (L.n + L.r ? '続ける' : 'はじめる') + '</button>' + (todo > 7 ? '<button class="btn" data-act="go" data-n="5">5問だけ</button>' : '') : t.rest ? '<button class="btn" data-act="more">新しい論点をあと5つ進める</button>' : '') + week() + '</div>';
     h += '<div class="card"><h2>習得までの道のり</h2>' + bar(n) + legend(n) + '<p class="muted small">' + t.goal.why + '。</p>' + (L.n + L.r ? '<p class="muted small">今日解いた ' + (L.n + L.r) + '問、正解 ' + pct(L.ok, L.n + L.r) + '</p>' : '') + '</div>';
     if (cl) h += '<div class="card"><h2>最近のケアレスミス</h2><p>いちばん多いのは<b>「' + C.CTYPE[cl.t] + '」</b>(14日間で' + cl.n + '回)</p><p class="muted small">' + TIPS[cl.t] + '</p><button class="btn" data-act="careless">ケアレス特訓</button></div>';
-    if (!todo && all && n[3] / all >= 0.8) h += '<div class="card"><h2>次は総合問題</h2><p class="muted">仕訳の習得が' + pct(n[3], all) + 'になりました。第2問から第5問も始められます。</p><button class="btn" data-act="' + (S.bigd ? 'biggo' : 'bignew') + '" data-id="' + bigNextId() + '">' + (S.bigd ? '続きから' : '1題解く') + '</button></div>';
+    var bn = Object.keys(S.big).length, xl = exLast();
+    if (!todo && all && n[3] / all >= 0.8 && (S.ex || (bn >= 8 && !S.bigd && (!xl || Date.now() - xl.t > 6 * C.DAY)))) h += '<div class="card"><h2>' + (S.ex ? '模試の途中です' : '100点の模試で確かめる') + '</h2><p class="muted">' + (S.ex ? '第1問から第5問までの通しの模試です。' : '第1問から第5問までを90分で通します。まとまった時間のある日に。') + '</p><button class="btn" data-act="' + (S.ex ? 'exhub">続きから' : 'exnew">はじめる') + '</button></div>';
+    else if (!todo && all && n[3] / all >= 0.8) h += '<div class="card"><h2>次は総合問題</h2><p class="muted">仕訳の習得が' + pct(n[3], all) + 'になりました。第2問から第5問も始められます。</p><button class="btn" data-act="' + (S.bigd ? 'biggo' : 'bignew') + '" data-id="' + bigNextId() + '">' + (S.bigd ? '続きから' : '1題解く') + '</button></div>';
     draw(h + installCard());
   }
   function ring(n, all) {
@@ -137,9 +139,11 @@
   /* ---------- 模試 ---------- */
   var MOCKSEC = 20 * 60;
   function vMock() {
-    var m = S.mock, h = '<div class="card"><h2>仕訳の模試</h2><p class="muted">商業簿記の仕訳5問と工業簿記の仕訳3問。1問4点、32点満点、目標20分。要点や見直しの注意は出ません。結果は復習の予定に入ります。</p>' +
+    var m = S.mock, x = exLast(), h = '<div class="card"><h2>100点の模試</h2><p class="muted">第1問から第5問までを通しで解きます。90分、合格ラインは70点。どの問からでも解けて、途中で中断できます。</p>' + (x ? '<p class="muted small">前回 ' + x.s + '点(' + md(x.t) + ')</p>' : '') +
+      (S.ex ? '<button class="btn primary" data-act="exhub">続きから(' + exClock() + ')</button><button class="btn" data-act="exask">新しく始める</button>' : '<button class="btn" data-act="exnew">はじめる</button>') + (S.exl ? '<button class="btn" data-act="exlast">前回の答え合わせを見る</button>' : '') + '</div>';
+    h += '<div class="card"><h2>仕訳の模試</h2><p class="muted">商業簿記の仕訳5問と工業簿記の仕訳3問。1問4点、32点満点、目標20分。要点や見直しの注意は出ません。結果は復習の予定に入ります。</p>' +
       (m ? '<button class="btn primary" data-act="mockgo">続きから(' + (m.i + 1) + '問目)</button><button class="btn" data-act="mocknew">新しく始める</button>' : '<button class="btn primary" data-act="mocknew">はじめる</button>') + '</div>';
-    if (S.mocks.length) h += '<div class="card"><h2>これまでの結果</h2><table><tr><th>日付</th><th>点</th><th>ケアレス</th><th>時間</th></tr>' + S.mocks.slice(-12).reverse().map(function (x) { return '<tr><td>' + md(x.t) + '</td><td>' + x.s + ' / 32</td><td>' + x.c + '</td><td>' + mmss(x.u) + '</td></tr>'; }).join('') + '</table></div>';
+    if (S.mocks.length) h += '<div class="card"><h2>これまでの結果</h2><table><tr><th>日付</th><th>点</th><th>ケアレス</th><th>時間</th></tr>' + S.mocks.slice(-12).reverse().map(function (x) { return '<tr><td>' + md(x.t) + '</td><td>' + x.s + ' / ' + (x.f ? 100 : 32) + '</td><td>' + x.c + '</td><td>' + mmss(x.u) + '</td></tr>'; }).join('') + '</table></div>';
     draw(h + bigList());
   }
   /* ---------- 総合問題(第2問〜第5問) ----------
@@ -154,7 +158,7 @@
   function bigList() {
     var now = Date.now(), d = S.bigd && BIG[S.bigd.id] ? S.bigd : null, r = readyJ(), h = '<div class="card"><h2>第2問〜第5問の総合問題</h2><p class="muted">資料の数字を押して、解答欄にそのまま入れられます。第2問・第3問は20点、第4問は16点、第5問は12点。毎日の仕訳の予定には入りません。</p>' +
       (r < 0.8 ? '<p class="note">いまは仕訳が先です(習得 ' + pct(r, 1) + ')。仕訳の習得が80%を超えた頃に始めると、進みが速くなります。先に試しても構いません。</p>' : '') +
-      (d ? '<button class="btn primary" data-act="biggo">続きから: ' + esc(BIG[d.id].title) + '</button>' : '<button class="btn' + (r < 0.8 ? '' : ' primary') + '" data-act="bignew" data-id="' + bigNextId() + '">おまかせで1題</button>') + (S.bigl && BIG[S.bigl.id] ? '<button class="btn" data-act="biglast">前回の答え合わせを見る</button>' : '');
+      (d ? '<button class="btn primary" data-act="biggo">続きから: ' + esc(BIG[d.id].title) + '</button>' : '<button class="btn' + (r < 0.8 ? '' : ' primary') + '" data-act="bignew" data-id="' + bigNextId() + '">おまかせで1題</button>') + (S.bigl && BIG[S.bigl.id] ? '<button class="btn" data-act="biglast">前回の総合問題の答え合わせを見る</button>' : '');
     [[2, '二', '連結・個別論点'], [3, '三', '決算'], [4, '四', '原価計算'], [5, '五', '差異分析・CVP・直接原価']].forEach(function (z) {
       var k = z[0], gs = B.big.filter(function (g) { return g.q === k; }), dn = gs.filter(function (g) { return S.big[g.id]; }).length;
       h += '<details' + (bigOpenQ === k ? ' open' : '') + '><summary data-act="bigq" data-k="' + k + '"><span class="mark' + (k % 2 ? ' k' : '') + '" aria-hidden="true">' + z[1] + '</span><span>第' + k + '問<br><span class="muted small">' + z[2] + '・' + dn + ' / ' + gs.length + '種類</span></span></summary>' + gs.map(function (g) {
@@ -169,15 +173,18 @@
   function bigSig(q) { return C.hash(JSON.stringify([q.ans, q.doc])); }
   function bigBuild(r) { if (!r || !BIG[r.id]) return null; var q = C.build(BIG[r.id], r.seed, r.turn, r.sc); return bigSig(q) === r.sig ? q : null; }
   function bigNew(id) {
-    var r = { id: id, seed: Math.floor(Math.random() * 1e9), turn: (S.big[id] || { n: 0 }).n, sc: scope(), u: 0 }, q = C.build(BIG[id], r.seed, r.turn, r.sc);
-    r.sig = bigSig(q); r.a = q.f.map(function () { return ''; }); S.bigd = r; save(); bigOpen();
+    S.bigd = bigMake(id, scope()); save(); bigOpen();
+  }
+  function bigMake(id, sc) { var r = { id: id, seed: Math.floor(Math.random() * 1e9), turn: (S.big[id] || { n: 0 }).n, sc: sc, u: 0 }, q = C.build(BIG[id], r.seed, r.turn, sc); r.sig = bigSig(q); r.a = q.f.map(function () { return ''; }); return r; }
+  function bigCur(r, q) {
+    cur = { p: BIG[r.id], q: q, a: { m: r.a.slice() }, act: q.solo ? null : { i: Math.max(0, r.a.findIndex(function (x, i) { return !x && !q.f[i][3]; })), f: 'v' }, tape: [], tab: q.solo ? 'ans' : 'doc', full: { doc: false, ans: true }, y: { doc: 0, ans: 0 }, g: null };
+    paint(true);
   }
   function bigOpen() {
     var r = S.bigd, q = bigBuild(r); closeSheet();
     if (!q) { S.bigd = null; save(); route(); return toast('問題が新しくなったため、途中の解答は使えません。もう一度始めてください'); }
     ses = { mode: 'big', r: r }; go('play'); showPlay();
-    cur = { p: BIG[r.id], q: q, a: { m: r.a.slice() }, act: q.solo ? null : { i: Math.max(0, r.a.findIndex(function (x, i) { return !x && !q.f[i][3]; })), f: 'v' }, tape: [], tab: q.solo ? 'ans' : 'doc', full: { doc: false, ans: true }, y: { doc: 0, ans: 0 }, g: null };
-    paint(true);
+    bigCur(r, q);
     clearInterval(tick); tick = setInterval(function () { if (document.hidden || !ses || ses.mode !== 'big' || ses.over) return; r.u++; var c = document.querySelector('.ptop .c'); if (c) c.textContent = mmss(r.u) + ' / ' + cur.p.min + '分'; if (r.u % 10 === 0) stash(); }, 1000);
   }
   function bigVal(q, a) { return q.f.map(function (f, i) { return f[3] ? a[i] || null : val(a[i]); }); }
@@ -201,7 +208,7 @@
         var v = val(cur.a.m[x.i]); return '<div class="mf' + (x.b ? ' sum' : '') + '"><span>' + esc(x.l) + '</span><button data-act="bcell" data-i="' + x.i + '" class="' + (k && k.i === x.i ? 'on' : '') + '">' + bigAmt(v) + '</button></div>';
       }).join('');
     }).join('');
-    el.innerHTML = '<div class="ptop"><button class="x" data-act="close" aria-label="中断する">✕</button><div class="bar"><i class="l3" style="width:' + n / q.f.length * 100 + '%"></i></div><div class="c">' + mmss(ses.r.u) + ' / ' + cur.p.min + '分</div></div>' +
+    el.innerHTML = '<div class="ptop"><button class="x" data-act="close" aria-label="中断する">✕</button><div class="bar"><i class="l3" style="width:' + n / q.f.length * 100 + '%"></i></div><div class="c">' + (ses.ex ? exClock() : mmss(ses.r.u) + ' / ' + cur.p.min + '分') + '</div></div>' +
       (q.solo ? '' : '<div class="btabs"><button data-act="btab" data-t="doc" class="' + (cur.tab === 'doc' ? 'on' : '') + '">資料</button><button data-act="btab" data-t="ans" class="' + (cur.tab === 'ans' ? 'on' : '') + '">解答欄 ' + n + '/' + q.f.length + '</button></div>') +
       '<div class="pmid">' + h + '</div><div class="pbot">' + bigPanel() + '</div>';
     mid = el.querySelector('.pmid'); mid.scrollTop = cur.y[cur.tab];
@@ -215,7 +222,7 @@
   }
   function table(d) { var num = d.th.length === 3 && d.th[1] === '勘定科目'; return '<div class="tw"><table class="' + (num ? 'tb' : '') + '"><tr>' + d.th.map(function (x) { return '<th>' + esc(x) + '</th>'; }).join('') + '</tr>' + d.tr.map(function (r) { return '<tr>' + r.map(function (x) { return '<td>' + qtext(x, true) + '</td>'; }).join('') + '</tr>'; }).join('') + '</table></div>'; }
   function bigPanel() {
-    var q = cur.q, k = cur.act, n = cur.a.m.filter(Boolean).length, end = '<button class="btn primary" data-act="bend">採点する</button>';
+    var q = cur.q, k = cur.act, n = cur.a.m.filter(Boolean).length, end = ses.ex ? '<button class="btn primary" data-act="exhub">問の一覧へ</button>' : '<button class="btn primary" data-act="bend">採点する</button>';
     if (q.solo) return '<div class="pact" style="grid-template-columns:1fr;margin:0">' + end + '</div>';
     var h = '<div class="now"><button data-act="bmove" data-d="-1" aria-label="前の欄">‹</button><span>' + (k ? (q.f[k.i][4] ? '<small>' + esc(q.f[k.i][4]) + '</small>' : '') + esc(q.f[k.i][0]) : n < q.f.length ? '「有利・不利」などを選んでください' : '全部の欄が埋まりました') + '</span><button data-act="bmove" data-d="1" aria-label="次の欄">›</button></div>';
     var full = cur.full[cur.tab], sw = '<button class="btn" data-act="bkeys">' + (full ? '電卓を小さく' : '数字の電卓') + '</button>';
@@ -230,14 +237,13 @@
   function bigPs(q) { var o = []; q.js.concat(q.ans.reduce(function (a, s) { return a.concat(s.c); }, [])).forEach(function (j) { if (j.p && P[j.p] && C.inScope(P[j.p], scope()) && o.indexOf(j.p) < 0) o.push(j.p); }); return o; }
   function bigResult(r, q) {
     var v = bigVal(q, r.a), g = C.gradeBig(q, v), ng = [], b = S.big[r.id]; ses = { mode: 'big', r: r, over: true }; cur = null; clearInterval(tick); go('play'); showPlay();
-    q.ans.forEach(function (s) { s.c.forEach(function (x) { if (!x.g && !x.b && !g.ok[x.i]) ng.push(x.l); }); });
-    ng = ng.filter(function (x, i) { return ng.indexOf(x) === i; });
+    q.ans.forEach(function (s) { var a = []; s.c.forEach(function (x) { var l = x.l.replace(/\(金額だけ\)$|差異の合計は$|差異は$/, function (m) { return m.replace(/は$|\(金額だけ\)/, ''); }); if (!x.g && !x.b && !g.ok[x.i] && a.indexOf(l) < 0) a.push(l); }); if (a.length) ng.push((s.h ? '<b>' + esc(s.h) + '</b> ' : '') + a.map(esc).join('、')); });
     var row = function (x) {
       if (x.g) return ''; var ok = g.ok[x.i], y = v[x.i], f = function (z) { return x.o ? esc(z) : F(z); };
       return '<div class="l' + (ok ? '' : ' ng') + '">' + (ok ? '○ ' : '× ') + esc(x.l) + '<b>' + f(x.a) + (ok ? '' : '<small>解答: ' + (y == null ? 'なし' : f(y)) + '</small>') + '</b>' + (x.w ? '<span class="muted small">' + esc(x.w) + '</span>' : '') + '</div>';
     };
-    $('play').innerHTML = '<div class="ptop"><button class="x" data-act="close" aria-label="閉じる">✕</button></div><div class="pmid"><div class="done" style="padding-top:2vh"><div class="muted">第' + BIG[r.id].q + '問 ' + esc(BIG[r.id].title) + '</div><div class="big">' + g.s + ' / ' + q.pt + '点</div><p class="muted">' + q.f.length + '欄のうち ' + g.n + '欄が正解・' + mmss(r.u) + (b ? '・次は' + md(b.due) : '') + '</p></div>' +
-      (ng.length && !q.solo ? '<div class="card"><h2>先に見直す欄</h2><p>' + ng.map(esc).join('、') + '</p><p class="muted small">合計の欄は、ここが直れば合うことがあります。</p></div>' : '') +
+    $('play').innerHTML = '<div class="ptop"><button class="x" data-act="close" aria-label="閉じる">✕</button></div><div class="pmid"><div class="done" style="padding-top:2vh"><div class="muted">第' + BIG[r.id].q + '問 ' + esc(BIG[r.id].title) + '</div><div class="big">' + g.s + ' / ' + q.pt + '点</div><p class="muted">' + q.f.length + '欄のうち ' + g.n + '欄が正解・' + (r.u ? mmss(r.u) : '通しの模試') + (b ? '・次は' + md(b.due) : '') + '</p></div>' +
+      (ng.length && !q.solo ? '<div class="card"><h2>先に見直す欄</h2>' + ng.map(function (x) { return '<p>' + x + '</p>'; }).join('') + '<p class="muted small">合計の欄は、ここが直れば合うことがあります。</p></div>' : '') +
       q.ans.map(function (s) { return '<div class="ans"><h4>' + esc(s.h || '答え') + '</h4>' + s.c.map(row).join('') + '</div>'; }).join('') +
       (q.js.length ? '<div class="card"><h2>' + (BIG[r.id].q > 3 ? '解き方と仕訳' : '1つずつの仕訳') + '</h2>' + q.js.map(function (j) { var t = j.t.split('\n')[0]; return '<details><summary>' + esc(t.length > 34 ? t.slice(0, 33) + '…' : t) + '</summary><div class="ans">' + (j.t.length > 34 ? '<p class="muted small">' + esc(j.t) + '</p>' : '') + (j.d ? jt(j.d, j.c) : '<p>' + esc(j.n) + '</p>') + (j.w ? '<p class="small">' + esc(j.w) + '</p>' : '') + (j.p && P[j.p] && C.inScope(P[j.p], scope()) ? '<button class="btn" data-act="one" data-id="' + j.p + '">' + (j.d ? 'この仕訳を練習する' : 'この論点を練習する') + '</button>' : '') + '</div></details>'; }).join('') + '</div>' : '') +
       (q.doc.length ? '<div class="card"><details><summary>問題の資料</summary>' + q.doc.map(function (d) { return '<h3>' + esc(d.h) + '</h3>' + (d.p ? '<p>' + qtext(d.p, false) + '</p>' : '') + (d.tr ? table(d) : ''); }).join('') + '</details></div>' : '') +
@@ -245,8 +251,8 @@
     ses.ps = bigPs(q);
   }
   function mmss(s) { s = Math.round(s); return Math.floor(s / 60) + ':' + ('0' + s % 60).slice(-2); }
-  function newMock() {
-    var sc = scope(), used = {}, qs = [];
+  function mockSet(sc) {   // 商業5問・工業3問
+    var used = {}, qs = [];
     function pick(units, n) {
       var pool = C.shuffle(inS().filter(function (p) { return units.indexOf(p.unit) >= 0; }), Math.random);
       for (var pass = 0; pass < 3 && n; pass++) pool.forEach(function (p) {
@@ -255,17 +261,77 @@
       });
     }
     pick('bcdefghijkl', 5); pick('nopq', 3);
-    S.mock = { sc: sc, qs: qs, ans: qs.map(function () { return null; }), i: 0, u: 0 }; save();
+    return { sc: sc, qs: qs, ans: qs.map(function () { return null; }), i: 0, u: 0 };
   }
-  function openMock() { ses = { mode: 'mock', m: S.mock }; go('play'); showPlay(); mockQ(S.mock.i); tick = setInterval(function () { if (!document.hidden && ses && !ses.over) { ses.m.u++; var c = document.querySelector('.ptop .c'); if (c) { c.textContent = clock(); c.style.color = ses.m.u > MOCKSEC ? 'var(--warn)' : ''; } if (ses.m.u % 10 === 0) save(); } }, 1000); }
+  function newMock() { S.mock = mockSet(scope()); save(); }
+  function openMock() { ses = { mode: 'mock', m: S.mock }; go('play'); showPlay(); mockQ(S.mock.i); clearInterval(tick); tick = setInterval(function () { if (!document.hidden && ses && !ses.over) { ses.m.u++; var c = document.querySelector('.ptop .c'); if (c) { c.textContent = clock(); c.style.color = ses.m.u > MOCKSEC ? 'var(--warn)' : ''; } if (ses.m.u % 10 === 0) save(); } }, 1000); }
   function clock() { var r = MOCKSEC - S.mock.u; return r >= 0 ? '残り ' + mmss(r) : '超過 ' + mmss(-r); }
-  function mockQ(i) { var m = S.mock, x = m.qs[i]; m.i = i; ask(P[x.id], C.build(P[x.id], x.seed, x.turn, m.sc), m.ans[i]); }
+  function mk() { return ses.ex ? S.ex.j : S.mock; }
+  function mockQ(i) { var m = mk(), x = m.qs[i]; m.i = i; ask(P[x.id], C.build(P[x.id], x.seed, x.turn, m.sc), m.ans[i]); }
+  function jRes(m) { return m.qs.map(function (x, i) { var q = C.build(P[x.id], x.seed, x.turn, m.sc), a = m.ans[i] || blankAns(q); return { q: q, a: a, g: C.grade(q, core(q, a)) }; }); }
+  function jRec(res, now) { var s = 0, c = 0; res.forEach(function (r) { if (r.g.ok) s += 4; if (r.g.kind === 'careless') c++; record(r.q.id, r.g.ok ? 3 : r.g.kind === 'careless' ? 'c' : 1, r.g, 0, now); }); return { s: s, c: c }; }
+  function jHtml(res, a, b) { return res.map(function (r, i) { return '<details' + (r.g.ok ? '' : ' open') + '><summary>' + (r.g.ok ? '○' : r.g.kind === 'careless' ? '△' : '×') + ' ' + a + (i + 1) + b + ' ' + esc(P[r.q.id].title) + '</summary>' + '<div class="qt">' + qtext(r.q.t, false) + '</div>' + explain(P[r.q.id], r.q, r.a, r.g) + '</details>'; }).join(''); }
   function mockEnd() {
-    var m = S.mock, now = Date.now(), res = m.qs.map(function (x, i) { var q = C.build(P[x.id], x.seed, x.turn, m.sc), a = m.ans[i] || blankAns(q); return { q: q, a: a, g: C.grade(q, core(q, a)) }; });
-    var s = 0, c = 0; res.forEach(function (r) { if (r.g.ok) s += 4; if (r.g.kind === 'careless') c++; record(r.q.id, r.g.ok ? 3 : r.g.kind === 'careless' ? 'c' : 1, r.g, 0, now); });
+    var m = S.mock, now = Date.now(), res = jRes(m), t = jRec(res, now), s = t.s, c = t.c;
     dayLog().ms += m.u * 1000; S.mocks.push({ t: now, s: s, c: c, u: m.u }); S.mock = null; save(); ses.over = true; cur = null; clearInterval(tick);
     $('play').innerHTML = '<div class="ptop"><button class="x" data-act="close" aria-label="閉じる">✕</button></div><div class="pmid"><div class="done" style="padding-top:2vh"><div class="muted">模試の結果</div><div class="big">' + s + ' / 32点</div><p class="muted">' + mmss(m.u) + ' ・ケアレスミス ' + c + '問</p></div>' +
-      res.map(function (r, i) { return '<details' + (r.g.ok ? '' : ' open') + '><summary>' + (r.g.ok ? '○' : r.g.kind === 'careless' ? '△' : '×') + ' 第' + (i + 1) + '問 ' + esc(P[r.q.id].title) + '</summary>' + '<div class="qt">' + qtext(r.q.t, false) + '</div>' + explain(P[r.q.id], r.q, r.a, r.g) + '</details>'; }).join('') + '<button class="btn primary" data-act="close">閉じる</button></div>';
+      jHtml(res, '第', '問') + '<button class="btn primary" data-act="close">閉じる</button></div>';
+  }
+
+  /* ---------- 100点の模試(第1問〜第5問、90分) ----------
+     S.ex = 解いている途中 { j: 仕訳8問, b: 総合問題4題, u: 秒 } / S.exl = 最後の結果。どの問からでも解ける */
+  var EXSEC = 90 * 60, EX = [['一', '第1問 仕訳', 20, 0, 5], ['二', '第2問', 20, 0], ['三', '第3問', 20, 1], ['四', '第4問(1) 仕訳', 12, 5, 8], ['四', '第4問(2)', 16, 2], ['五', '第5問', 12, 3]];
+  function exClock() { var r = EXSEC - S.ex.u; return r >= 0 ? '残り ' + mmss(r) : '超過 ' + mmss(-r); }
+  function jSig(j) { return C.hash(JSON.stringify(j.qs.map(function (x) { return P[x.id] ? C.build(P[x.id], x.seed, x.turn, j.sc) : 0; }))); }
+  function exOk(e) { return !!e && !!e.j && !!e.b && e.j.qs.every(function (x) { return P[x.id]; }) && jSig(e.j) === e.sig && e.b.every(bigBuild); }
+  function exLast() { return S.mocks.filter(function (x) { return x.f; }).pop(); }
+  function exNew() {
+    var sc = scope(), j = mockSet(sc), e = { j: j, sig: jSig(j), u: 0 };
+    e.b = [2, 3, 4, 5].map(function (k) {   // 解いた回数の少ない種類から。正誤だけの問題は本試験の形ではないので出さない
+      var n = function (g) { return S.big[g.id] ? S.big[g.id].n : 0; }, a = B.big.filter(function (g) { return g.q === k && !C.build(g, 1, 0, sc).solo; }), m = Math.min.apply(null, a.map(n)), g = C.shuffle(a.filter(function (x) { return n(x) === m; }), Math.random)[0];
+      return bigMake(g.id, sc);
+    });
+    S.ex = e; save(); exHub();
+  }
+  function exStart(x) {
+    ses = x; go('play'); showPlay(); clearInterval(tick);
+    tick = setInterval(function () { if (document.hidden || !ses || !ses.ex) return; S.ex.u++; var c = document.querySelector('.ptop .c'); if (c) { c.textContent = exClock(); c.style.color = S.ex.u > EXSEC ? 'var(--warn)' : ''; } if (S.ex.u % 10 === 0) { stash(); save(); } }, 1000);
+  }
+  function exHub() {
+    closeSheet();
+    if (!exOk(S.ex)) { S.ex = null; save(); go('mock'); return toast('問題が新しくなったため、途中の模試は使えません。もう一度始めてください'); }
+    exStart({ mode: 'hub', ex: true }); cur = null;
+    $('play').innerHTML = '<div class="ptop"><button class="x" data-act="close" aria-label="中断する">✕</button><div style="flex:1"></div><div class="c">' + exClock() + '</div></div><div class="pmid"><div class="card" style="margin-top:0"><h2>問の一覧</h2><p class="muted">どの問からでも解けます。解答は自動で保存され、あとで直せます。</p>' + EX.map(function (z, i) {
+      var c = exCount(i); return '<button class="item" data-act="expart" data-i="' + i + '"><span class="mark' + (i > 2 ? ' k' : '') + '" aria-hidden="true">' + z[0] + '</span><span class="g">' + z[1] + '<br><span class="muted small">' + z[2] + '点' + (z[4] ? '' : '・' + esc(BIG[S.ex.b[z[3]].id].title)) + '</span></span><span class="n">' + (c[0] === c[1] ? '済 ' : '') + c[0] + '/' + c[1] + '</span></button>'; }).join('') + '</div></div><div class="pbot"><button class="btn primary" style="margin:0" data-act="exend">採点する</button></div>';
+  }
+  function exCount(i) {   // [答えた数, 全部の数]
+    var z = EX[i], e = S.ex; if (!z[4]) { var a = e.b[z[3]].a; return [a.filter(Boolean).length, a.length]; }
+    return [e.j.ans.slice(z[3], z[4]).filter(function (a) { return a && ['d', 'c'].every(function (s) { return a[s].some(function (l) { return l[0] && l[1]; }); }); }).length, z[4] - z[3]];
+  }
+  function exPart(i) {
+    var z = EX[i], e = S.ex;
+    if (z[4]) { exStart({ mode: 'mock', ex: true, lo: z[3], hi: z[4] }); mockQ(e.j.i >= z[3] && e.j.i < z[4] ? e.j.i : z[3]); }
+    else { exStart({ mode: 'big', ex: true, r: e.b[z[3]] }); bigCur(ses.r, bigBuild(ses.r)); }
+  }
+  function exEnd() {
+    var e = S.ex, now = Date.now(), t = jRec(jRes(e.j), now), s = t.s; closeSheet();
+    e.b.forEach(function (r) { var q = bigBuild(r), g = C.gradeBig(q, bigVal(q, r.a)); s += g.s; S.big[r.id] = C.nextBig(S.big[r.id], g.s, q.pt, now, S.set.exam); });
+    dayLog().ms += e.u * 1000; e.t = now; S.mocks.push({ t: now, s: s, c: t.c, u: e.u, f: 1 }); S.exl = e; S.ex = null; save(); exResult();
+  }
+  function exResult() {
+    var e = S.exl; if (!exOk(e)) { S.exl = null; save(); go('mock'); return toast('問題が新しくなったため、前回の結果の中身は見られません'); }
+    var res = jRes(e.j), pt = EX.map(function (z) { if (z[4]) return res.slice(z[3], z[4]).filter(function (r) { return r.g.ok; }).length * 4; var r = e.b[z[3]], q = bigBuild(r); return C.gradeBig(q, bigVal(q, r.a)).s; }), s = pt.reduce(function (a, b) { return a + b; }, 0);
+    var w = EX.map(function (z, i) { return i; }).sort(function (a, b) { return (EX[b][2] - pt[b]) - (EX[a][2] - pt[a]); }).filter(function (i) { return pt[i] < EX[i][2]; }).slice(0, 2);
+    ses = { mode: 'exr', over: true }; cur = null; clearInterval(tick); go('play'); showPlay();
+    $('play').innerHTML = '<div class="ptop"><button class="x" data-act="close" aria-label="閉じる">✕</button></div><div class="pmid"><div class="done" style="padding-top:2vh"><div class="muted">100点の模試</div><div class="big">' + s + ' / 100点</div><p class="muted">' + (s >= 70 ? '合格ラインの70点に届きました' : '合格ラインの70点まで、あと' + (70 - s) + '点') + '<br>' + mmss(e.u) + ' / 90分</p></div>' +
+      '<div class="card"><h2>問ごとの点</h2>' + EX.map(function (z, i) { var full = pt[i] === z[2], x = '<span class="g">' + z[1] + (z[4] ? '' : '<br><span class="muted small">' + esc(BIG[e.b[z[3]].id].title) + '</span>') + '<span class="bar"><i class="l3" style="width:' + pt[i] / z[2] * 100 + '%"></i></span></span><span class="n">' + pt[i] + ' / ' + z[2] + '</span>'; return '<button class="item" data-act="exsee" data-i="' + i + '" aria-label="' + z[1] + 'の答え合わせ">' + x + '</button>'; }).join('') + '<p class="muted small">押すと答え合わせが開きます。</p></div>' +
+      (w.length ? '<div class="card"><h2>先に直す所</h2><p>' + w.map(function (i) { return z1(i) + '(あと' + (EX[i][2] - pt[i]) + '点)'; }).join('、') + '</p><p class="muted small">落とした点が大きい順です。仕訳の間違いは、今日の復習に入りました。</p></div>' : '') + '<button class="btn primary" data-act="close">閉じる</button></div>';
+    function z1(i) { return EX[i][1]; }
+  }
+  function exSee(i) {
+    var z = EX[i], e = S.exl; if (!z[4]) { var r = e.b[z[3]]; bigResult(r, bigBuild(r)); ses.back = true; return; }
+    ses = { mode: 'exr', over: true, back: true };
+    $('play').innerHTML = '<div class="ptop"><button class="x" data-act="close" aria-label="結果へ戻る">✕</button></div><div class="pmid"><h2>' + z[1] + '</h2>' + jHtml(jRes(e.j).slice(z[3], z[4]), '', '.') + '<button class="btn primary" data-act="close">結果へ戻る</button></div>';
   }
 
   /* ---------- 範囲 ---------- */
@@ -326,8 +392,8 @@
   }
   function stash() {
     if (!cur || cur.g) return;
-    if (ses.mode === 'big') { if (!ses.over) { ses.r.a = cur.a.m; S.bigd = ses.r; save(); } }
-    else if (ses.mode === 'mock') { if (!ses.over) { S.mock.ans[S.mock.i] = cur.a; save(); } }
+    if (ses.mode === 'big') { if (!ses.over) { ses.r.a = cur.a.m; if (!ses.ex) S.bigd = ses.r; save(); } }
+    else if (ses.mode === 'mock') { if (!ses.over) { mk().ans[mk().i] = cur.a; save(); } }
     else { S.draft = { id: cur.q.id, seed: cur.q.seed, a: cur.a }; save(); }
   }
   /* 欄には式をそのまま入れておき、値は式から計算する */
@@ -351,7 +417,7 @@
   }
   function badge(q) { return q.v ? '<span class="tag y">' + (q.v === '27' ? '2027年度から' : '2026年度まで') + '</span>' : ''; }
   function top() {
-    if (ses.mode === 'mock') return '<div class="ptop"><button class="x" data-act="close" aria-label="中断する">✕</button><div class="bar"><i class="l3" style="width:' + (S.mock.i + 1) / S.mock.qs.length * 100 + '%"></i></div><div class="c">' + clock() + '</div></div>';
+    if (ses.mode === 'mock') return '<div class="ptop"><button class="x" data-act="close" aria-label="中断する">✕</button><div class="bar"><i class="l3" style="width:' + (ses.ex ? (mk().i - ses.lo + 1) / (ses.hi - ses.lo) : (S.mock.i + 1) / S.mock.qs.length) * 100 + '%"></i></div><div class="c">' + (ses.ex ? exClock() : clock()) + '</div></div>';
     var d = Object.keys(ses.done).length; return '<div class="ptop"><button class="x" data-act="close" aria-label="中断する">✕</button><div class="bar"><i class="l3" style="width:' + d / ses.total * 100 + '%"></i></div><div class="c">' + d + ' / ' + ses.total + '</div></div>';
   }
   function paint(fresh) {
@@ -361,7 +427,7 @@
       el.innerHTML = top() + '<div class="pmid"><p class="qhead">新しい論点 ・ ' + UN[p.unit] + '</p><div class="card" style="margin-top:0">' + mark(p.unit) + '<div style="height:10px"></div>' + badge(q) + '<div class="big" style="font-size:22px">' + esc(p.title) + '</div><p>' + esc(p.point) + '</p><p class="warnbox"><b>ミスしやすい所</b><br>' + esc(p.warn) + '</p></div></div><div class="pbot"><button class="btn primary" style="margin:0" data-act="teachok">問題を解く</button></div>'; return;
     }
     pad();
-    var head = ses.mode === 'mock' ? '第' + (S.mock.i + 1) + '問 / ' + S.mock.qs.length + ' ・ ' + (p.unit < 'n' ? '商業簿記' : '工業簿記') : (q.type === 'j' ? '仕訳を答えなさい' : q.type === 'm' ? '金額を求めなさい' : '選びなさい');
+    var head = ses.mode === 'mock' ? (ses.ex ? '第' + (ses.lo ? 4 : 1) + '問 仕訳 ' + (mk().i - ses.lo + 1) + ' / ' + (ses.hi - ses.lo) : '第' + (S.mock.i + 1) + '問 / ' + S.mock.qs.length) + ' ・ ' + (p.unit < 'n' ? '商業簿記' : '工業簿記') : (q.type === 'j' ? '仕訳を答えなさい' : q.type === 'm' ? '金額を求めなさい' : '選びなさい');
     var h = '<p class="qhead">' + badge(q) + head + '</p><div class="qt">' + qtext(q.t, !cur.g) + '</div>';
     if (cur.g) { el.innerHTML = top() + '<div class="pmid">' + verdict() + h + explain(p, q, cur.a, cur.g) + '</div>' + after(); el.querySelector('.pmid').scrollTop = 0; return; }
     if (cur.hint) h += '<div class="note">' + esc(p.point) + '</div>';
@@ -405,7 +471,7 @@
     } else if (k) {
       h = disp() + keypad(q.type === 'j' ? '差額' : '00');
     }
-    if (ses.mode === 'mock') { var last = S.mock.i === S.mock.qs.length - 1; return h + '<div class="pact two"><button class="btn" data-act="mprev"' + (S.mock.i ? '' : ' disabled') + '>前の問題</button><button class="btn primary" data-act="' + (last ? 'mend' : 'mnext') + '">' + (last ? '採点する' : '次の問題') + '</button></div>'; }
+    if (ses.mode === 'mock') { var m = mk(), last = m.i === (ses.ex ? ses.hi : m.qs.length) - 1; return h + '<div class="pact two"><button class="btn" data-act="mprev"' + (m.i > (ses.lo || 0) ? '' : ' disabled') + '>前の問題</button><button class="btn primary" data-act="' + (last ? ses.ex ? 'exhub' : 'mend' : 'mnext') + '">' + (last ? ses.ex ? '問の一覧へ' : '採点する' : '次の問題') + '</button></div>'; }
     return h + '<div class="pact"><button class="btn" data-act="hint">' + (cur.hint ? '要点を隠す' : '要点を見る') + '</button><button class="btn primary" data-act="check">答え合わせ</button></div>';
   }
   function press(x) {
@@ -522,7 +588,10 @@
     one: function (d) { begin([d.id], 'train'); },
     syl: function (d) { sylSheet(d.k); }, pat: function (d) { patSheet(d.id); },
     mocknew: function () { newMock(); openMock(); }, mockgo: function () { openMock(); },
-    mprev: function () { stash(); mockQ(S.mock.i - 1); }, mnext: function () { stash(); mockQ(S.mock.i + 1); },
+    mprev: function () { stash(); mockQ(mk().i - 1); }, mnext: function () { stash(); mockQ(mk().i + 1); },
+    exnew: function () { exNew(); }, exhub: function () { stash(); exHub(); }, expart: function (d) { exPart(+d.i); }, exlast: function () { exResult(); }, exsee: function (d) { exSee(+d.i); }, exendok: function () { exEnd(); },
+    exask: function () { sheet('<h2>新しく始めますか?</h2><p>途中の模試の解答は消えます。</p><button class="btn" data-act="fix">やめる</button><button class="btn danger" data-act="exnew">新しく始める</button>'); },
+    exend: function () { var a = EX.map(function (z, i) { var c = exCount(i); return c[0] < c[1] ? '<p>' + z[1] + ' … あと' + (c[1] - c[0]) + (z[4] ? '問' : '欄') + '</p>' : ''; }).join(''); sheet('<h2>採点しますか?</h2>' + (a ? '<p class="muted small">まだ答えていない所</p>' + a : '<p>全部の問に答えています。</p>') + '<button class="btn primary" data-act="exendok">採点する</button><button class="btn" data-act="fix">戻る</button>'); },
     bigq: function (d) { bigOpenQ = bigOpenQ === +d.k ? 0 : +d.k; }, bigask: function (d) { bigSheet(d.id); }, bignew: function (d) { bigNew(d.id); }, biggo: function () { bigOpen(); },
     biglast: function () { var q = bigBuild(S.bigl); if (q) bigResult(S.bigl, q); else { S.bigl = null; save(); route(); toast('問題が新しくなったため、前回の答え合わせは見られません'); } },
     btab: function (d) { cur.tab = d.t; paint(); }, bkeys: function () { cur.full[cur.tab] = !cur.full[cur.tab]; paint(); },
@@ -537,7 +606,7 @@
     bigps: function () { begin(C.mix(byWeak(ses.ps).slice(0, 10), function (id) { return P[id].unit; }), 'train'); },
     mend: function () { stash(); var n = S.mock.qs.filter(function (x, i) { var q = C.build(P[x.id], x.seed, x.turn, S.mock.sc), a = S.mock.ans[i]; if (!a) return true; a = core(q, a); return !a.d.length || !a.c.length; }).length; sheet('<h2>採点しますか?</h2><p>' + (n ? '答えていない問題が' + n + '問あります。' : '全問に答えています。') + '</p><button class="btn primary" data-act="mendok">採点する</button><button class="btn" data-act="fix">戻る</button>'); },
     mendok: function () { closeSheet(); mockEnd(); },
-    close: function () { if (ses && (ses.mode === 'mock' || ses.mode === 'big') && !ses.over) toast('途中まで保存しました'); go(ses && (ses.mode === 'mock' || ses.mode === 'big') ? 'mock' : ses && ses.mode === 'train' ? 'train' : 'today'); },
+    close: function () { if (ses && ses.back) return exResult(); if (ses && ses.ex && ses.mode !== 'hub') { stash(); return exHub(); } if (ses && /^(mock|big|hub)$/.test(ses.mode) && !ses.over) toast('途中まで保存しました'); go(ses && /^(mock|big|hub|exr)$/.test(ses.mode) ? 'mock' : ses && ses.mode === 'train' ? 'train' : 'today'); },
     teachok: function () { ses.teach = false; cur.t0 = Date.now(); paint(true); },
     cell: function (d) { cur.act = { s: d.s, i: +d.i, f: d.f }; paint(); }, mcell: function (d) { cur.act = { i: +d.i, f: 'v' }; paint(); },
     acc: function (d) { var k = cur.act, l = cur.a[k.s][k.i]; l[0] = cur.q.cand[+d.i]; if (l[1]) return advance(); cur.act = { s: k.s, i: k.i, f: 'v' }; paint(); },
@@ -572,7 +641,7 @@
   });
   window.addEventListener('hashchange', route);
   window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); inst = e; if (!ses) route(); });
-  window.addEventListener('pagehide', function () { if (ses) stash(); });
+  window.addEventListener('pagehide', function () { if (ses) { stash(); if (ses.ex) save(); } });
   document.addEventListener('visibilitychange', function () { if (document.hidden) { if (ses) stash(); } else if (!ses && S.set.ready && $('sheet').classList.contains('hide') && lastDay !== dk()) { lastDay = dk(); route(); } });
   var lastDay = dk();
 
