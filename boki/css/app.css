@@ -281,6 +281,10 @@ button:focus-visible,summary:focus-visible,a:focus-visible,input:focus-visible,s
 .tf .opt{background:var(--card2);text-align:center;padding:10px}
 .tf .opt.on{background:var(--accent-soft)}
 .now{display:flex;align-items:center;gap:6px;margin-bottom:2px}
-.now span{flex:1;min-width:0;text-align:center;font-size:13px;font-weight:600;color:var(--accent);line-height:1.3;max-height:2.6em;overflow:hidden}
+.now span{flex:1;min-width:0;text-align:center;font-size:13px;font-weight:600;color:var(--accent);line-height:1.3;max-height:3.7em;overflow:hidden}
+.now small{display:block;font-weight:400;font-size:11px;color:var(--sub);line-height:1.25}
 .now button{border:0;background:var(--card2);border-radius:10px;width:44px;height:34px;font-size:20px;line-height:1;flex:none}
 .ans .l small{display:block;font-weight:400;font-size:12.5px}
+.card h3+.item{margin-top:8px}
+.tf .two{margin-top:0}
+.done{overflow-wrap:anywhere}

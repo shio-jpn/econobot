@@ -30,8 +30,8 @@
     if (q.type === 'm') q.f.forEach(function (x) { x[1] = +x[1].toFixed(6); });
     if (q.type === 's') { q.a = q.o[0]; q.o = shuffle(q.o, f); }
     if (q.ans) {   // 総合問題。f = 答える欄だけを並べたもの
-      q.f = []; q.type = 'b';
-      q.ans.forEach(function (s) { s.c.forEach(function (x) { if (!x.o) x.a = +x.a.toFixed(6); if (!x.g) { x.i = q.f.length; q.f.push([x.l, x.a, '', x.o]); } }); });
+      q.f = []; q.type = 'b'; q.pt = p.pt;
+      q.ans.forEach(function (s) { s.c.forEach(function (x) { if (!x.o) x.a = +x.a.toFixed(6); if (!x.g) { x.i = q.f.length; q.f.push([x.l, x.a, '', x.o, s.h]); } }); });
       q.js.forEach(function (j) { if (j.d) { j.d = merge(j.d); j.c = merge(j.c); } });
     }
     return q;
@@ -86,15 +86,15 @@
     if (!extra.length && miss.length === 1 && d.length + c.length > 1 && !near(sum(d), sum(c))) return { ok: false, kind: 'careless', type: 'omit', why: why };
     return { ok: false, kind: 'know', why: why };
   }
-  /* 総合問題: 欄ごとに採点して20点満点にする。全部合った時だけ20点 */
+  /* 総合問題: 欄ごとに採点して点(第2・3問 20点、第4問 16点、第5問 12点)に直す。全部合った時だけ満点 */
   function gradeBig(q, a) {
     var ok = q.f.map(function (f, i) { return a[i] != null && (f[3] ? a[i] === f[1] : near(a[i], f[1])); }), n = ok.filter(Boolean).length;
-    return { ok: ok, n: n, s: Math.floor(20 * n / q.f.length) };
+    return { ok: ok, n: n, s: Math.floor(q.pt * n / q.f.length) };
   }
-  /* 総合問題の次の時期: 18点以上で間隔を広げ、届かない時は数日後にもう一度 */
-  function nextBig(b, s, now, exam) {
+  /* 総合問題の次の時期: 9割以上で間隔を広げ、届かない時は数日後にもう一度 */
+  function nextBig(b, s, pt, now, exam) {
     b = b || { n: 0, iv: 0, h: [] };
-    var iv = s >= 18 ? Math.min(MAXIVL, b.iv >= 7 ? Math.round(b.iv * 2.2) : 7) : s >= 14 ? 5 : 2, due = addDays(startOfDay(now), iv);
+    var iv = s >= pt * 0.9 ? Math.min(MAXIVL, b.iv >= 7 ? Math.round(b.iv * 2.2) : 7) : s >= pt * 0.7 ? 5 : 2, due = addDays(startOfDay(now), iv);
     if (exam && exam > now && due >= startOfDay(exam)) due = Math.max(addDays(startOfDay(now), 1), addDays(startOfDay(exam), -2));
     return { n: b.n + 1, iv: iv, due: due, t: now, h: b.h.concat(s).slice(-10) };
   }

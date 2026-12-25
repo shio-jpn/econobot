@@ -99,7 +99,7 @@
       (todo ? '<button class="btn primary" data-act="go" data-n="0">' + (L.n + L.r ? '続ける' : 'はじめる') + '</button>' + (todo > 7 ? '<button class="btn" data-act="go" data-n="5">5問だけ</button>' : '') : t.rest ? '<button class="btn" data-act="more">新しい論点をあと5つ進める</button>' : '') + week() + '</div>';
     h += '<div class="card"><h2>習得までの道のり</h2>' + bar(n) + legend(n) + '<p class="muted small">' + t.goal.why + '。</p>' + (L.n + L.r ? '<p class="muted small">今日解いた ' + (L.n + L.r) + '問、正解 ' + pct(L.ok, L.n + L.r) + '</p>' : '') + '</div>';
     if (cl) h += '<div class="card"><h2>最近のケアレスミス</h2><p>いちばん多いのは<b>「' + C.CTYPE[cl.t] + '」</b>(14日間で' + cl.n + '回)</p><p class="muted small">' + TIPS[cl.t] + '</p><button class="btn" data-act="careless">ケアレス特訓</button></div>';
-    if (!todo && all && n[3] / all >= 0.8) h += '<div class="card"><h2>次は総合問題</h2><p class="muted">仕訳の習得が' + pct(n[3], all) + 'になりました。第2問・第3問も始められます。</p><button class="btn" data-act="' + (S.bigd ? 'biggo' : 'bignew') + '" data-id="' + bigNextId() + '">' + (S.bigd ? '続きから' : '1題解く') + '</button></div>';
+    if (!todo && all && n[3] / all >= 0.8) h += '<div class="card"><h2>次は総合問題</h2><p class="muted">仕訳の習得が' + pct(n[3], all) + 'になりました。第2問から第5問も始められます。</p><button class="btn" data-act="' + (S.bigd ? 'biggo' : 'bignew') + '" data-id="' + bigNextId() + '">' + (S.bigd ? '続きから' : '1題解く') + '</button></div>';
     draw(h + installCard());
   }
   function ring(n, all) {
@@ -142,21 +142,23 @@
     if (S.mocks.length) h += '<div class="card"><h2>これまでの結果</h2><table><tr><th>日付</th><th>点</th><th>ケアレス</th><th>時間</th></tr>' + S.mocks.slice(-12).reverse().map(function (x) { return '<tr><td>' + md(x.t) + '</td><td>' + x.s + ' / 32</td><td>' + x.c + '</td><td>' + mmss(x.u) + '</td></tr>'; }).join('') + '</table></div>';
     draw(h + bigList());
   }
-  /* ---------- 総合問題(第2問・第3問) ----------
+  /* ---------- 総合問題(第2問〜第5問) ----------
      S.big = 問題ごとの成績と次の時期 / S.bigd = 解いている途中 / S.bigl = 最後に解いた答え */
   function readyJ() { var n = counts(inS().map(function (p) { return p.id; })); return n[3] / (n[0] + n[1] + n[2] + n[3] || 1); }
   function bigNextId() {   // 時期が来たもの → まだのもの → 点の低いもの
     var now = Date.now(), last = S.bigl && S.bigl.id, a = B.big.map(function (g) { return g.id; });
-    var w = function (id) { var b = S.big[id]; return (id === last ? 1e6 : 0) + (b ? b.due <= now ? b.h[b.h.length - 1] : 1000 + b.h[b.h.length - 1] : 100); };
+    var w = function (id) { var b = S.big[id]; var x = b && b.h[b.h.length - 1] / BIG[id].pt * 20; return (id === last ? 1e6 : 0) + (b ? b.due <= now ? x : 1000 + x : 100); };
     return a.sort(function (x, y) { return w(x) - w(y); })[0];
   }
+  var bigOpenQ = 0;
   function bigList() {
-    var now = Date.now(), d = S.bigd && BIG[S.bigd.id] ? S.bigd : null, r = readyJ(), h = '<div class="card"><h2>第2問・第3問の総合問題</h2><p class="muted">資料の数字を押して、解答欄にそのまま入れられます。1題20点。毎日の仕訳の予定には入りません。</p>' +
+    var now = Date.now(), d = S.bigd && BIG[S.bigd.id] ? S.bigd : null, r = readyJ(), h = '<div class="card"><h2>第2問〜第5問の総合問題</h2><p class="muted">資料の数字を押して、解答欄にそのまま入れられます。第2問・第3問は20点、第4問は16点、第5問は12点。毎日の仕訳の予定には入りません。</p>' +
       (r < 0.8 ? '<p class="note">いまは仕訳が先です(習得 ' + pct(r, 1) + ')。仕訳の習得が80%を超えた頃に始めると、進みが速くなります。先に試しても構いません。</p>' : '') +
       (d ? '<button class="btn primary" data-act="biggo">続きから: ' + esc(BIG[d.id].title) + '</button>' : '<button class="btn' + (r < 0.8 ? '' : ' primary') + '" data-act="bignew" data-id="' + bigNextId() + '">おまかせで1題</button>') + (S.bigl && BIG[S.bigl.id] ? '<button class="btn" data-act="biglast">前回の答え合わせを見る</button>' : '');
-    [2, 3].forEach(function (k) {
-      h += '<h3>第' + k + '問</h3>' + B.big.filter(function (g) { return g.q === k; }).map(function (g) {
-        var b = S.big[g.id], s = b && b.h[b.h.length - 1]; return '<button class="item" data-act="bigask" data-id="' + g.id + '"><span class="mark' + (k === 3 ? ' k' : '') + '" aria-hidden="true">' + (k === 2 ? '二' : '三') + '</span><span class="g">' + esc(g.title) + '<br><span class="muted small">約' + g.min + '分' + (b ? b.due <= now ? '・もう一度解く時期' : '・次は' + md(b.due) : '') + '</span></span><span class="n">' + (b ? s + ' / 20' : 'まだ') + '</span></button>'; }).join('');
+    [[2, '二', '連結・個別論点'], [3, '三', '決算'], [4, '四', '原価計算'], [5, '五', '差異分析・CVP・直接原価']].forEach(function (z) {
+      var k = z[0], gs = B.big.filter(function (g) { return g.q === k; }), dn = gs.filter(function (g) { return S.big[g.id]; }).length;
+      h += '<details' + (bigOpenQ === k ? ' open' : '') + '><summary data-act="bigq" data-k="' + k + '"><span class="mark' + (k % 2 ? ' k' : '') + '" aria-hidden="true">' + z[1] + '</span><span>第' + k + '問<br><span class="muted small">' + z[2] + '・' + dn + ' / ' + gs.length + '種類</span></span></summary>' + gs.map(function (g) {
+        var b = S.big[g.id], s = b && b.h[b.h.length - 1]; return '<button class="item" data-act="bigask" data-id="' + g.id + '"><span class="g">' + esc(g.title) + '<br><span class="muted small">約' + g.min + '分' + (b ? b.due <= now ? '・もう一度解く時期' : '・次は' + md(b.due) : '') + '</span></span><span class="n">' + (b ? s + ' / ' + g.pt : 'まだ') + '</span></button>'; }).join('') + '<div style="height:10px"></div></details>';
     });
     return h + '</div>';
   }
@@ -174,7 +176,7 @@
     var r = S.bigd, q = bigBuild(r); closeSheet();
     if (!q) { S.bigd = null; save(); route(); return toast('問題が新しくなったため、途中の解答は使えません。もう一度始めてください'); }
     ses = { mode: 'big', r: r }; go('play'); showPlay();
-    cur = { p: BIG[r.id], q: q, a: { m: r.a.slice() }, act: q.solo ? null : { i: Math.max(0, r.a.indexOf('')), f: 'v' }, tape: [], tab: q.solo ? 'ans' : 'doc', full: { doc: false, ans: true }, y: { doc: 0, ans: 0 }, g: null };
+    cur = { p: BIG[r.id], q: q, a: { m: r.a.slice() }, act: q.solo ? null : { i: Math.max(0, r.a.findIndex(function (x, i) { return !x && !q.f[i][3]; })), f: 'v' }, tape: [], tab: q.solo ? 'ans' : 'doc', full: { doc: false, ans: true }, y: { doc: 0, ans: 0 }, g: null };
     paint(true);
     clearInterval(tick); tick = setInterval(function () { if (document.hidden || !ses || ses.mode !== 'big' || ses.over) return; r.u++; var c = document.querySelector('.ptop .c'); if (c) c.textContent = mmss(r.u) + ' / ' + cur.p.min + '分'; if (r.u % 10 === 0) stash(); }, 1000);
   }
@@ -194,7 +196,7 @@
     if (cur.tab === 'doc') h = '<p class="qhead">' + badge(q) + '第' + cur.p.q + '問 ' + esc(cur.p.title) + '</p><div class="qt">' + esc(q.t) + '</div>' + q.doc.map(function (d) { return '<div class="card doc"><h2>' + esc(d.h) + '</h2>' + (d.p ? '<p>' + qtext(d.p, true) + '</p>' : '') + (d.tr ? table(d) : '') + '</div>'; }).join('');
     else h = (q.solo ? '<div class="qt">' + esc(q.t) + '</div>' : '') + q.ans.map(function (s) {
       return (s.h ? '<h3 class="bh">' + esc(s.h) + '</h3>' : '') + s.c.map(function (x) {
-        if (x.o) return '<div class="tf"><p>' + (x.i + 1) + '. ' + esc(x.l) + '</p><div class="two">' + x.o.map(function (o, j) { return '<button class="opt' + (cur.a.m[x.i] === o ? ' on' : '') + '" data-act="bopt" data-i="' + x.i + '" data-j="' + j + '">' + esc(o) + '</button>'; }).join('') + '</div></div>';
+        if (x.o) return '<div class="tf"><p>' + (q.solo ? (x.i + 1) + '. ' : '') + esc(x.l) + '</p><div class="two">' + x.o.map(function (o, j) { return '<button class="opt' + (cur.a.m[x.i] === o ? ' on' : '') + '" data-act="bopt" data-i="' + x.i + '" data-j="' + j + '">' + esc(o) + '</button>'; }).join('') + '</div></div>';
         if (x.g) return '<div class="mf gv"><span>' + esc(x.l) + '</span><button data-act="num" data-v="' + x.a + '">' + F(x.a) + '</button></div>';
         var v = val(cur.a.m[x.i]); return '<div class="mf' + (x.b ? ' sum' : '') + '"><span>' + esc(x.l) + '</span><button data-act="bcell" data-i="' + x.i + '" class="' + (k && k.i === x.i ? 'on' : '') + '">' + bigAmt(v) + '</button></div>';
       }).join('');
@@ -213,32 +215,33 @@
   }
   function table(d) { var num = d.th.length === 3 && d.th[1] === '勘定科目'; return '<div class="tw"><table class="' + (num ? 'tb' : '') + '"><tr>' + d.th.map(function (x) { return '<th>' + esc(x) + '</th>'; }).join('') + '</tr>' + d.tr.map(function (r) { return '<tr>' + r.map(function (x) { return '<td>' + qtext(x, true) + '</td>'; }).join('') + '</tr>'; }).join('') + '</table></div>'; }
   function bigPanel() {
-    var q = cur.q, k = cur.act, end = '<button class="btn primary" data-act="bend">採点する</button>';
+    var q = cur.q, k = cur.act, n = cur.a.m.filter(Boolean).length, end = '<button class="btn primary" data-act="bend">採点する</button>';
     if (q.solo) return '<div class="pact" style="grid-template-columns:1fr;margin:0">' + end + '</div>';
-    var h = '<div class="now"><button data-act="bmove" data-d="-1" aria-label="前の欄">‹</button><span>' + (k ? esc(q.f[k.i][0]) : '全部の欄が埋まりました') + '</span><button data-act="bmove" data-d="1" aria-label="次の欄">›</button></div>';
+    var h = '<div class="now"><button data-act="bmove" data-d="-1" aria-label="前の欄">‹</button><span>' + (k ? (q.f[k.i][4] ? '<small>' + esc(q.f[k.i][4]) + '</small>' : '') + esc(q.f[k.i][0]) : n < q.f.length ? '「有利・不利」などを選んでください' : '全部の欄が埋まりました') + '</span><button data-act="bmove" data-d="1" aria-label="次の欄">›</button></div>';
     var full = cur.full[cur.tab], sw = '<button class="btn" data-act="bkeys">' + (full ? '電卓を小さく' : '数字の電卓') + '</button>';
     if (k) h += disp() + (full ? keypad('00') : minipad());
     return h + (cur.tab === 'ans' ? '<div class="pact">' + sw + end + '</div>' : full ? '<div class="pact" style="grid-template-columns:1fr">' + sw + '</div>' : '');
   }
   function bigEnd() {
     var r = S.bigd, q = cur.q, g = C.gradeBig(q, bigVal(q, cur.a.m)), now = Date.now();
-    r.a = cur.a.m; r.t = now; S.big[r.id] = C.nextBig(S.big[r.id], g.s, now, S.set.exam); dayLog().ms += r.u * 1000;
+    r.a = cur.a.m; r.t = now; S.big[r.id] = C.nextBig(S.big[r.id], g.s, q.pt, now, S.set.exam); dayLog().ms += r.u * 1000;
     S.bigl = r; S.bigd = null; save(); bigResult(r, q);
   }
   function bigPs(q) { var o = []; q.js.concat(q.ans.reduce(function (a, s) { return a.concat(s.c); }, [])).forEach(function (j) { if (j.p && P[j.p] && C.inScope(P[j.p], scope()) && o.indexOf(j.p) < 0) o.push(j.p); }); return o; }
   function bigResult(r, q) {
     var v = bigVal(q, r.a), g = C.gradeBig(q, v), ng = [], b = S.big[r.id]; ses = { mode: 'big', r: r, over: true }; cur = null; clearInterval(tick); go('play'); showPlay();
     q.ans.forEach(function (s) { s.c.forEach(function (x) { if (!x.g && !x.b && !g.ok[x.i]) ng.push(x.l); }); });
+    ng = ng.filter(function (x, i) { return ng.indexOf(x) === i; });
     var row = function (x) {
       if (x.g) return ''; var ok = g.ok[x.i], y = v[x.i], f = function (z) { return x.o ? esc(z) : F(z); };
       return '<div class="l' + (ok ? '' : ' ng') + '">' + (ok ? '○ ' : '× ') + esc(x.l) + '<b>' + f(x.a) + (ok ? '' : '<small>解答: ' + (y == null ? 'なし' : f(y)) + '</small>') + '</b>' + (x.w ? '<span class="muted small">' + esc(x.w) + '</span>' : '') + '</div>';
     };
-    $('play').innerHTML = '<div class="ptop"><button class="x" data-act="close" aria-label="閉じる">✕</button></div><div class="pmid"><div class="done" style="padding-top:2vh"><div class="muted">第' + BIG[r.id].q + '問 ' + esc(BIG[r.id].title) + '</div><div class="big">' + g.s + ' / 20点</div><p class="muted">' + q.f.length + '欄のうち ' + g.n + '欄が正解・' + mmss(r.u) + (b ? '・次は' + md(b.due) : '') + '</p></div>' +
+    $('play').innerHTML = '<div class="ptop"><button class="x" data-act="close" aria-label="閉じる">✕</button></div><div class="pmid"><div class="done" style="padding-top:2vh"><div class="muted">第' + BIG[r.id].q + '問 ' + esc(BIG[r.id].title) + '</div><div class="big">' + g.s + ' / ' + q.pt + '点</div><p class="muted">' + q.f.length + '欄のうち ' + g.n + '欄が正解・' + mmss(r.u) + (b ? '・次は' + md(b.due) : '') + '</p></div>' +
       (ng.length && !q.solo ? '<div class="card"><h2>先に見直す欄</h2><p>' + ng.map(esc).join('、') + '</p><p class="muted small">合計の欄は、ここが直れば合うことがあります。</p></div>' : '') +
       q.ans.map(function (s) { return '<div class="ans"><h4>' + esc(s.h || '答え') + '</h4>' + s.c.map(row).join('') + '</div>'; }).join('') +
-      (q.js.length ? '<div class="card"><h2>1つずつの仕訳</h2>' + q.js.map(function (j) { var t = j.t.split('\n')[0]; return '<details><summary>' + esc(t.length > 34 ? t.slice(0, 33) + '…' : t) + '</summary><div class="ans">' + (j.t.length > 34 ? '<p class="muted small">' + esc(j.t) + '</p>' : '') + (j.d ? jt(j.d, j.c) : '<p>' + esc(j.n) + '</p>') + (j.w ? '<p class="small">' + esc(j.w) + '</p>' : '') + (j.p && P[j.p] && C.inScope(P[j.p], scope()) ? '<button class="btn" data-act="one" data-id="' + j.p + '">この仕訳を練習する</button>' : '') + '</div></details>'; }).join('') + '</div>' : '') +
+      (q.js.length ? '<div class="card"><h2>' + (BIG[r.id].q > 3 ? '解き方と仕訳' : '1つずつの仕訳') + '</h2>' + q.js.map(function (j) { var t = j.t.split('\n')[0]; return '<details><summary>' + esc(t.length > 34 ? t.slice(0, 33) + '…' : t) + '</summary><div class="ans">' + (j.t.length > 34 ? '<p class="muted small">' + esc(j.t) + '</p>' : '') + (j.d ? jt(j.d, j.c) : '<p>' + esc(j.n) + '</p>') + (j.w ? '<p class="small">' + esc(j.w) + '</p>' : '') + (j.p && P[j.p] && C.inScope(P[j.p], scope()) ? '<button class="btn" data-act="one" data-id="' + j.p + '">' + (j.d ? 'この仕訳を練習する' : 'この論点を練習する') + '</button>' : '') + '</div></details>'; }).join('') + '</div>' : '') +
       (q.doc.length ? '<div class="card"><details><summary>問題の資料</summary>' + q.doc.map(function (d) { return '<h3>' + esc(d.h) + '</h3>' + (d.p ? '<p>' + qtext(d.p, false) + '</p>' : '') + (d.tr ? table(d) : ''); }).join('') + '</details></div>' : '') +
-      '<button class="btn primary" data-act="bigps">関係する仕訳を練習する</button><button class="btn" data-act="close">閉じる</button></div>';
+      '<button class="btn primary" data-act="bigps">関係する論点を練習する</button><button class="btn" data-act="close">閉じる</button></div>';
     ses.ps = bigPs(q);
   }
   function mmss(s) { s = Math.round(s); return Math.floor(s / 60) + ':' + ('0' + s % 60).slice(-2); }
@@ -341,7 +344,7 @@
     var re = /(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?%?/g, out = '', last = 0, m;
     while ((m = re.exec(t))) {
       var b = t.slice(0, m.index), a = t.slice(m.index + m[0].length);
-      var skip = !tap || /[第×A-Za-z]$|No\.$|No\.\d+-$|\d月$/.test(b) || /^月(?!数|割|額)|^[級分]の?[法品製]|^分の|^級|^-\d|^ドル ?$|^年\d|^か所/.test(a) || (/^日/.test(a) && /月$/.test(b)) || (/^年度/.test(a));
+      var skip = !tap || /[第×#A-Za-z]$|#\d+-$|No\.$|No\.\d+-$|\d月$/.test(b) || /^月(?!数|割|額)|^[級分]の?[法品製]|^分の|^級|^-\d|^ドル ?$|^年\d|^か所/.test(a) || (/^日/.test(a) && /月$/.test(b)) || (/^年度/.test(a));
       out += esc(t.slice(last, m.index)) + (skip ? esc(m[0]) : '<button class="num" data-act="num" data-v="' + m[0].replace(/,/g, '') + '">' + m[0] + '</button>'); last = m.index + m[0].length;
     }
     return (out + esc(t.slice(last))).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>');
@@ -432,9 +435,10 @@
     if (cur.act.f === 'a') cur.act.f = 'v';
     var e = getE(); e = /\)$/.test(e) ? e + '×' : e.replace(/[\d.]+%?$/, ''); setE(e + v); paint();
   }
+  function isPick(i) { return cur.q.type === 'b' && !!cur.q.f[i][3]; }
   function advance() {
     var k = cur.act;
-    if (cur.a.m) { var n = cur.a.m.length, j; cur.moved = true; for (j = 1; j <= n; j++) if (!cur.a.m[(k.i + j) % n]) { cur.act = { i: (k.i + j) % n, f: 'v' }; return paint(); } cur.act = null; return paint(); }
+    if (cur.a.m) { var n = cur.a.m.length, j; cur.moved = true; for (j = 1; j <= n; j++) if (!cur.a.m[(k.i + j) % n] && !isPick((k.i + j) % n)) { cur.act = { i: (k.i + j) % n, f: 'v' }; return paint(); } cur.act = null; return paint(); }
     pad();
     if (!cur.a[k.s][k.i][0]) { cur.act = { s: k.s, i: k.i, f: 'a' }; return paint(); }
     var td = tot('d'), tc = tot('c');
@@ -519,7 +523,7 @@
     syl: function (d) { sylSheet(d.k); }, pat: function (d) { patSheet(d.id); },
     mocknew: function () { newMock(); openMock(); }, mockgo: function () { openMock(); },
     mprev: function () { stash(); mockQ(S.mock.i - 1); }, mnext: function () { stash(); mockQ(S.mock.i + 1); },
-    bigask: function (d) { bigSheet(d.id); }, bignew: function (d) { bigNew(d.id); }, biggo: function () { bigOpen(); },
+    bigq: function (d) { bigOpenQ = bigOpenQ === +d.k ? 0 : +d.k; }, bigask: function (d) { bigSheet(d.id); }, bignew: function (d) { bigNew(d.id); }, biggo: function () { bigOpen(); },
     biglast: function () { var q = bigBuild(S.bigl); if (q) bigResult(S.bigl, q); else { S.bigl = null; save(); route(); toast('問題が新しくなったため、前回の答え合わせは見られません'); } },
     btab: function (d) { cur.tab = d.t; paint(); }, bkeys: function () { cur.full[cur.tab] = !cur.full[cur.tab]; paint(); },
     bopt: function (d) { cur.a.m[+d.i] = cur.q.f[+d.i][3][+d.j]; paint(); },
@@ -527,7 +531,7 @@
       var i = +d.i, k = cur.act, v = val(cur.a.m[i]); if (k && k.i !== i && v != null && /[+\-×÷(]$/.test(getE())) return putNum(String(v));
       if (k) keep(getE(), val(getE())); cur.act = { i: i, f: 'v' }; cur.moved = true; paint();
     },
-    bmove: function (d) { var n = cur.q.f.length, k = cur.act; if (k) keep(getE(), val(getE())); cur.act = { i: k ? (k.i + +d.d + n) % n : +d.d > 0 ? 0 : n - 1, f: 'v' }; cur.moved = true; paint(); },
+    bmove: function (d) { var n = cur.q.f.length, k = cur.act; if (k) keep(getE(), val(getE())); var i = k ? k.i : +d.d > 0 ? -1 : n; do i = (i + +d.d + n) % n; while (isPick(i)); cur.act = { i: i, f: 'v' }; cur.moved = true; paint(); },
     bend: function () { stash(); var n = bigVal(cur.q, cur.a.m).filter(function (x) { return x == null; }).length; sheet('<h2>採点しますか?</h2><p>' + (n ? '入っていない欄が' + n + 'あります。' : '全部の欄に入っています。') + '</p><button class="btn primary" data-act="bendok">採点する</button><button class="btn" data-act="fix">戻る</button>'); },
     bendok: function () { closeSheet(); bigEnd(); },
     bigps: function () { begin(C.mix(byWeak(ses.ps).slice(0, 10), function (id) { return P[id].unit; }), 'train'); },

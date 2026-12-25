@@ -7,7 +7,7 @@
 (function (root) {
   'use strict';
   var B = root.BOKI, F = B.F, Y = B.Y, M = 10000, NO = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯';
-  function G(id, q, title, min, note, gen, v) { B.big.push({ id: id, q: q, title: title, min: min, note: note, gen: gen, v: v || '' }); }
+  function G(id, q, title, min, note, gen, v) { B.big.push({ id: id, q: q, title: title, min: min, note: note, gen: gen, v: v || '', pt: { 4: 16, 5: 12 }[q] || 20 }); }
   /* 元帳: 借方がプラス */
   function book() {
     var L = {};
@@ -21,6 +21,7 @@
   function given(l, a) { return { l: l, a: a, g: 1 }; }
   function tot(l, a, w) { return { l: l, a: a, b: 1, w: w || '' }; }
   function tb(L, order) { return order.filter(function (n) { return L[n]; }).map(function (n) { return L[n] > 0 ? [F(L[n]), n, ''] : ['', n, F(-L[n])]; }).concat([[F(order.reduce(function (s, n) { return s + Math.max(0, L[n] || 0); }, 0)), '合計', F(order.reduce(function (s, n) { return s + Math.max(0, -(L[n] || 0)); }, 0))]]); }
+  B.kit = { G: G, c: c, given: given, tot: tot };   // data/big2.js でも使う
   var TBH = ['借方', '勘定科目', '貸方'];
 
   /* ---------- 決算(第3問の土台) ---------- */
