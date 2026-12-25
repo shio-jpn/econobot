@@ -323,9 +323,13 @@ ECON_MAX = 70   # 要約に渡す記事の上限(重要度の高い順)
 def _index_move(dd, sym, now=None):
     """指数の、いちばん新しい取引日の騰落率(%)。取れなければ None"""
     try:
+        now = now or datetime.now(timezone.utc)
+        want = dd.expected_us_date(now) if dd.region(sym) == "us" else dd.last_jp_session(now.astimezone(JST)).isoformat()
         rows, _ = dd.fetch_one(sym, now)
-        if dd.region(sym) == "us":   # 取引の途中の値は使わない
-            rows = [x for x in rows if x[0] <= dd.expected_us_date(now or datetime.now(timezone.utc))]
+        rows = [x for x in rows if x[0] <= want]   # 取引の途中の値は使わない
+        if rows[-1][0] != want:   # 前の日の騰落で照らすと、正しい見出しを外してしまう
+            print(f"    [WARN] {sym} の {want} の値がまだ無い(見出しの向きを照らさない)")
+            return None
         return round((rows[-1][1] / rows[-2][1] - 1) * 100, 2)
     except Exception as e:
         print(f"    [WARN] {sym} の騰落を取れない(見出しの向きを照らさない): {type(e).__name__}")
