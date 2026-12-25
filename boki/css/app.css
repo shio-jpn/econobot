@@ -7,12 +7,12 @@
 @font-face{font-family:Min;src:url(../fonts/mincho.woff2);font-display:block}
 :root{
   --navy:#245078; --on-navy:#fff; --min:Min,"Hiragino Mincho ProN","Noto Serif JP",serif;
-  --bg:#fcfbf8; --card:#f3f2ed; --card2:#eae9e3; --ink:#23282d; --sub:#474e55; --line:#d6d4cc; --rule:#23282d;
+  --bg:#fcfbf8; --card:#f3f2ed; --card2:#eae9e3; --ink:#23282d; --sub:#434a51; --line:#d6d4cc; --rule:#23282d;
   --accent:#245078; --tint:#e8eef3; --red:#a32a1e; --warn:#a32a1e;
   --l0:#dddbd3; --l1:#b4c8d8; --l2:#6d97b8; --l3:#245078; --glass:rgba(252,251,248,.96); color-scheme:light;
 }
 :root[data-theme="dark"]{
-  --navy:#2b5a85; --bg:#171b1f; --card:#1f2429; --card2:#2a3036; --ink:#e9e8e3; --sub:#b0b6bb; --line:#3a4148; --rule:#c9cbc8;
+  --navy:#2b5a85; --bg:#171b1f; --card:#1f2429; --card2:#2a3036; --ink:#e9e8e3; --sub:#b6bcc1; --line:#3a4148; --rule:#c9cbc8;
   --accent:#9cc6e6; --tint:#223140; --red:#ffab9c; --warn:#ffab9c;
   --l0:#363d44; --l1:#3f617d; --l2:#6d9dc2; --l3:#c3ddf0; --glass:rgba(23,27,31,.96); color-scheme:dark;
 }
@@ -262,7 +262,8 @@ details .ans{margin:0 0 12px}
 @keyframes fwd{from{opacity:0;transform:translateX(40px)}}
 @keyframes bwd{from{opacity:0;transform:translateX(-40px)}}
 @keyframes fade{from{opacity:0}}@keyframes up{from{transform:translateY(100%)}}
-@keyframes pop{from{opacity:0;transform:scale(.85)}}
 @media (max-height:700px){.key{height:40px}.chip{min-height:42px}.qt{font-size:16px;line-height:1.75}.btn{min-height:46px;padding:9px}.pbot{padding-top:6px}.cover{padding-top:9dvh}}
+/* 横向き: 左に問題、右に電卓 */
+@media (max-height:480px) and (min-width:600px){.play:has(.keys,.chips){display:grid;grid-template:auto auto minmax(0,1fr)/1fr minmax(290px,42%)}.play:has(.keys,.chips)>*{max-width:none;margin:0}.play>.ptop,.play>.tabset{grid-column:1/-1}.play:has(.keys,.chips)>.tabset{width:auto;margin:0 16px 6px}.play:has(.keys,.chips)>.pmid{grid-column:1;grid-row:3}.play:has(.keys,.chips)>.pbot{grid-column:2;grid-row:3;overflow-y:auto;border-left:1px solid var(--line)}.play:has(.keys,.chips) .key{height:40px}}
 @media (max-width:350px){.cover{padding-left:24px;padding-right:20px;border-left-width:14px}.cover .sub{font-size:16px}.cover .link{font-size:12.5px;padding:0 2px;white-space:nowrap}.wrap{--pad:16px}.kpi b{font-size:26px}.mf button{min-width:116px}.cell .v{font-size:20px}.chip{font-size:15px}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}

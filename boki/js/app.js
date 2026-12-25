@@ -456,7 +456,7 @@
     }
     pad();
     if (cur.g) { el.innerHTML = top() + '<div class="pmid">' + verdict() + explain(p, q, cur.a, cur.g, true) + '</div>' + after(); el.querySelector('.pmid').scrollTop = 0; return glide(el); }
-    var h = '<div class="qt"><span class="qno">問' + (ses.mode === 'mock' ? mk().i - (ses.lo || 0) + 1 : ses.n + 1) + '</span>' + badge(q) + qtext(q.t, true) + '</div>';
+    var h = '<div class="qt"><span class="qno">問' + (ses.mode === 'mock' ? mk().i - (ses.lo || 0) + 1 : Object.keys(ses.done).length + 1) + '</span>' + badge(q) + qtext(q.t, true) + '</div>';
     el.innerHTML = top() + '<div class="pmid">' + h + slots() + '</div><div class="pbot">' + panel() + '</div>';
     mid = el.querySelector('.pmid'); mid.scrollTop = y; if (fresh) { was.deg = 0; anim(mid, IN); } glide(el);
     var on = mid.querySelector('.cell .on,.mf .on'); if (on && !fresh) { var r = on.getBoundingClientRect(), b = mid.getBoundingClientRect(); if (r.bottom > b.bottom - 6) mid.scrollTop += r.bottom - b.bottom + 10; else if (r.top < b.top) mid.scrollTop -= b.top - r.top + 10; }

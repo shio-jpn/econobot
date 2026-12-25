@@ -119,7 +119,7 @@ test('配色: 文字と地のコントラストが 7:1 以上(WCAG AAA)', functi
   var lum = function (h) { var c = [1, 3, 5].map(function (i) { var x = parseInt(h.slice(i, i + 2), 16) / 255; return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
   var cr = function (a, b) { a = lum(a); b = lum(b); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); };
   [['暗', dark], ['明', light]].forEach(function (t) {
-    var v = t[1]; [['ink', 'bg'], ['ink', 'card'], ['ink', 'card2'], ['ink', 'tint'], ['sub', 'bg'], ['sub', 'card'], ['accent', 'bg'], ['accent', 'card'], ['red', 'bg'], ['on-navy', 'navy']].forEach(function (p) { var x = cr(v[p[0]], v[p[1]]); assert(x >= 6.95, t[0] + ' ' + p + ' ' + x.toFixed(2)); });
+    var v = t[1]; [['ink', 'bg'], ['ink', 'card'], ['ink', 'card2'], ['ink', 'tint'], ['sub', 'bg'], ['sub', 'card'], ['sub', 'card2'], ['accent', 'bg'], ['accent', 'card'], ['red', 'bg'], ['on-navy', 'navy']].forEach(function (p) { var x = cr(v[p[0]], v[p[1]]); assert(x >= 6.95, t[0] + ' ' + p + ' ' + x.toFixed(2)); });
   });
 });
 console.log(n + '件すべて合格');
