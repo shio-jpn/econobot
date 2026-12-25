@@ -2,6 +2,7 @@
 
 - `learn/`: 学習アプリ(GitHub Pages)。`*.py`: ニュース・分析・予想・オプションのBot(GitHub Actions)
 - 画面のコード(learn/js・learn/data/*.js)を変えたら `node learn/tools/stamp.js`。試験は `python3 -m unittest discover -s tests -q` と `node learn/tests/check.js`
+- `boki/`: 簿記2級の仕訳アプリ。`boki/` を変えたら `node boki/tools/stamp.js` と `node boki/tests/check.js`。設計は `boki/DESIGN_PROMPT.md`
 - Gemini の無料枠は1日約20回/モデル。試しに動かさない
 
 ## 「なぜ上がった/下がった」と聞かれた時の手順

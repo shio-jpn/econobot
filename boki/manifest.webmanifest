@@ -1,0 +1,35 @@
+{
+  "name": "簿記2級 仕訳道場",
+  "short_name": "簿記2級",
+  "description": "日商簿記2級の仕訳を、出題区分表の全項目・忘却曲線・ケアレスミス対策で仕上げる",
+  "start_url": "./#today",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0a1210",
+  "theme_color": "#0a1210",
+  "lang": "ja",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ],
+  "id": "./"
+}
