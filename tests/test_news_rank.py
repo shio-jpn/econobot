@@ -220,6 +220,13 @@ class InclusionTest(unittest.TestCase):
         self.assertEqual(len([k for k in keys if "署名" in k or "Sign Chip" in k]), 1)
         self.assertFalse([k for k in keys if "Quest" in k])
 
+    def test_christmas_does_not_link_articles(self):
+        rows = [("Pope Leo issues Christmas 'wake-up' call over AI and global wars", "Reuters"), ("Is the stock market open on Christmas?", "MarketWatch"),
+                ("Is it fair to ask a family member for a loan right before Christmas?", "WSJ"), ("Christmas shows fears can be met with hope", "BBC News")]
+        r = R.rank([{"title": a, "source": b, "description": ""} for a, b in rows])
+        self.assertTrue(all(x["coverage"] == 1 for x in r), [(x["title"], x["coverage"]) for x in r])
+        self.assertEqual(R.key_events(r), [])
+
     def test_old_preview_is_dropped(self):
         a = {"title": "Treasury yields are little changed ahead of PCE inflation data", "source": "CNBC", "publishedAt": "2026-12-23T10:06:00Z"}
         b = {"title": "S&P 500 rises", "source": "Reuters", "publishedAt": "2026-12-24T19:00:00Z"}
@@ -277,8 +284,12 @@ class EconobotNewsTest(unittest.TestCase):
         wraps = [{"title": "Nasdaq tumbles 3% as Nscale pause rattles AI trade", "source": "市場の総括(米国)", "publisher": "CNBC", "src_url": "https://www.cnbc.com"},
                  {"title": "Unknown blog says stocks fell", "source": "市場の総括(米国)", "publisher": "Blog", "src_url": "https://blog.example"}]
         with mock.patch.object(dd, "fetch_movers", return_value=(MOVERS, [])), mock.patch.object(dd, "fetch_hunt_news", hunt), \
-                mock.patch.object(dd, "fetch_wraps", return_value=wraps):
+                mock.patch.object(dd, "fetch_wraps", return_value=wraps), \
+                mock.patch.object(dd, "fetch_swings", return_value=[]), \
+                mock.patch.object(dd, "fetch_one", return_value=([("2026-12-09", 100.0), ("2026-12-10", 100.7), ("2026-12-11", 90.0)], [])):
             targets, arts = eb.fetch_market_news(datetime(2026, 12, 11, 0, 0, tzinfo=timezone.utc))
+        self.assertEqual(next(t for t in targets if t["key"] == "SPY")["move"], 0.7)   # 引けていない日は使わない
+        self.assertTrue(R.contra({"title": "U.S. Stocks Fall as AI, War Worries Return", "source": "WSJ"}, targets))   # 12/25 夕方の1本目
         self.assertEqual(targets[0]["kind"], "index")            # 市場全体を先に探す
         self.assertEqual([t for t in targets if t["kind"] == "us_stock"][0]["key"], "NVDA")
         self.assertIn("金利・FRB", seen["labels"])        # 幅広い話題も毎回探す

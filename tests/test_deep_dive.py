@@ -1115,6 +1115,27 @@ class OffhoursTest(unittest.TestCase):
             ok = dd.offhours_update(res, out, {}, now=now)
         return ok, ask
 
+    def test_saturday_names_next_session_and_priced_news(self):
+        """12/26(土): 休みの日に「東京市場でも売りが先行し」と、12/25に反応済みの材料をこれからの話として書いた"""
+        jst = lambda *a: datetime(*a, tzinfo=eb.JST)
+        self.assertEqual(dd.next_jp_session(jst(2026, 12, 26, 8)), date(2026, 12, 28))
+        self.assertEqual(dd.next_jp_session(jst(2026, 12, 25, 8)), date(2026, 12, 25))
+        self.assertEqual(dd.next_jp_session(jst(2026, 12, 30, 16)), date(2027, 1, 4))
+        self.assertIn(date(2026, 9, 22), dd.jp_holidays(2026))     # 敬老の日と秋分の日にはさまれた日
+        self.assertIn(date(2027, 3, 22), dd.jp_holidays(2027))     # 春分の日(日曜)の振替
+        r = self.res()
+        r["ai"]["reused_from"] = "2026-12-25T08:07+09:00"
+        r["features"] = {"^N225": {"date": "2026-12-25", "c1": -0.61}}
+        arts = [dict(a, publishedAt="2026-12-25T10:00:00Z") for a in self.ARTS[:4]]
+        out = {"econ_articles": arts, "major_articles": []}
+        with mock.patch.object(dd, "_ask", return_value=self.ANSWER) as ask, \
+                mock.patch.object(dd, "allowed_numbers", return_value={"pct": [], "bp": [], "x": [], "lvl": []}):
+            self.assertTrue(dd.offhours_update(r, out, {}, now=jst(2026, 12, 26, 8)))
+        p = ask.call_args[0][0]
+        self.assertIn("日本の次の取引は12/28(月)", p)
+        self.assertIn("すでに反応したと書く", p)
+        self.assertEqual(r["ai"]["offhours"]["jp_date"], "2026-12-28")
+
     def test_summarizes_weekend_event(self):
         r = self.res()
         ok, ask = self.run_off(r)

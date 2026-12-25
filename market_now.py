@@ -240,19 +240,31 @@ def is_now(g, data):
     return bool(g.get("day_t")) and data["now"] - g["day_t"] <= 18 * 3600
 
 
+CLOSED_H = 3   # 値がこれ(時間)より古ければ、その市場は閉まっているとみなす
+
+
+def open_markets(res, now):
+    """いま動いている市場があるか。米国の先物が休みの日(クリスマスなど)でも、日本が開いていれば公開する
+    (2026-12-25: 日経平均が半導体株安で反落した日に、米国の先物の値が古いだけで1度も公開しなかった)"""
+    nq = next((i for i in res["index"] if i["sym"] == "NQ=F"), None)
+    if nq and now - nq["t"] <= CLOSED_H * 3600:
+        return True
+    return any(g["id"].startswith("jp_") and g.get("day_t") and now - g["day_t"] <= CLOSED_H * 3600 for g in res["groups"])
+
+
 def judge(data):
     """どこに偏った動きか。{"kind","text","dir","size"}"""
     G = {g["id"]: g for g in data["groups"] if not data.get("us_open") or g["id"].startswith("us_")}   # 米国の取引中は、終わった日本・アジアの動きと混ぜない
     val = lambda i: cur(G[i]) if i in G and is_now(G[i], data) and cur(G[i]) is not None else None
     chips = [v for v in (val(i) for i in CHIP) if v is not None]
     rest = [v for v in (val("us_big"), val("jp_big")) if v is not None]
-    ix = {i["sym"]: i["ret"] for i in data["index"]}
     if not chips or not rest:
         return {"kind": "unknown", "dir": 0, "size": None, "text": "比べる値がそろわず、どこに偏った動きかは判定できません"}
     c, r = statistics.median(chips), statistics.median(rest)
     d = -1 if c < 0 else 1
     word = "下落" if d < 0 else "上昇"
-    base = f"半導体の組の中央値 {c:+.1f}%、それ以外の大型株 {r:+.1f}%、S&P 500先物 {ix.get('ES=F', 0):+.1f}%"
+    es = next((i for i in data["index"] if i["sym"] == "ES=F" and data["now"] - i["t"] <= CLOSED_H * 3600), None)
+    base = f"半導体の組の中央値 {c:+.1f}%、それ以外の大型株 {r:+.1f}%、" + (f"S&P 500先物 {es['ret']:+.1f}%" if es else "米国の先物は休み。日本・アジアの値だけで判定")
     if abs(c) < NOTABLE and abs(r) < NOTABLE:
         return {"kind": "calm", "dir": 0, "size": round(c, 2), "text": f"目立った動きはありません({base})"}
     if abs(c) >= NOTABLE and (c * r <= 0 or abs(r) < abs(c) * 0.4):
@@ -354,6 +366,9 @@ def build(q="", now=None, get=fetch_chart, news=True, extra=(), hunt_fn=hunt):
     res = {"at": datetime.fromtimestamp(data["now"], JST).strftime("%Y-%m-%dT%H:%M"), "topic": tp[0], "verdict": v, "index": data["index"],
            "groups": data["groups"], "timing": data.get("timing"), "us_close": data.get("us_close"), "us_open": data.get("us_open"), "gaps": []}
     gaps = res["gaps"]
+    es = next((i for i in data["index"] if i["sym"] == "ES=F"), None)
+    if es and data["now"] - es["t"] > CLOSED_H * 3600:
+        gaps.append(f"米国の先物は休み(最後の値は {hm(es['t'])})。米国の数字はその時のもので、いまの動きではありません")
     if data["missing"]:
         gaps.append("値を取れなかった記号: " + "、".join(data["missing"][:8]))
     if not data.get("us_open"):
@@ -424,9 +439,8 @@ def main(argv):
     res = build(" ".join(q)[:200], news=news, extra=extra)
     print(text(res))
     n = sum(len(g["items"]) for g in res["groups"])
-    lead = next((i for i in res["index"] if i["sym"] == "NQ=F"), None)
-    if out and lead and datetime.now(timezone.utc).timestamp() - lead["t"] > 3 * 3600:
-        print("市場が閉まっている(先物の値が3時間以上前)。公開しない")
+    if out and not open_markets(res, datetime.now(timezone.utc).timestamp()):
+        print("市場が閉まっている(米国の先物も日本株も、値が3時間以上前)。公開しない")
         return 0
     if n < 15 or len(res["index"]) < 8:
         print(f"❌ 値が足りない(個別株{n}・指数{len(res['index'])})。公開しない", file=sys.stderr)

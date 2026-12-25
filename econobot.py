@@ -320,6 +320,18 @@ def fetch_news(rss_articles=()):
 ECON_MAX = 70   # 要約に渡す記事の上限(重要度の高い順)
 
 
+def _index_move(dd, sym, now=None):
+    """指数の、いちばん新しい取引日の騰落率(%)。取れなければ None"""
+    try:
+        rows, _ = dd.fetch_one(sym, now)
+        if dd.region(sym) == "us":   # 取引の途中の値は使わない
+            rows = [x for x in rows if x[0] <= dd.expected_us_date(now or datetime.now(timezone.utc))]
+        return round((rows[-1][1] / rows[-2][1] - 1) * 100, 2)
+    except Exception as e:
+        print(f"    [WARN] {sym} の騰落を取れない(見出しの向きを照らさない): {type(e).__name__}")
+        return None
+
+
 def fetch_market_news(now=None):
     """決まった媒体のRSSの外から、相場に関わる記事を幅広く探す。戻り値 (targets, articles)
     - 値動きの大きかった米国の大型株ごとに、動いた理由の記事(Yahooの値動き上位 → Google ニュース)
@@ -337,6 +349,10 @@ def fetch_market_news(now=None):
             print(f"    [WARN] 日中の値動きを取れない: {type(e).__name__}: {e}")
             swings = []
         targets = R.movers_of(movers, None, None, quota={"index": 2, "swing": 3, "us_stock": 4}, swings=swings)   # 市場全体を先に探す
+        # 2026-12-26: 指数の騰落を渡していなかったため、引けの動きと逆の見出し(S&P 500 が +0.71% の日の「U.S. Stocks Fall …」)を外せなかった
+        for t in targets:
+            if t.get("kind") == "index" and t.get("move") is None:
+                t["move"] = _index_move(dd, t["key"], now)
         print(f"    探す対象(大きい枠から): " + (" / ".join(t["label"] for t in targets) or "なし"))
     except Exception as e:
         print(f"    [WARN] 値動きの大きい銘柄を取れない(話題の検索だけ続ける): {type(e).__name__}: {e}")
@@ -1090,7 +1106,7 @@ def _fix_facts(text, srcs, articles):
     if not text:
         return text
     import verify
-    text = verify.fix_office(text)
+    text = verify.fix_office(text).replace("世界第2位の経済大国である米国と中国", "世界の二大経済大国である米国と中国")
     parts = [str(articles[n - 1].get(k) or "") for n in srcs for k in ("title", "description")]
     body = " ".join(parts)
     if not re.search(r"成立(?!なら|すれば|した場合)|署名|\bsign(?:s|ed)\b|\binto law\b|\benacted\b", body, re.I):
