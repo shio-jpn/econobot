@@ -258,3 +258,29 @@ button:focus-visible,summary:focus-visible,a:focus-visible,input:focus-visible,s
 @media (max-width:350px){.ring{width:88px;height:88px}.ring b{font-size:21px}.hero .cnt{font-size:44px}.hero{padding:18px 16px}}
 @media (max-height:640px){.qt{line-height:28px}}
 @media (prefers-reduced-motion:reduce){*,*::before{animation:none!important;transition:none!important}}
+
+/* ===== 総合問題 ===== */
+.btabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:0 12px 6px}
+.btabs button{border:0;background:var(--card);border-radius:12px;min-height:38px;font-size:14px;font-weight:600;color:var(--sub)}
+.btabs button.on{background:var(--accent-soft);color:var(--accent)}
+.doc{padding:14px 12px;margin:10px 0}
+.doc h2{font-size:15px}
+.doc p,.pmid details>p{font-size:15px;line-height:1.85;overflow-wrap:anywhere}
+.doc table,.pmid details table{font-size:13px}
+.doc th,.doc td,.pmid details th,.pmid details td{padding:4px 3px;vertical-align:middle}
+.doc td .num{display:inline-block;min-height:30px;line-height:30px;font-size:13.5px}
+.tb td:first-child,.tb th:first-child{text-align:right}
+.tb td:nth-child(2),.tb th:nth-child(2){text-align:center;font-size:12.5px;line-height:1.35}
+.bh{font-family:var(--mincho);font-size:15px;margin:16px 2px 4px}
+.pmid>.bh:first-child{margin-top:4px}
+.gv{background:none;box-shadow:none;color:var(--sub)}
+.gv button{background:none}
+.sum span{font-weight:700}
+.tf{background:var(--card);border-radius:16px;padding:12px 14px;margin-top:10px;box-shadow:var(--edge)}
+.tf p{margin:0;font-size:15px}
+.tf .opt{background:var(--card2);text-align:center;padding:10px}
+.tf .opt.on{background:var(--accent-soft)}
+.now{display:flex;align-items:center;gap:6px;margin-bottom:2px}
+.now span{flex:1;min-width:0;text-align:center;font-size:13px;font-weight:600;color:var(--accent);line-height:1.3;max-height:2.6em;overflow:hidden}
+.now button{border:0;background:var(--card2);border-radius:10px;width:44px;height:34px;font-size:20px;line-height:1;flex:none}
+.ans .l small{display:block;font-weight:400;font-size:12.5px}

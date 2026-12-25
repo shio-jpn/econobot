@@ -1,7 +1,7 @@
 /* node boki/tests/check.js */
 'use strict';
 var assert = require('assert'), fs = require('fs'), path = require('path'), root = path.join(__dirname, '..');
-['lib', 'q1', 'q2', 'q3', 'q4', 'q5', 'q6', 'syllabus'].forEach(function (f) { require('../data/' + f + '.js'); });
+['lib', 'q1', 'q2', 'q3', 'q4', 'q5', 'q6', 'syllabus', 'big'].forEach(function (f) { require('../data/' + f + '.js'); });
 var B = globalThis.BOKI, C = require('../js/core.js'), n = 0;
 function test(name, fn) { fn(); n++; console.log('ok', name); }
 var S26 = ['26', '27'];
@@ -87,6 +87,20 @@ test('逆算: 試験の2週間前までに配り、上限と復習の渋滞で�
   assert.strictEqual(C.plan({ now: t0, exam: C.addDays(t0, 74), left: 120, due: 0 }).n, 2); assert.strictEqual(C.plan({ now: t0, exam: C.addDays(t0, 16), left: 120, due: 0, cap: 15 }).n, 15);
   assert(C.plan({ now: t0, exam: C.addDays(t0, 34), left: 120, due: 70 }).n <= 2); assert.strictEqual(C.plan({ now: t0, left: 0, due: 0 }).n, 0);
   assert.strictEqual(C.scopeOf({ exam: new Date(2027, 2, 31).getTime() }), '26'); assert.strictEqual(C.scopeOf({ exam: new Date(2027, 3, 1).getTime() }), '27');
+});
+test('総合問題: 貸借一致・正の整数・仕訳の論点・年度・満点、同じ種なら同じ問題', function () {
+  var ids = {}, cnt = 0, bs = function (a) { return a.reduce(function (s, l) { return s + l[1]; }, 0); }; B.list.forEach(function (p) { ids[p.id] = p; });
+  assert(B.big.some(function (g) { return g.q === 2; }) && B.big.some(function (g) { return g.q === 3; }));
+  B.big.forEach(function (g) { S26.forEach(function (v) { for (var i = 0; i < 300; i++) {
+    var q = C.build(g, i * 7919 + 3, i, v), id = g.id + '/' + v + '/' + i, txt = JSON.stringify([q.t, q.doc, q.ans, q.js]); cnt++;
+    assert(!/NaN|undefined|Infinity/.test(txt) && !/\d\.\d{3}/.test(txt), id + ' 端数や空の値'); assert(!(v === '27' ? BAN27 : BAN26).test(txt), id + ' 年度違い ' + (txt.match(v === '27' ? BAN27 : BAN26) || [])[0]);
+    assert(Math.abs(q.chk || 0) < 0.01, id + ' 貸借 ' + q.chk); assert(!(q.neg < 0), id + ' マイナス ' + q.neg);
+    q.f.forEach(function (f) { assert(f[3] ? f[3].indexOf(f[1]) >= 0 : Number.isInteger(f[1]) && f[1] > 0, id + ' ' + f); });
+    q.js.forEach(function (j) { assert(j.d ? j.d.length && j.c.length : j.n, id + j.t); if (j.p) assert(ids[j.p] && C.inScope(ids[j.p], v), id + ' ' + j.p); if (j.d) { assert(bs(j.d) === bs(j.c), id + ' ' + j.t); j.d.concat(j.c).forEach(function (l) { assert(Number.isInteger(l[1]) && l[1] > 0, id + ' ' + l); }); } });
+    if (i < 5) { assert.strictEqual(JSON.stringify(C.build(g, i * 7919 + 3, i, v)), JSON.stringify(q), id); var a = q.f.map(function (f) { return f[1]; }); assert.strictEqual(C.gradeBig(q, a).s, 20); a[0] = null; assert(C.gradeBig(q, a).s < 20); }
+  } }); });
+  console.log('   ' + B.big.length + '種類 / ' + cnt + '題を確認');
+  var b = C.nextBig(null, 20, t0); assert.strictEqual(b.iv, 7); assert(C.nextBig(b, 19, t0).iv > 7); assert.strictEqual(C.nextBig(b, 8, t0).iv, 2); assert(C.nextBig(b, 20, t0, C.addDays(t0, 5)).due < C.addDays(t0, 5));
 });
 test('画面の部品: index.html と sw.js の部品がそろっている', function () {
   var h = fs.readFileSync(path.join(root, 'index.html'), 'utf8'), sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');

@@ -29,6 +29,11 @@
     }
     if (q.type === 'm') q.f.forEach(function (x) { x[1] = +x[1].toFixed(6); });
     if (q.type === 's') { q.a = q.o[0]; q.o = shuffle(q.o, f); }
+    if (q.ans) {   // 総合問題。f = 答える欄だけを並べたもの
+      q.f = []; q.type = 'b';
+      q.ans.forEach(function (s) { s.c.forEach(function (x) { if (!x.o) x.a = +x.a.toFixed(6); if (!x.g) { x.i = q.f.length; q.f.push([x.l, x.a, '', x.o]); } }); });
+      q.js.forEach(function (j) { if (j.d) { j.d = merge(j.d); j.c = merge(j.c); } });
+    }
     return q;
   }
   function hash(s) { var h = 7; for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return h; }
@@ -80,6 +85,18 @@
     // 1行だけ抜けていて貸借も合っていない = 見直せば気づけた
     if (!extra.length && miss.length === 1 && d.length + c.length > 1 && !near(sum(d), sum(c))) return { ok: false, kind: 'careless', type: 'omit', why: why };
     return { ok: false, kind: 'know', why: why };
+  }
+  /* 総合問題: 欄ごとに採点して20点満点にする。全部合った時だけ20点 */
+  function gradeBig(q, a) {
+    var ok = q.f.map(function (f, i) { return a[i] != null && (f[3] ? a[i] === f[1] : near(a[i], f[1])); }), n = ok.filter(Boolean).length;
+    return { ok: ok, n: n, s: Math.floor(20 * n / q.f.length) };
+  }
+  /* 総合問題の次の時期: 18点以上で間隔を広げ、届かない時は数日後にもう一度 */
+  function nextBig(b, s, now, exam) {
+    b = b || { n: 0, iv: 0, h: [] };
+    var iv = s >= 18 ? Math.min(MAXIVL, b.iv >= 7 ? Math.round(b.iv * 2.2) : 7) : s >= 14 ? 5 : 2, due = addDays(startOfDay(now), iv);
+    if (exam && exam > now && due >= startOfDay(exam)) due = Math.max(addDays(startOfDay(now), 1), addDays(startOfDay(exam), -2));
+    return { n: b.n + 1, iv: iv, due: due, t: now, h: b.h.concat(s).slice(-10) };
   }
   /* 答え合わせの前の見直し。正解かどうかは教えず、自分で気づける形の指摘だけ */
   function precheck(q, ans) {
@@ -196,6 +213,6 @@
     return B.SYL.filter(function (s) { return !s.v || scope === 'both' || s.v === scope; }).map(function (s) { return Object.assign({ ids: by[s.k] || [] }, s); });
   }
 
-  var api = { DAY: DAY, SWITCH: SWITCH, CTYPE: CTYPE, MASTER: MASTER, build: build, grade: grade, precheck: precheck, calc: calc, newCard: newCard, review: review, level: level, retr: retr, recallAt: recallAt, plan: plan, mix: mix, coverage: coverage, inScope: inScope, scopeOf: scopeOf, startOfDay: startOfDay, addDays: addDays, shuffle: shuffle, sum: sum, merge: merge, hash: hash };
+  var api = { DAY: DAY, SWITCH: SWITCH, CTYPE: CTYPE, MASTER: MASTER, build: build, grade: grade, precheck: precheck, gradeBig: gradeBig, nextBig: nextBig, calc: calc, newCard: newCard, review: review, level: level, retr: retr, recallAt: recallAt, plan: plan, mix: mix, coverage: coverage, inScope: inScope, scopeOf: scopeOf, startOfDay: startOfDay, addDays: addDays, shuffle: shuffle, sum: sum, merge: merge, hash: hash };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Core = api;
 })(typeof window !== 'undefined' ? window : globalThis);
