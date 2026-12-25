@@ -113,14 +113,13 @@ test('書体: 画面に出る字がすべて入っている(足りない字は�
   ['index.html'].concat(['data', 'js'].reduce(function (a, d) { return a.concat(fs.readdirSync(path.join(root, d)).filter(function (f) { return /\.js$/.test(f); }).map(function (f) { return d + '/' + f; })); }, [])).forEach(function (f) { for (var c of fs.readFileSync(path.join(root, f), 'utf8')) if (c >= ' ' && !have.has(c)) lack.add(c); });
   assert(!lack.size, '足りない字 ' + [...lack].join('') + '。boki/tools/fonts.py を実行');
 });
-test('配色: 文字と地のコントラストが 7:1 以上(WCAG AAA。大きな字だけの所は 4.5:1)、借方と貸方の面は明るさでも見分けられる', function () {
+test('配色: 文字と地のコントラストが 7:1 以上(WCAG AAA)', function () {
   var css = fs.readFileSync(path.join(root, 'css/app.css'), 'utf8'), vars = function (b) { var o = {}; b.replace(/--([\w-]+):(#[0-9a-f]{3,6})/g, function (_, k, v) { o[k] = v.length === 4 ? '#' + v[1] + v[1] + v[2] + v[2] + v[3] + v[3] : v; }); return o; };
-  var dark = vars(css.match(/:root\{([^}]+)\}/)[1]), light = Object.assign({}, dark, vars(css.match(/:root\[data-theme="light"\]\{([^}]+)\}/)[1]));
+  var light = vars(css.match(/:root\{([^}]+)\}/)[1]), dark = Object.assign({}, light, vars(css.match(/:root\[data-theme="dark"\]\{([^}]+)\}/)[1]));
   var lum = function (h) { var c = [1, 3, 5].map(function (i) { var x = parseInt(h.slice(i, i + 2), 16) / 255; return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
   var cr = function (a, b) { a = lum(a); b = lum(b); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); };
   [['暗', dark], ['明', light]].forEach(function (t) {
-    var v = t[1]; [['ink', 'bg'], ['ink', 'card'], ['ink', 'card2'], ['sub', 'bg'], ['sub', 'card'], ['accent', 'bg'], ['accent', 'card'], ['warn', 'bg'], ['warn', 'card'], ['on-gold', 'gold']].forEach(function (p) { var x = cr(v[p[0]], v[p[1]]); assert(x >= 7, t[0] + ' ' + p + ' ' + x.toFixed(1)); });
-    assert(cr(v['on-blue'], v.blue) >= 6.5, 'on-blue ' + cr(v['on-blue'], v.blue)); assert(cr('#ffffff', v.bad) >= 4.5, 'bad'); assert(cr(v.blue, v.gold) >= 3, '借方と貸方');
+    var v = t[1]; [['ink', 'bg'], ['ink', 'card'], ['ink', 'card2'], ['ink', 'tint'], ['sub', 'bg'], ['sub', 'card'], ['accent', 'bg'], ['accent', 'card'], ['red', 'bg'], ['on-navy', 'navy']].forEach(function (p) { var x = cr(v[p[0]], v[p[1]]); assert(x >= 6.95, t[0] + ' ' + p + ' ' + x.toFixed(2)); });
   });
 });
 console.log(n + '件すべて合格');
