@@ -27,7 +27,6 @@ FRESH_H = 3            # これより古いデータは「今回の投稿」と�
 TTL = 12 * 3600        # 端末が電源オフの時に、Apple・Google が預かる時間。次の投稿までに届かない分は捨てる
 SUBJECT = "mailto:push@example.com"   # 規格で要る連絡先。個人の情報は入れない
 TITLE_FITS = 8         # 閉じた通知の題名に収まる字数(実機の画面で確かめた)
-_GENERIC = re.compile(r"ニュース(の)?(まとめ|一覧)$|^(米国)?経済ニュース$")
 
 
 class Gone(Exception):
@@ -159,36 +158,22 @@ def _moves(an, slot):
     return "・".join(out)
 
 
+_KANA = re.compile(r"[ぁ-んァ-ヶ]")
+
+
 def pick(news, an, slot, now):
-    """いちばん大事なニュースを1件選ぶ。無ければ None(古いニュースを新しいもののように送らない)
-    1. 今回の取引で書いた分析の見出し(アプリの一番上に出る。値動きの向き・数字をプログラムで照らした後のもの)
-    2. 見解を使い回す日(週末・休みの後)は、その後に出た重要な出来事(3社以上が報道)
-    3. どちらも無ければ、ニュース欄の先頭。「経済ニュースまとめ」のような中身の無い見出しは使わない"""
+    """トップニュースを1件選ぶ。無ければ None(古いニュースを新しいもののように送らない)
+    2026-12-26: AIの書いた見出しは使わない(「署名へ」の法案を「成立」と知らせた)。報道機関の見出しをそのまま送り、媒体の名前を付ける"""
     news, an = news or {}, an or {}
-    ai = an.get("ai") or {}
-    c = ai.get("chief") or {}
-    if ai.get("ok") and c.get("headline") and _fresh(an.get("updated"), now):
-        ev = ai.get("evening") or {}
-        if slot == "evening" and _fresh(ev.get("updated"), now):
-            return {"title": c["headline"], "body": "\n".join(x for x in (_moves(an, slot), _cut((c.get("jp") or {}).get("summary"), 110)) if x), "url": "#home"}
-        if not ai.get("reused_from") and slot == "morning":
-            return {"title": c["headline"], "body": "\n".join(x for x in (_moves(an, slot), _cut((c.get("root_cause") or {}).get("summary") or (c.get("us") or {}).get("summary"), 110)) if x), "url": "#home"}
-        o = ai.get("offhours") or {}
-        if o.get("headline") and o.get("items") and _fresh(o.get("updated"), now):
-            return {"title": o["headline"], "body": _cut(o["items"][0].get("what"), 140), "url": "#home"}
     if not _fresh(news.get("updated"), now):
         return None
-    e = news.get("econ") or {}
-    st = [x for x in ((e.get("sections") or {}).get("stock") or []) if x.get("title")]
-    if e.get("headline") and not _GENERIC.search(e["headline"]):
-        kp = e.get("key_points") or [{}]
-        return {"title": e["headline"], "body": _cut(st[0].get("text") if st else kp[0].get("text"), 140), "url": "#news"}
-    if st:
-        return {"title": st[0]["title"], "body": _cut(st[0].get("text"), 140), "url": "#news"}
-    top = [x for x in news.get("top") or [] if x.get("title")]
-    if top:
-        return {"title": _cut(top[0]["title"], 90), "body": str(top[0].get("source") or ""), "url": "#news"}
-    return None
+    x = news.get("lead") or next((dict(a, title=a["title"] if _KANA.search(a["title"]) else a.get("ja") or a["title"])
+                                  for a in news.get("top") or [] if a.get("title")), None)
+    if not x or not x.get("title"):
+        return None
+    src = f"出典: {x['source']}" + ("(見出しを翻訳)" if x.get("translated") else "") if x.get("source") else ""
+    moves = _moves(an, slot) if _fresh(an.get("updated"), now) else ""
+    return {"title": x["title"], "body": "\n".join(t for t in (moves, src) if t), "url": "#news"}
 
 
 # ---------- 送る流れ ----------

@@ -613,7 +613,8 @@
     var sum = eve && c.jp && c.jp.summary ? c.jp.summary.split('。').filter(Boolean).slice(0, 2).join('。') + '。' :
       rc ? rc.split('。').filter(Boolean).slice(0, 2).join('。') + '。' : (c && c.us ? firstS(c.us.summary) : '');
     h += '<article class="nf-top"><a href="#why">' + (MK ? '<div class="nf-hero chart" id="hero-chart" aria-label="S&amp;P 500 の半年の推移"></div>' : '') +
-      '<h1 class="nf-h1">' + esc(c ? c.headline : '今日の市場') + '</h1>' + (sum ? '<p class="nf-sum">' + esc(sum) + '</p>' : '') + '</a>' + nfMeta(ago, eve ? '夕方の更新(日本)' : '今日の市場') + '</article>';
+      '<h1 class="nf-h1">' + esc(c ? c.headline : '今日の市場') + '</h1>' + (sum ? '<p class="nf-sum">' + esc(sum) + '</p>' : '') + '</a>' + nfMeta(ago, eve ? 'AIの分析(夕方・日本)' : 'AIの分析') + '</article>';
+    if (NEWS && NEWS.lead) h += '<section class="brief"><h2>' + ico('doc') + 'トップニュース<a class="h-r" href="#news">ニュース ›</a></h2><p class="why-head">' + esc(NEWS.lead.title) + '</p>' + srcLinks([NEWS.lead]) + '</section>';
     // 要点: 何が起きたか(数字)・どうするか(規則)
     h += '<section class="nf-facts">' + ['us', 'jp'].map(function (m) { return '<p class="what-l">' + dayPill(m, c) + ' <b>' + MKT_NAME[m] + '</b>' + moveNums(m) + '</p>'; }).join('') + '</section>';
     h += pushLine();
@@ -1964,7 +1965,7 @@
     return t ? Number(t.slice(5, 7)) + '/' + Number(t.slice(8, 10)) + 'の報道' : '';
   }
   function storyLi(x) {
-    return '<li>' + (x.title ? '<strong>' + esc(x.title) + '</strong>' : '') + '<p>' + esc(x.text) + '</p>' +
+    return '<li>' + (x.title ? '<strong>' + esc(x.title) + '</strong>' : '') + (x.text ? '<p>' + esc(x.text) + '</p>' : '') +
       (x.why ? '<p class="sub"><b>なぜ:</b> ' + esc(x.why) + '</p>' : '') + (x.effect ? '<p class="sub"><b>影響:</b> ' + esc(x.effect) + '</p>' : '') + srcLinks(x.sources) + '</li>';
   }
   // 「なぜ動いたか」の分析の結論(集めた記事と値動きを突き合わせて、何が本当の原因だったか)。ニュースの更新から1日以内のものだけ
@@ -2001,17 +2002,18 @@
     }
     // 0. 相場を動かしたニュース(2026-12-11: 大きく動いた銘柄の理由・市場の総括・幅広い話題から集め、重要度の順に機械で選んだもの)
     if ((N.top || []).length) {
-      h += '<section class="brief"><h2>' + ico('pulse') + '相場を動かしたニュース</h2><p class="sub">市場全体(株価指数)と大きく動いた業種(半導体など)を伝えた記事を優先し、個別銘柄は業種や市場を動かした例として、重要度の高い順に選んでいます。日本語の文は要約から、英語は元記事の見出しです。</p><ol class="nw-kp">' +
+      h += '<section class="brief"><h2>' + ico('pulse') + '相場を動かしたニュース</h2><p class="sub">市場全体(株価指数)と大きく動いた業種(半導体など)を伝えた記事を優先し、個別銘柄は業種や市場を動かした例として、重要度の高い順に選んでいます。見出しは報道機関のもの(英語の記事は訳)です。</p><ol class="nw-kp">' +
         topMerged(N.top).map(function (a) {
           var tags = (a.tags || []).map(function (t) { return '<span class="pill down">' + esc(t) + '</span> '; }).join('');
-          var body = a.ja ? '<b>' + esc(a.ja) + '</b>' + (a.ja_sub ? '<p class="kp-detail">' + esc(a.ja_sub) + '</p>' : '') + '<p class="sub">元記事: ' + esc(a.title) + '</p>'
+          var body = a.ja ? '<b>' + esc(a.ja) + '</b>' + (a.ja_sub ? '<p class="kp-detail">' + esc(a.ja_sub) + '</p>' : '') + (a.ja === a.title ? '' : '<p class="sub">元記事: ' + esc(a.title) + '</p>')
             : '<b>' + esc(a.title) + '</b>' + (a.desc ? '<p class="kp-detail">' + esc(a.desc) + '</p>' : '');
           return '<li>' + tags + body + srcLinks(a.srcs) + '</li>';
         }).join('') + '</ol></section>';
     }
     // 1. 今日の要点
     if (e) {
-      h += '<section class="brief"><h2>' + ico('doc') + '今日の要点<span class="h-r sub">' + esc(agoText(e.summary_at || N.updated)) + '</span></h2>' + (e.headline ? '<p class="why-head">' + esc(e.headline) + '</p>' : '') +
+      h += '<section class="brief"><h2>' + ico('doc') + '今日の要点<span class="h-r sub">' + esc(agoText(e.summary_at || N.updated)) + '</span></h2>' + (N.lead ? '<p class="why-head">' + esc(N.lead.title) + '</p>' + srcLinks([N.lead]) : e.headline ? '<p class="why-head">' + esc(e.headline) + '</p>' : '') +
+        '<p class="sub">見出しと説明は、報道の文をそのまま使っています(AIの作文ではありません)。英語の記事は、英語のまま各社の報道を照らした後に訳しています。</p>' +
         (M.move ? '<p><b>相場の動きの理由(報道より):</b> ' + esc(M.move.text) + '</p>' + srcLinks(M.move.sources) : '') + whyConclusion(N) +
         '<ol class="nw-kp">' + (e.key_points || []).map(function (k) {
           var L = CAT_LINK[k.category];

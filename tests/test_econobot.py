@@ -1031,7 +1031,7 @@ class SpecUpgradeTest(unittest.TestCase):
              mock.patch.object(eb.urllib.request, "urlopen", side_effect=fake_urlopen):
             eb._SCHEMA_REJECTED["value"] = False; eb._SCHEMA_REJECTED["keys"].clear()
             out = eb.build_outputs(now=NOW)
-        self.assertEqual(order, ["market", "gemini", "gemini"])
+        self.assertEqual(order, ["market", "gemini", "gemini"])   # 見出しだけの記事なので、3回目(報道との照合)は呼ばない
         self.assertEqual(calls, [True, False])   # 経済用のプロンプトにだけ対象日が入る
         page = out["html"]
         self.assertIn('href="learn/#home"', page)            # 毎朝のページから深掘り分析へ(2026-11-28)

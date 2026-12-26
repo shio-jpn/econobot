@@ -164,7 +164,7 @@
     });
     var r = M.regime(data);
     if (r) lines.push('アプリの判定(目安): ' + r.title + '。' + r.notes.join(' '));
-    if (data.headline) lines.push('当日のニュースの見出し(AI要約): ' + data.headline);
+    if (data.headline) lines.push('当日のニュースの見出し(報道): ' + data.headline);
     (data.points || []).forEach(function (p) { lines.push('ニュースの要点: ' + p.text); });
     return lines.join('\n');
   };
