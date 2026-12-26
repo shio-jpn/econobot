@@ -232,6 +232,9 @@ nav.tabs a.on svg{transform:translateY(-2px)}
 .ans .l b{display:block;text-align:right;font-size:20px;font-variant-numeric:tabular-nums}
 .ans .l small{display:block;font-weight:400;font-size:13px}
 .ans .l.ng{color:var(--warn)}.jr .l{padding:5px 8px}.jr .l.ng{background:var(--card2);border-radius:3px}.jr .l.ng::before{content:'×';float:right;font-weight:700}
+.exp .warnbox{margin-top:10px}
+.exp h5{margin:18px 0 4px;padding-left:9px;border-left:3px solid var(--navy);font-size:15px;font-weight:700;line-height:1.4}.exp h4+h5{margin-top:8px}
+.mean{padding:9px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.mean i{font-style:normal;font-size:13px;color:var(--sub);margin-right:8px}.mean b{margin-right:8px}.mean small{font-size:13px;color:var(--accent)}.mean em{font-style:normal;font-size:13px;font-weight:700;color:var(--red);margin-left:8px}.mean p,.ans .mean p{margin:2px 0 0;font-size:15px;color:var(--sub)}
 .ans p{margin:0;font-size:16px;white-space:pre-line;overflow-wrap:anywhere}
 details .ans{margin:0 0 12px}
 /* 採点: 赤ペンの ○ △ × */

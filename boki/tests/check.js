@@ -1,7 +1,7 @@
 /* node boki/tests/check.js */
 'use strict';
 var assert = require('assert'), fs = require('fs'), path = require('path'), root = path.join(__dirname, '..');
-['lib', 'q1', 'q2', 'q3', 'q4', 'q5', 'q6', 'syllabus', 'big', 'big2'].forEach(function (f) { require('../data/' + f + '.js'); });
+['lib', 'q1', 'q2', 'q3', 'q4', 'q5', 'q6', 'syllabus', 'note', 'big', 'big2'].forEach(function (f) { require('../data/' + f + '.js'); });
 var B = globalThis.BOKI, C = require('../js/core.js'), n = 0;
 function test(name, fn) { fn(); n++; console.log('ok', name); }
 var S26 = ['26', '27'];
@@ -59,6 +59,14 @@ test('採点: 知識の間違いとケアレスミスを分ける', function () 
   assert.strictEqual(C.grade(z, { d: [['現金', 100]], c: [['売上', 100]] }).kind, 'know');
   assert.strictEqual(C.precheck(z, { d: [['現金', 90]], c: [['売上', 100]] }).length, 1);
   assert.strictEqual(C.precheck(z, { d: z.d, c: z.c }).length, 0);
+});
+test('解説: 全論点に「なぜ」があり、選択肢と総合問題に出る科目すべてに意味と左右の言い方がある', function () {
+  B.list.forEach(function (p) { assert((B.note[p.id] || '').length >= 60, p.id + ' の解説がない'); });
+  assert.strictEqual(Object.keys(B.note).length, B.list.length);
+  var see = function (n, w) { var a = B.acc[n]; assert(a && a.m, w + ' ' + n + ' の意味がない'); return a; };
+  B.list.concat(B.big).forEach(function (p) { ['26', '27'].forEach(function (v) { for (var i = 0; i < 40; i++) { var q = C.build(p, i * 7919 + 1, i, v);
+    (q.cand || []).forEach(function (n) { see(n, p.id); });
+    (q.js || [q]).forEach(function (j) { ['d', 'c'].forEach(function (k) { (j[k] || []).forEach(function (l) { assert(see(l[0], p.id)[k], p.id + ' ' + l[0]); }); }); }); } }); });
 });
 test('電卓', function () {
   [['1+2×3', 7], ['(1+2)×3', 9], ['600,000×3%×8÷12', 12000], ['100÷3×3', 100], ['0.1+0.2', 0.3], ['1200000÷5×9/12', 180000], ['-5+10', 5], ['5×-2', -10], ['(2+3', 5], ['50%', 0.5]].forEach(function (x) { assert.strictEqual(C.calc(x[0]), x[1], x[0]); });

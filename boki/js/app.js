@@ -265,7 +265,7 @@
     $('play').innerHTML = '<div class="ptop"><button class="x" data-act="close" aria-label="閉じる">✕</button></div><div class="pmid">' + score(esc(BIG[r.id].title), g.s, q.pt, (r.u ? mmss(r.u) : '') + (r.u && b ? '・' : '') + (b ? '次は' + md(b.due) : '')) +
       (ng.length && !q.solo ? '<div class="warnbox"><b>先に見直す欄</b>' + ng.map(function (x) { return '<p>' + x + '</p>'; }).join('') + '</div>' : '') +
       q.ans.map(function (s) { return '<div class="ans"><h4>' + esc(s.h || '答え') + '</h4>' + s.c.map(row).join('') + '</div>'; }).join('') +
-      (q.js.length ? '<div class="card"><h2>' + (BIG[r.id].q > 3 ? '解き方と仕訳' : '1つずつの仕訳') + '</h2>' + q.js.map(function (j) { var t = j.t.split('\n')[0]; return '<details><summary>' + esc(t.length > 34 ? t.slice(0, 33) + '…' : t) + '</summary><div class="ans">' + (j.t.length > 34 ? '<p class="muted small">' + esc(j.t) + '</p>' : '') + (j.d ? jt(j.d, j.c) : '<p>' + esc(j.n) + '</p>') + (j.w ? '<p class="small">' + esc(j.w) + '</p>' : '') + (j.p && P[j.p] && C.inScope(P[j.p], scope()) ? '<button class="btn" data-act="one" data-id="' + j.p + '">' + (j.d ? 'この仕訳を練習する' : 'この論点を練習する') + '</button>' : '') + '</div></details>'; }).join('') + '</div>' : '') +
+      (q.js.length ? '<div class="card"><h2>' + (BIG[r.id].q > 3 ? '解き方と仕訳' : '1つずつの仕訳') + '</h2>' + q.js.map(function (j) { var t = j.t.split('\n')[0]; return '<details><summary>' + esc(t.length > 34 ? t.slice(0, 33) + '…' : t) + '</summary><div class="ans">' + (j.t.length > 34 ? '<p class="muted small">' + esc(j.t) + '</p>' : '') + (j.d ? jt(j.d, j.c) : '<p>' + esc(j.n) + '</p>') + (j.w ? '<p class="small">' + esc(j.w) + '</p>' : '') + '<div class="exp">' + (j.d ? '<h5>1行ずつの理由</h5>' + reasons(j.d, j.c) : '') + (B.note[j.p] ? '<h5>なぜそうするのか</h5><p>' + esc(B.note[j.p]) + '</p>' : '') + '</div>' + (j.p && P[j.p] && C.inScope(P[j.p], scope()) ? '<button class="btn" data-act="one" data-id="' + j.p + '">' + (j.d ? 'この仕訳を練習する' : 'この論点を練習する') + '</button>' : '') + '</div></details>'; }).join('') + '</div>' : '') +
       (q.doc.length ? '<div class="card"><details><summary>問題の資料</summary>' + q.doc.map(function (d) { return '<h3>' + esc(d.h) + '</h3>' + (d.p ? '<p>' + qtext(d.p, false) + '</p>' : '') + (d.tr ? table(d) : ''); }).join('') + '</details></div>' : '') +
       '<button class="btn primary" data-act="bigps">関係する論点を練習する</button><button class="btn" data-act="close">閉じる</button></div>';
     ses.ps = bigPs(q);
@@ -370,7 +370,7 @@
   }
   function patSheet(id) {
     var p = P[id], c = card(id);
-    sheet('<div class="muted small">' + UN[p.unit] + '</div><h2>' + esc(p.title) + '</h2><p>' + esc(p.point) + '</p><p class="warnbox">' + esc(p.warn) + '</p><p class="muted small">' + (c.n ? c.n + '回解いた・知識の間違い ' + c.miss + '・ケアレス ' + c.cl + (c.due ? '・次は' + md(c.due) : '') : 'まだ解いていません') + '</p><button class="btn primary" data-act="one" data-id="' + id + '">この論点を解く</button>');
+    sheet('<div class="muted small">' + UN[p.unit] + '</div><h2>' + esc(p.title) + '</h2><p>' + esc(p.point) + '</p><p class="warnbox">' + esc(p.warn) + '</p><p>' + esc(B.note[id]) + '</p><p class="muted small">' + (c.n ? c.n + '回解いた・知識の間違い ' + c.miss + '・ケアレス ' + c.cl + (c.due ? '・次は' + md(c.due) : '') : 'まだ解いていません') + '</p><button class="btn primary" data-act="one" data-id="' + id + '">この論点を解く</button>');
   }
 
   /* ---------- 記録・設定 ---------- */
@@ -564,13 +564,32 @@
     var col = function (r, w) { return '<div class="col">' + r.map(function (l) { var ng = w && !w.some(function (m) { return m[0] === l[0] && Math.abs(m[1] - (l[1] || 0)) < 0.005; }); return '<div class="l' + (ng ? ' ng' : '') + '">' + esc(l[0] || '(科目なし)') + '<b>' + (l[1] == null ? '(金額なし)' : F(l[1])) + '</b></div>'; }).join('') + '</div>'; };
     return '<div class="jr done2"><div class="beam"><b>借方</b><b>貸方</b></div>' + col(d, D) + col(c, X) + '</div>';
   }
+  /* ---- 解説の部品(文は data/note.js) ---- */
+  function steps(s) { return s.replace(/。(?=[^)」])/g, '。\n'); }
+  function means(ns) { return ns.map(function (n) { return '<div class="mean"><b>' + esc(n) + '</b><small>' + B.acc[n].k + '</small><p>' + esc(B.acc[n].m) + '</p></div>'; }).join(''); }
+  function reasons(d, c, mine) {   // 仕訳の1行ごとの理由。mine があれば、入っていなかった行に印を付ける
+    var seen = {}, one = function (side, k, r) { return r.map(function (l) { var A = B.acc[l[0]], no = mine && !mine[k].some(function (m) { return m[0] === l[0]; }), t = seen[l[0]] ? '' : '<p>' + esc(A.m) + '</p>'; seen[l[0]] = 1; return '<div class="mean"><i>' + side + '</i><b>' + esc(l[0]) + '</b><small>' + A[k] + '</small>' + (no ? '<em>抜けていた行</em>' : '') + t + '</div>'; }).join(''); };
+    return one('借方', 'd', d) + one('貸方', 'c', c);
+  }
+  function lecture(p, q, x, g) {
+    var h = '<div class="ans exp"><h4>解説</h4>' + (q.s ? '<h5>' + (q.type === 's' ? 'この問題の答え' : '計算と考え方') + '</h5><p>' + esc(steps(q.s)) + '</p>' : ''), rest = [];
+    if (q.type === 'j') {
+      var has = function (r, n) { return r.some(function (l) { return l[0] === n; }); }, bad = [], rev = [];
+      if (!g.ok) [[x.d, q.d, q.c, '貸方'], [x.c, q.c, q.d, '借方']].forEach(function (s) { s[0].forEach(function (l) { if (!l[0] || !B.acc[l[0]] || has(s[1], l[0])) return; if (has(s[2], l[0])) rev.push('「' + l[0] + '」は' + s[3] + 'に書きます。'); else if (bad.indexOf(l[0]) < 0) bad.push(l[0]); }); });
+      if (rev.length) h += '<h5>左右が逆だった科目</h5><p>' + esc(rev.join('\n')) + '</p>';
+      if (bad.length) h += '<h5>この取引では使わない科目</h5>' + means(bad);
+      h += '<h5>1行ずつの理由</h5>' + reasons(q.d, q.c, g.ok || !(x.d.length + x.c.length) ? null : x);
+      rest = q.cand.filter(function (n) { return !has(q.d, n) && !has(q.c, n) && bad.indexOf(n) < 0; });
+    } else if (q.type === 's') rest = q.o.filter(function (o) { return B.acc[o]; });
+    h += '<h5>なぜそうするのか</h5><p>' + esc(B.note[p.id]) + '</p><h5>覚えること</h5><p>' + esc(p.point) + '</p><p class="warnbox">' + esc(p.warn) + '</p></div>';
+    return h + (rest.length ? '<details><summary>' + (q.type === 's' ? '選択肢の科目の意味' : 'ほかの選択肢の科目の意味') + '</summary>' + means(rest) + '</details>' : '');
+  }
   function explain(p, q, a, g, full) {
     var h = '', x = core(q, a);
     if (q.type === 'j') { h += '<div class="ans ak"><h4>解答</h4>' + jt(q.d, q.c) + '</div>'; if (!g.ok) h += '<div class="ans you"><h4>あなたの解答</h4>' + (x.d.length + x.c.length ? jt(x.d, x.c, q.d, q.c) : '<p>未解答</p>') + '</div>'; }
     else if (q.type === 'm') h += '<div class="ans"><h4>正しい答え</h4>' + q.f.map(function (f, i) { var ok = x[i] != null && Math.abs(x[i] - f[1]) < 0.005; return '<div class="l' + (ok ? '' : ' ng') + '">' + esc(f[0]) + '<b>' + F(f[1]) + esc(f[2] || '') + (ok ? '' : '(解答: ' + (x[i] == null ? 'なし' : F(x[i])) + ')') + '</b></div>'; }).join('') + '</div>';
     else h += q.o.map(function (o) { return '<div class="opt' + (o === q.a ? ' good' : o === x ? ' bad' : '') + '">' + (o === q.a ? '○ ' : o === x ? '× ' : '') + esc(o) + '</div>'; }).join('');
-    if (q.s) h += '<div class="ans"><h4>解説</h4><p>' + esc(q.s) + '</p></div>';
-    return h + (full ? '<details><summary>問題文</summary><p>' + qtext(q.t, false) + '</p></details>' : '') + '<details><summary>要点</summary><p>' + esc(p.point) + '</p><p class="warnbox">' + esc(p.warn) + '</p></details>';
+    return h + lecture(p, q, x, g) + (full ? '<details><summary>問題文</summary><p>' + qtext(q.t, false) + '</p></details>' : '');
   }
   function when(res) { var c = C.review(card(cur.q.id), res, Date.now(), S.set.exam); return Math.max(1, Math.round((C.startOfDay(c.due) - C.startOfDay(Date.now())) / C.DAY)) + '日後'; }
   function after() {
