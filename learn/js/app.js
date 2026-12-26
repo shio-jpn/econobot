@@ -1,4 +1,4 @@
-/* 株トレ道場 - アプリ本体(ビルド不要の素のJavaScript) */
+/* stocks - アプリ本体(ビルド不要の素のJavaScript) */
 (function () {
   'use strict';
   var K = window.KABU;
@@ -472,7 +472,7 @@
   }
   getSample();
   var chat = [], asking = null;
-  var PREAMBLE = 'あなたは日本株・米国株の両方で長年の実績があるベテラントレーダー兼講師です。学習アプリ「株トレ道場」の利用者の質問に、日本語で答えます。\n' +
+  var PREAMBLE = 'あなたは日本株・米国株の両方で長年の実績があるベテラントレーダー兼講師です。学習アプリ「stocks」の利用者の質問に、日本語で答えます。\n' +
     '利用者はある程度の基礎知識がある個人投資家で、副業として高い成績を目指しています。\n' +
     'ルール:\n1. 下の「アプリの教材」の内容を優先して使う。教材にない一般的な知識を使う時は、そう分かるように書く。\n' +
     '2. 不確かな数値や事実は断定しない。現在の市場の数値は「今日の相場データ」にあるものだけを使い、それ以外の最新の値やニュースを推測で書かない。データが無いことは「データが無い」と書く。\n' +
@@ -2166,10 +2166,10 @@
     var v = pushEnv(), s = pushStore(), h = '<div class="page-head"><h1>通知</h1><p class="lead">朝8:00と夕方17:30の更新の後に、いちばん大事なニュースを1件お届けします</p></div>';
     var sec = function (t, b) { return '<section><h2>' + ico('bell') + t + '</h2>' + b + '</section>'; };
     if (PUSH.msg) h += '<p class="notice">' + esc(PUSH.msg) + '</p>';
-    if (v.ios && !v.app) return h + sec('ホーム画面のアプリで開いてください', '<p>iPhone・iPad では、ホーム画面に追加したアプリだけが通知を受け取れます。</p><ol><li>Safari の共有ボタンを押す</li><li>「ホーム画面に追加」を選ぶ</li><li>ホーム画面の「株トレ道場」を開き、メニューの「通知」へ</li></ol>');
+    if (v.ios && !v.app) return h + sec('ホーム画面のアプリで開いてください', '<p>iPhone・iPad では、ホーム画面に追加したアプリだけが通知を受け取れます。</p><ol><li>Safari の共有ボタンを押す</li><li>「ホーム画面に追加」を選ぶ</li><li>ホーム画面の「stocks」を開き、メニューの「通知」へ</li></ol>');
     if (!v.ok) return h + sec('この端末では使えません', '<p>' + (v.ios ? 'iOS 16.4 以上で使えます。「設定」→「一般」→「ソフトウェアアップデート」を確かめてください。' : 'このブラウザは通知に対応していません。Chrome で開いてください。') + '</p>');
     if (!PUSH.ready) return h + '<p class="sub">確かめています…</p>';
-    if (window.Notification.permission === 'denied') return h + sec('通知が許可されていません', '<p>' + (v.ios ? '端末の「設定」→「通知」→「株トレ道場」で「通知を許可」を入れてから' : v.android ? 'Chrome でこのアプリを開き、アドレスの左の印 →「権限」→「通知」を許可にしてから(「設定」→「アプリ」→「Chrome」の「通知」も入れてください)' : 'ブラウザの設定で、このサイトの通知を許可してから') + '、この画面を開き直してください。</p>');
+    if (window.Notification.permission === 'denied') return h + sec('通知が許可されていません', '<p>' + (v.ios ? '端末の「設定」→「通知」→「stocks」で「通知を許可」を入れてから' : v.android ? 'Chrome でこのアプリを開き、アドレスの左の印 →「権限」→「通知」を許可にしてから(「設定」→「アプリ」→「Chrome」の「通知」も入れてください)' : 'ブラウザの設定で、このサイトの通知を許可してから') + '、この画面を開き直してください。</p>');
     if (PUSH.sub && s.code) {
       var repo = pushRepo(), url = repo + (s.again ? '' : '/new');
       return h + sec('あと1回の貼り付けで完了です', '<ol><li>登録コードをコピーする<div class="actions"><button type="button" class="btn" data-push="copy">登録コードをコピー</button></div></li>' +
@@ -2620,7 +2620,7 @@
     if (JUMP[name]) jumpNav();
     staleNotice(name);
     markTabs();
-    if (typeof document !== 'undefined') document.title = (name === 'home' ? '' : (TITLES[name] || (name === 'lesson' && lessonById[arg] ? lessonById[arg].t.split(':')[0] : '')) + (name === 'home' ? '' : ' | ')) + '株トレ道場';
+    if (typeof document !== 'undefined') document.title = (name === 'home' ? '' : (TITLES[name] || (name === 'lesson' && lessonById[arg] ? lessonById[arg].t.split(':')[0] : '')) + (name === 'home' ? '' : ' | ')) + 'stocks';
     if (name === 'plan') fsUpdate();
     var nav = NAV_OF[name] || name;
     var BAR = [['home', '今日', 'grid'], ['news', 'ニュース', 'doc'], ['why', 'なぜ', 'flow'], ['stock', '銘柄', 'search'], ['data', 'データ', 'pulse'], ['outlook', 'この先', 'compass']];
