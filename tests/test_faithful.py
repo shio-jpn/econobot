@@ -84,6 +84,19 @@ class GroundTest(unittest.TestCase):
         x = m["items"][0]
         self.assertEqual((x["title"], x["lead"], x["bullets"], x["why_it_matters"]), ("米中が休戦を延長", "米国と中国は貿易の休戦を延長することで合意しました。", [], ""))
 
+    def test_other_outlets_sentences_are_not_mixed(self):
+        m = {"ok": True, "items": [{"title": "x", "lead": "", "bullets": [], "sources": [1, 2]}]}
+        arts = [{"title": "中国が規制を計画", "source": "NHK", "description": "中国は来年から生産能力を規制する計画です。"}, {"title": "負担を避ける企業", "source": "NPR", "description": "AIの業界は税の負担を避けられる立場にあると指摘した。"}]
+        d = Desk()
+        x = F.ground({}, [], m, arts, d)[1]["items"][0]
+        self.assertEqual(x["lead"], "中国は来年から生産能力を規制する計画です。")
+        self.assertRegex(d.log[0][1], r"Today is 20\d\d-\d\d-\d\d")
+
+    def test_gas_story_is_not_jobs(self):
+        e = {"ok": True, "key_points": [], "sections": {"jobs": [{"title": "a", "text": "", "sources": [1]}, {"title": "b", "text": "", "sources": [2]}]}}
+        arts = [{"title": "EUのガス備蓄の減少が鈍る", "source": "Bloomberg"}, {"title": "東京の物価は3.1%上昇", "source": "NHK"}]
+        self.assertEqual([x["title"] for x in F.ground(e, arts, {}, [], Desk())[0]["sections"]["jobs"]], ["東京の物価は3.1%上昇"])
+
     def test_sentences_are_verbatim(self):
         self.assertEqual(F.sentences(E[3], 9), list(JA)[2:])   # 略語で切らない・途中で切れた文は使わない
 

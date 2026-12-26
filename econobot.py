@@ -3482,6 +3482,7 @@ def post_to_slack(page_url, econ, major, major_articles):
 # ========================================
 def notify_failure(stage, error):
     """途中で失敗した場合、サイレントに落ちずSlackにも異常を知らせる"""
+    print(f"  [知らせ] {stage}: {error}")   # Slackだけだと、後から原因を追えない(2026-12-27 通知の登録切れ)
     try:
         payload = json.dumps({
             "text": f":warning: *EconoBot エラー*\n起動: {trigger_label()}\n段階: {stage}\n内容: {error}"
