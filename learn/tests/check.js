@@ -210,6 +210,9 @@ ok('ホーム画面に追加できる(マニフェスト・アイコン・サー
   assert(html.indexOf('rel="manifest"') >= 0 && html.indexOf('apple-touch-icon') >= 0);
   var mf = JSON.parse(fs.readFileSync(path.join(root, 'manifest.webmanifest'), 'utf8'));
   assert.strictEqual(mf.display, 'standalone');
+  assert.strictEqual(mf.short_name, 'stocks');   // 2026-12-26 に「株トレ道場」から変更
+  assert(html.indexOf('<title>stocks</title>') > 0 && html.indexOf('content="stocks"') > 0);
+  ['index.html', 'manifest.webmanifest', 'js/app.js'].forEach(function (f) { assert(fs.readFileSync(path.join(root, f), 'utf8').indexOf('株トレ道場') < 0, f + ' に前の名前'); });
   mf.icons.forEach(function (i) { assert(fs.existsSync(path.join(root, i.src)), i.src); });
   var sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
   assert(sw.indexOf('.json') >= 0, 'データはネットを先に');

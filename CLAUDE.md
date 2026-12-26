@@ -1,4 +1,4 @@
-# 株トレ道場 + EconoBot
+# stocks(旧・株トレ道場) + EconoBot
 
 - `learn/`: 学習アプリ(GitHub Pages)。`*.py`: ニュース・分析・予想・オプションのBot(GitHub Actions)
 - 画面のコード(learn/js・learn/data/*.js)を変えたら `node learn/tools/stamp.js`。試験は `python3 -m unittest discover -s tests -q` と `node learn/tests/check.js`

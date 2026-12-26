@@ -3128,13 +3128,13 @@ def _gh_put_file(path, new_bytes, message):
 
 
 def app_redirect_page(out=None):
-    """サイトの入口: 株トレ道場のニュースへ移る短いページ(ニュースはすべてアプリにまとめた)"""
+    """サイトの入口: stocksのニュースへ移る短いページ(ニュースはすべてアプリにまとめた)"""
     head = _esc(((out or {}).get("econ") or {}).get("headline") or "米国経済ニュース")
     return f"""<!DOCTYPE html>
 <html lang="ja"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="refresh" content="0; url=learn/#news"><title>株トレ道場 — ニュース</title>
+<meta http-equiv="refresh" content="0; url=learn/#news"><title>stocks — ニュース</title>
 <style>body{{font-family:-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;margin:0;padding:40px 20px;color:#141414;background:#fff}}a{{color:#141414}}</style></head>
-<body><p>今日のニュース「{head}」は、株トレ道場のニュースにまとめています。</p><p><a href="learn/#news">株トレ道場のニュースを開く ›</a></p></body></html>"""
+<body><p>今日のニュース「{head}」は、stocksのニュースにまとめています。</p><p><a href="learn/#news">stocksのニュースを開く ›</a></p></body></html>"""
 
 
 def publish_to_github_pages(html_content, path="index.html"):
@@ -3357,7 +3357,7 @@ def _slack_esc(s):
 
 
 # 毎朝のページから、深掘り分析(学習アプリ)へ。なぜ動いたか・需給・戦略・この先・記録はそちらにある(2026-11-28)
-APP_LINK_HTML = ('\n  <a class="applink" href="learn/#home"><b>深掘り分析を見る(株トレ道場) ›</b>'
+APP_LINK_HTML = ('\n  <a class="applink" href="learn/#home"><b>深掘り分析を見る(stocks) ›</b>'
                  '<span>なぜ動いたか(原因を根本まで)・データと需給・戦略・この先・これまでの記録</span></a>')
 
 

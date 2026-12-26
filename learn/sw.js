@@ -1,10 +1,10 @@
-/* 株トレ道場のサービスワーカー(2026-11-28)
+/* stocksのサービスワーカー(2026-11-28)
    ・データ(data/*.json)は常にネットから取り、取れない時(電波が無い等)だけ最後に取れた分を出す
    ・画面(html)はネットを先に取り、更新がすぐ見えるようにする。オフラインの時だけ手元の分
    ・指紋つきの部品(js/app.js?v=…)は手元を先に出す(2026-12-22)。中身が変わるとURLも変わるので、古いものは出ない。
      保存の前に中身と指紋を照合する(配信の切り替わりの途中に古い中身が届いても、保存しない)
    これでホーム画面から開くのが速くなり、オフラインでも最後の分析が読める。毎日の更新は今までどおり届く */
-var CACHE = 'kabutore-v53';   // デザインを変えたら上げる(古い部品を消す)
+var CACHE = 'kabutore-v54';   // デザインを変えたら上げる(古い部品を消す)
 var SHELL = ['./', 'index.html', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'badge.png'];
 
 function hex(buf) { return Array.prototype.map.call(new Uint8Array(buf), function (b) { return ('0' + b.toString(16)).slice(-2); }).join(''); }
