@@ -119,7 +119,7 @@ class CryptoTest(unittest.TestCase):
 
     def test_payload_fits(self):
         """Apple・Google の上限は4096バイト。いちばん長い時でも収まる"""
-        m = {"title": "朝のトップニュース", "head": "あ" * 120, "body": "あ" * 320, "url": "#home", "at": "2026-12-26T08:00+09:00"}
+        m = {"title": "あ" * 120, "head": "あ" * 120, "body": "あ" * 440, "url": "#home", "at": "2026-12-26T08:00+09:00"}
         self.assertLess(len(P.encrypt(json.dumps(m, ensure_ascii=False).encode(), P.unb64(R["pub"]), P.unb64(R["auth"]))), 4096)
 
 
@@ -138,10 +138,21 @@ class NotifyTest(unittest.TestCase):
     def test_sends_once(self):
         n, sent, alerts, puts = self.run_it()
         self.assertEqual((n, alerts, puts[0][0]), (1, [], P.STATE_PATH))
-        self.assertEqual((sent[0]["title"], sent[0]["body"].split("\n")[0]), ("朝のトップニュース", "分析の見出し"))
+        self.assertEqual((sent[0]["title"], sent[0]["body"].split("\n")[0]), ("分析の見出し", "S&P 500 +0.71%(12/24)・日経平均 -0.61%(12/25)"))
         self.assertEqual(self.run_it(state=puts[0][1])[0], 0)                    # 予備の起動では送らない
         self.assertEqual(self.run_it(state=puts[0][1], force=True)[0], 1)
         self.assertEqual(self.run_it(state=b"2026-12-25 morning 08:00")[0], 1)
+
+    def test_title_is_headline(self):
+        """題名は見出し。長い時は切れるので、本文の先頭にも全文を出す"""
+        a = an()
+        a["ai"]["chief"]["headline"] = "米半導体輸出規制の警戒感から日経平均は反落"
+        m = self.run_it(a=a)[1][0]
+        self.assertEqual((m["title"], m["body"].split("\n")[0]), (a["ai"]["chief"]["headline"],) * 2)
+        self.assertNotIn("トップニュース", m["title"] + m["body"])
+        old = an("2026-12-25T17:31+09:00", evening={"updated": "2026-12-25T17:31+09:00"})
+        m = self.run_it(news=dict(NEWS, updated="2026-12-25T17:30+09:00"), a=old, test=True)[1][0]   # 試し送りは直近の投稿を使う
+        self.assertEqual((m["title"], m["body"]), ("分析の見出し", "日経平均 -0.61%(12/25)\n半導体株が売られた。\n(試し送り)"))
 
     def test_not_registered_is_silent(self):
         self.assertEqual(self.run_it(env={}), (0, [], [], []))

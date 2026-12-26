@@ -2186,7 +2186,7 @@
     var k = b.dataset.push;
     if (k === 'start') { b.disabled = true; pushStart(); }
     else if (k === 'stop') pushStop();
-    else if (k === 'show') navigator.serviceWorker.ready.then(function (r) { return r.showNotification('朝のトップニュース(見本)', { body: 'いちばん大事なニュースの見出しが、ここに出ます。\n日経平均や S&P 500 の動きと、理由の要約が続きます。', icon: 'icon-192.png', badge: 'badge.png', tag: 'kabutore-sample', data: { url: '#notify' } }); }).catch(function () { b.textContent = '出せませんでした'; });
+    else if (k === 'show') navigator.serviceWorker.ready.then(function (r) { return r.showNotification('(見本)ここにトップニュースの見出しが出ます', { body: '(見本)ここにトップニュースの見出しが出ます\n日経平均や S&P 500 の動きと、理由の要約が続きます。', icon: 'icon-192.png', badge: 'badge.png', tag: 'kabutore-sample', data: { url: '#notify' } }); }).catch(function () { b.textContent = '出せませんでした'; });
     else if (k === 'copy') {
       var code = pushStore().code || '', done = function (ok) { b.textContent = ok ? 'コピーしました' : 'コピーできませんでした'; };
       if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code).then(function () { done(true); }, function () { done(false); }); else done(false);

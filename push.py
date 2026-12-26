@@ -26,6 +26,7 @@ NEWS_PATH, ANALYSIS_PATH = "learn/data/news.json", "learn/data/analysis.json"
 FRESH_H = 3            # これより古いデータは「今回の投稿」とみなさない
 TTL = 12 * 3600        # 端末が電源オフの時に、Apple・Google が預かる時間。次の投稿までに届かない分は捨てる
 SUBJECT = "mailto:push@example.com"   # 規格で要る連絡先。個人の情報は入れない
+TITLE_FITS = 8         # 閉じた通知の題名に収まる字数(実機の画面で確かめた)
 _GENERIC = re.compile(r"ニュース(の)?(まとめ|一覧)$|^(米国)?経済ニュース$")
 
 
@@ -234,6 +235,10 @@ def notify(slot, get, put=None, alert=None, now=None, force=False, test=False, e
                 print(f"  [WARN] 通知の記録を読めない({type(e).__name__})。二重になっても端末では1件に重なるので送る")
         news, an = _json(get, NEWS_PATH), _json(get, ANALYSIS_PATH)
         m = pick(news, an, slot, now)
+        if not m and test:   # 投稿から時間がたっていても、本番と同じ見え方を確かめられるよう、いちばん新しい投稿の時点で選ぶ
+            at = max((datetime.fromisoformat(x["updated"]) for x in (news, an) if x and x.get("updated")), default=now)
+            at = at if at.tzinfo else at.replace(tzinfo=JST)
+            m = pick(news, an, "morning" if at.hour < 15 else "evening", at)
         if not m and test:
             m = {"title": "通知の試験です", "body": "朝8:00と夕方17:30の更新の後に、いちばん大事なニュースを1件お届けします。", "url": "#home"}
         if not m:
@@ -242,9 +247,9 @@ def notify(slot, get, put=None, alert=None, now=None, force=False, test=False, e
         if not test:
             src = (NEWS_PATH, news) if m["url"] == "#news" else (ANALYSIS_PATH, an)
             wait(os.environ.get("GITHUB_REPOSITORY", ""), src[0], (src[1] or {}).get("updated"))
-        # 端末の通知は題名が1行で切れるので、見出しは本文の先頭に置く(head はアプリの「最後の通知」に出す)
-        msg = {"title": ("試し送り" if test else {"morning": "朝", "evening": "夕方"}[slot] + "のトップニュース"), "head": m["title"],
-               "body": m["title"] + ("\n" + m["body"] if m["body"] else ""), "url": m["url"], "at": now.isoformat(timespec="minutes")}
+        # 題名は見出しそのもの(2026-12-26 Shio「見出しがわかるように」)。閉じた通知の題名は8字ほどで切れるので、長い時は本文の先頭にも全文を置く
+        lines = [m["title"] if len(m["title"]) > TITLE_FITS else "", m["body"], "(試し送り)" if test else ""]
+        msg = {"title": m["title"], "head": m["title"], "body": "\n".join(x for x in lines if x), "url": m["url"], "at": now.isoformat(timespec="minutes")}
         n = 0
         for name, t in ts:
             host = urlsplit(t["e"]).hostname
