@@ -4010,7 +4010,17 @@ def evening_update():
     when = _now_jst()
     _gh_put_file(EVENING_STATE, f"{today.isoformat()} 夕方の更新 {when:%Y-%m-%d %H:%M:%S} JST {trigger}\n".encode("utf-8"),
                  f"econobot: {today.isoformat()} の夕方の更新を記録")
+    push_top("evening")
     return True
+
+
+def push_top(slot, force=False):
+    """アプリの通知: いちばん大事なニュースを1件送る。失敗しても何も止めない(push.py)"""
+    try:
+        import push
+        push.notify(slot, _gh_get_file, _gh_put_file, notify_failure, now=_now_jst(), force=force)
+    except Exception as e:
+        print(f"  [WARN] 通知に失敗: {type(e).__name__}: {e}")
 
 
 def _deep_dive_backup():
@@ -4024,6 +4034,8 @@ def _deep_dive_backup():
             health.run(_gh_get_file, _gh_put_file)   # 作り直した後の状態で点検をやり直す(朝の異常が残らないように)
     except Exception as e:
         print(f"  [WARN] 深掘り分析の作り直しに失敗: {e}")
+    if _now_jst().hour < 11:   # 投稿の後、通知の前に止まった朝の分(送信済みなら何もしない)
+        push_top("morning")
 
 
 def main():
@@ -4125,6 +4137,8 @@ def main():
             deep_dive.publish_analysis(out, learn_data or None)
         except Exception as e:  # 同じく、配信には影響させない
             print(f"  [WARN] 深掘り分析の更新に失敗: {e}")
+
+        push_top("morning", force)
 
         # 2026-12-10: 出来上がったデータの中身を点検する(成功でも空・偏り・古い、を見つける)。異常は失敗の知らせに出す
         import health

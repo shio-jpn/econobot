@@ -3,6 +3,7 @@
 - `learn/`: 学習アプリ(GitHub Pages)。`*.py`: ニュース・分析・予想・オプションのBot(GitHub Actions)
 - 画面のコード(learn/js・learn/data/*.js)を変えたら `node learn/tools/stamp.js`。試験は `python3 -m unittest discover -s tests -q` と `node learn/tests/check.js`
 - `boki/`: 簿記2級の仕訳アプリ。`boki/` を変えたら `node boki/tools/stamp.js` と `node boki/tests/check.js`。設計は `boki/DESIGN_PROMPT.md`
+- アプリの通知: `push.py`(朝8:00・夕方17:30の更新の後に1件)。宛先は GitHub Secrets の PUSH_KEY(アプリの「通知」で作る登録コード)。試し送りは push.yml。コードと宛先をログ・チャットに出さない
 - Gemini の無料枠は1日約20回/モデル。試しに動かさない
 
 ## 「なぜ上がった/下がった」と聞かれた時の手順

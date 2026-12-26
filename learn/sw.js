@@ -4,7 +4,7 @@
    ・指紋つきの部品(js/app.js?v=…)は手元を先に出す(2026-12-22)。中身が変わるとURLも変わるので、古いものは出ない。
      保存の前に中身と指紋を照合する(配信の切り替わりの途中に古い中身が届いても、保存しない)
    これでホーム画面から開くのが速くなり、オフラインでも最後の分析が読める。毎日の更新は今までどおり届く */
-var CACHE = 'kabutore-v51';   // デザインを変えたら上げる(古い部品を消す)
+var CACHE = 'kabutore-v52';   // デザインを変えたら上げる(古い部品を消す)
 var SHELL = ['./', 'index.html', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 
 function hex(buf) { return Array.prototype.map.call(new Uint8Array(buf), function (b) { return ('0' + b.toString(16)).slice(-2); }).join(''); }
@@ -40,8 +40,33 @@ self.addEventListener('install', function (e) {
 });
 self.addEventListener('activate', function (e) {
   e.waitUntil(caches.keys().then(function (ks) {
-    return Promise.all(ks.filter(function (k) { return k !== CACHE; }).map(function (k) { return caches.delete(k); }));
+    return Promise.all(ks.filter(function (k) { return k.indexOf('kabutore-v') === 0 && k !== CACHE; }).map(function (k) { return caches.delete(k); }));
   }).then(function () { return self.clients.claim(); }));
+});
+/* 通知(push.py が朝8:00・夕方17:30の更新の後に送る)。iPhoneは、受け取ったのに何も出さないと登録を消すので、中身が読めなくても必ず出す */
+self.addEventListener('push', function (e) {
+  var d = {};
+  try { d = e.data ? e.data.json() : {}; } catch (x) { /* 下の決まり文句を出す */ }
+  var url = /^#[\w-]+$/.test(d.url || '') ? d.url : '#home', rec = { title: d.head || '市場の分析を更新しました', at: d.at || '', got: Date.now() };
+  e.waitUntil(self.registration.showNotification(d.title || 'トップニュース', { body: d.body || rec.title, icon: 'icon-192.png', badge: 'icon-192.png', tag: 'kabutore-top', renotify: true, lang: 'ja', data: { url: url } })
+    .then(function () { return caches.open('kabutore-push'); })
+    .then(function (c) { return c.put('push-last', new Response(JSON.stringify(rec), { headers: { 'Content-Type': 'application/json' } })); })
+    .then(function () { return self.clients.matchAll({ type: 'window', includeUncontrolled: true }); })
+    .then(function (cs) { cs.forEach(function (c) { c.postMessage({ push: rec }); }); }));
+});
+self.addEventListener('notificationclick', function (e) {
+  var hash = (e.notification.data && e.notification.data.url) || '#home', root = self.registration.scope;
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (cs) {
+    var c = cs.filter(function (x) { return x.url.indexOf(root) === 0; })[0];
+    if (!c) return self.clients.openWindow(root + hash);
+    c.postMessage({ go: hash });
+    return c.focus();
+  }));
+});
+/* 端末が宛先を作り直した時: 前の登録コードは使えないので、登録し直しを知らせる */
+self.addEventListener('pushsubscriptionchange', function (e) {
+  e.waitUntil(Promise.resolve(self.registration.showNotification('通知の登録が切れました', { body: '押すと、登録し直す画面を開きます。', icon: 'icon-192.png', tag: 'kabutore-top', data: { url: '#notify' } })).catch(function () {}));
 });
 self.addEventListener('fetch', function (e) {
   var req = e.request, url = new URL(req.url);
