@@ -68,6 +68,14 @@ test('解説: 全論点に「なぜ」があり、選択肢と総合問題に出
     (q.cand || []).forEach(function (n) { see(n, p.id); });
     (q.js || [q]).forEach(function (j) { ['d', 'c'].forEach(function (k) { (j[k] || []).forEach(function (l) { assert(see(l[0], p.id)[k], p.id + ' ' + l[0]); }); }); }); } }); });
 });
+test('解説の計算: 計算問題の答えがすべて式に出ていて、書いてある等式が合っている', function () {
+  var ev = function (e) { e = e.replace(/\([^\d(]*\)/g, '').replace(/,(?=\d{3})/g, '').replace(/@/g, '').replace(/個(?=[\s×]|$)/g, '').replace(/(\d+(?:\.\d+)?)%/g, '($1/100)').replace(/×/g, '*').replace(/÷/g, '/').replace(/−/g, '-').trim(); return /^[\d(][\d.\s()+\-*\/]*$/.test(e) ? Function('return ' + e)() : null; }, n = 0;
+  B.list.forEach(function (p) { ['26', '27'].forEach(function (v) { for (var i = 0; i < 60; i++) { var q = C.build(p, i * 7919 + 11, i, v), flat = q.s.replace(/,/g, '');
+    if (q.type === 'm') q.f.forEach(function (f) { assert(flat.indexOf(String(f[1])) >= 0, p.id + ' の解説に「' + f[0] + '」の答え ' + f[1] + ' が出ない: ' + q.s); });
+    q.s.split(/。| \/ |、(?!\d)|→|\n/).forEach(function (s) { var was = null; s.split('=').forEach(function (e) { var x = ev(e); if (x !== null && was !== null) { n++; assert(Math.abs(x - was) < 0.51, p.id + ' の式が合わない: ' + s); } was = x; }); });
+  } }); });
+  assert(n > 5000, '確かめた等式が少ない ' + n);
+});
 test('電卓', function () {
   [['1+2×3', 7], ['(1+2)×3', 9], ['600,000×3%×8÷12', 12000], ['100÷3×3', 100], ['0.1+0.2', 0.3], ['1200000÷5×9/12', 180000], ['-5+10', 5], ['5×-2', -10], ['(2+3', 5], ['50%', 0.5]].forEach(function (x) { assert.strictEqual(C.calc(x[0]), x[1], x[0]); });
   ['', '1+', '5÷0', '×3', '1..2', 'abc', ')3', '3(4)'].forEach(function (x) { assert.strictEqual(C.calc(x), null, x); });
