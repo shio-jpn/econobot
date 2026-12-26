@@ -299,6 +299,27 @@ def fix_office(text):
     return (text or "").replace("トランプ前大統領", "トランプ大統領") if date.today() < date(2029, 1, 20) else (text or "")
 
 
+_DONE_LAW = re.compile(r"\bsign(?:s|ed)\b|\benacted\b|\bbec(?:omes|ame) law\b|成立(?:した|し、|、|。|$|\s)|署名した|署名し、|署名済|に署名(?:$|[\s。、])", re.I)
+_BILL = re.compile(r"法案|規制法|関連法|\bbills?\b|\blaws?\b|legislation|\bact\b", re.I)
+_SIGN_PLAN = re.compile(r"\bto sign\b|\bwill sign|['’]ll sign|署名へ|署名する|署名の?(?:意向|方針)", re.I)
+_LAW = r"(法案|(?:規制|制限|関連|管理|近代化|強化)法(?!案))"
+BODIES = []   # 今回の記事の「見出し 本文」(深掘り分析の文を照らす時に使う)
+
+
+def fix_bill(text, bodies=None):
+    """まだ成立していない法案を「○○法が成立」と書いた文を直す(2026-12-26: 出典は「成立すれば」「署名へ」なのに、
+    見出しと通知に「米国の半導体輸出規制法成立」と出た)。
+    出典に「署名へ」があり、済んだこととして書いた法案の記事が1本も無い時だけ、署名の予定に直す"""
+    bills = [b for b in (BODIES if bodies is None else bodies) if _BILL.search(b)]
+    if not text or not any(_SIGN_PLAN.search(b) for b in bills) or any(_DONE_LAW.search(b) for b in bills):
+        return text
+    law = lambda m: m.group(1).removesuffix("案") + "案"
+    out = re.sub(_LAW + r"(?:が|は)成立し、", lambda m: law(m) + "に大統領が署名する方針で、", text)
+    out = re.sub(_LAW + r"(?:が|は)成立した(?=。|$)", lambda m: law(m) + "に大統領が署名する方針だ", out)
+    out = re.sub(_LAW + r"(?:が|の|は)?成立(?=、|。|$)", lambda m: law(m) + "に大統領が署名へ", out)
+    return out.replace("この法律", "この法案") if out != text else text
+
+
 def fix_streak(sentence):
     """日経平均の「N日続落・N日連続の下落」の日数を、実際の値動きに直す。向きが逆の時は触らない"""
     if not STREAK:

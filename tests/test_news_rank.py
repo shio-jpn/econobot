@@ -251,6 +251,19 @@ class InclusionTest(unittest.TestCase):
         self.assertEqual(eb._fix_facts("規制法案に署名した。", [1], [{"title": "Trump signs chip bill into law"}]), "規制法案に署名した。")
         self.assertEqual(eb._fix_facts("規制法案に署名する意向。", [1], [{"title": "Trump to sign bill"}]), "規制法案に署名する意向。")
 
+    def test_pending_law_is_not_enacted(self):
+        """12/26夕方: 出典は「成立すれば」「署名へ」なのに、見出しと通知に「規制法成立」と出た"""
+        import econobot as eb
+        arts = [{"title": "中国、米半導体の輸出規制「必ず断固対抗」 トランプ氏は法案署名へ"}, {"title": "半導体輸出規制法成立なら世界供給網混乱、米国に「全責任」と中国"},
+                {"title": "Trump signed autographs at rally"}, {"title": "Trump says he will sign export controls bill into law"}]
+        f = lambda t, a=arts: eb._fix_facts(t, list(range(1, len(a) + 1)), a)
+        self.assertEqual(f("米国の半導体輸出規制法成立、中国は報復示唆"), "米国の半導体輸出規制法案に大統領が署名へ、中国は報復示唆")
+        self.assertEqual(f("米国で半導体輸出規制法が成立し、中国は反発した。この法律は狙いがある。"), "米国で半導体輸出規制法案に大統領が署名する方針で、中国は反発した。この法案は狙いがある。")
+        self.assertEqual(f("輸出規制法案が成立した。"), "輸出規制法案に大統領が署名する方針だ。")
+        self.assertEqual(f("この法案が成立すれば混乱を招く。"), "この法案が成立すれば混乱を招く。")
+        done = arts + [{"title": "Trump signs chip export bill"}]
+        self.assertEqual(f("米国の半導体輸出規制法成立、中国は報復示唆", done), "米国の半導体輸出規制法成立、中国は報復示唆")
+
     def test_rate_cut_reason_needs_source(self):
         import econobot as eb
         self.addCleanup(eb._POLICY_NOW.clear)

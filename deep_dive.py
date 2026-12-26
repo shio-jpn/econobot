@@ -1484,6 +1484,12 @@ def swing_news_lines(numbered, targets):
     return ["■取引時間中に出た記事(切り返し・失速の理由の候補。必ず読み、どれが動きを起こしたかを確かめる)"] + out
 
 
+def note_bodies():
+    """今回の記事を、分析の文を照らす時に使えるようにする(成立していない法案を「成立」と書いた文を直す)"""
+    import verify as V
+    V.BODIES[:] = [f"{a.get('title') or ''} {a.get('description') or ''}" for _, a in NEWS_NUMBERED]
+
+
 def news_block(out, saved=None, wraps=None, hunted=None, targets=None):
     """その日のニュース要約(検証済み)と記事。番号はN1〜。
     2026-12-11 再設計: 記事は「新しい順」ではなく重要度の順(news_rank)。値動きから探した記事(hunted)を加え、
@@ -2095,7 +2101,7 @@ def scrub(text, allowed, dropped):
         if bad:
             dropped.append(f"{'・'.join(bad)}: {s.strip()[:40]}")
             continue
-        s = V.fix_office(V.fix_streak(s))
+        s = V.fix_bill(V.fix_office(V.fix_streak(s)))
         if V.cut_conflict(s):
             dropped.append(f"利上げの局面と食い違う: {s.strip()[:40]}")
             continue
@@ -2281,6 +2287,7 @@ def run_ai(feat, sigs, rules, macro, out, contrib=None, movers=None, saved_news=
     except Exception as e:
         print(f"  [WARN] 値動きからニュースを探せない: {type(e).__name__}: {e}")
     news_txt, news_texts = news_block(out, saved_news, wraps, hunted, targets)
+    note_bodies()
     keys = [dict(k) for k in NEWS_KEYS]
     coverage = {"targets": [t["label"] for t in targets], "hunted": len(hunted), "keys": [k["title"] for k in keys]}
     import attribution as A
@@ -2563,6 +2570,7 @@ def evening_jp(res, out=None, saved_news=None, now=None):
         except Exception:
             wraps = []
         news_txt, news_texts = news_block(out, saved_news, wraps, hunted, targets)
+        note_bodies()
         allowed = allowed_numbers(feat, sigs, None, news_texts, contrib, movers, flow, strat, st)
         known = set(feat) | {x["id"] for x in sigs} | {x for x, _ in HEAVY_US + HEAVY_JP} | {m["sym"] for m in movers or []}
         eb._gemini_reset(DEEP_BUDGET)

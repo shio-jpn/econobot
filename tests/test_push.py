@@ -37,37 +37,27 @@ def an(updated="2026-12-26T08:00+09:00", **ai):
 
 
 NEWS = {"updated": "2026-12-26T08:00+09:00", "top": [{"title": "Top story", "source": "Reuters"}],
+        "lead": {"title": "トランプ氏は法案署名へ", "source": "日本経済新聞", "url": "https://x"},
         "econ": {"headline": "ニュースの見出し", "sections": {"stock": [{"title": "株の見出し", "text": "株の本文。"}]}}}
 
 
 class PickTest(unittest.TestCase):
-    def test_morning_uses_checked_headline(self):
+    def test_outlet_headline_not_ai(self):
+        """12/26夕方: AIの見出し「規制法成立」を送った。通知は報道機関の見出しと媒体名だけにする"""
         m = P.pick(NEWS, an(), "morning", NOW)
-        self.assertEqual((m["title"], m["url"]), ("分析の見出し", "#home"))
-        self.assertTrue(m["body"].startswith("S&P 500 +0.71%(12/24)・日経平均 -0.61%(12/25)\n根本の理由。"))
-        self.assertLessEqual(len(m["body"]), 160)
-
-    def test_reused_view_is_not_sent_as_new(self):
-        """12/26: 見解は12/25のもの。前の日の見出しではなく、夜間に出た出来事を送る"""
-        old = {"reused_from": "2026-12-25T08:07+09:00", "evening": {"updated": "2026-12-25T17:31+09:00"}}
-        off = {"updated": "2026-12-26T08:00+09:00", "headline": "夜間の出来事", "items": [{"what": "署名する方針。"}]}
-        self.assertEqual(P.pick(NEWS, an(offhours=off, **old), "morning", NOW)["title"], "夜間の出来事")
-        self.assertEqual(P.pick(NEWS, an(**old), "morning", NOW)["title"], "ニュースの見出し")
-        self.assertEqual(P.pick(NEWS, an(offhours=dict(off, updated="2026-12-25T08:00+09:00"), **old), "morning", NOW)["title"], "ニュースの見出し")
+        self.assertEqual((m["title"], m["url"]), ("トランプ氏は法案署名へ", "#news"))
+        self.assertEqual(m["body"], "S&P 500 +0.71%(12/24)・日経平均 -0.61%(12/25)\n出典: 日本経済新聞")
+        t = dict(NEWS, lead={"title": "訳した見出し", "source": "Reuters", "translated": True})
+        self.assertEqual(P.pick(t, None, "morning", NOW)["body"], "出典: Reuters(見出しを翻訳)")
 
     def test_evening_is_japan(self):
-        a = an("2026-12-25T17:31+09:00", evening={"updated": "2026-12-25T17:31+09:00"}, reused_from="2026-12-25T08:07+09:00")
-        m = P.pick(NEWS, a, "evening", EVE)
-        self.assertEqual(m["body"], "日経平均 -0.61%(12/25)\n半導体株が売られた。")
+        self.assertEqual(P.pick(dict(NEWS, updated="2026-12-25T17:30+09:00"), an("2026-12-25T17:31+09:00"), "evening", EVE)["body"], "日経平均 -0.61%(12/25)\n出典: 日本経済新聞")
 
-    def test_generic_headline_and_old_data(self):
-        n = json.loads(json.dumps(NEWS))
-        n["econ"]["headline"] = "米国経済ニュースまとめ"
-        self.assertEqual(P.pick(n, None, "morning", NOW)["title"], "株の見出し")
-        n["econ"]["sections"] = {}
-        self.assertEqual(P.pick(n, {}, "morning", NOW)["title"], "Top story")
-        n["updated"] = "2026-12-25T17:30+09:00"
-        self.assertIsNone(P.pick(n, an("2026-12-25T17:31+09:00"), "morning", NOW))   # 古いものは送らない
+    def test_no_lead_and_old_data(self):
+        n = {k: v for k, v in NEWS.items() if k != "lead"}
+        self.assertEqual(P.pick(n, {}, "morning", NOW)["title"], "Top story")   # AIの見出しへは戻らない
+        self.assertIsNone(P.pick(dict(n, top=[]), an(), "morning", NOW))
+        self.assertIsNone(P.pick(dict(NEWS, updated="2026-12-25T17:30+09:00"), an(), "morning", NOW))   # 古いものは送らない
         self.assertIsNone(P.pick(None, None, "morning", NOW))
 
 
@@ -138,21 +128,19 @@ class NotifyTest(unittest.TestCase):
     def test_sends_once(self):
         n, sent, alerts, puts = self.run_it()
         self.assertEqual((n, alerts, puts[0][0]), (1, [], P.STATE_PATH))
-        self.assertEqual((sent[0]["title"], sent[0]["body"].split("\n")[0]), ("分析の見出し", "S&P 500 +0.71%(12/24)・日経平均 -0.61%(12/25)"))
+        self.assertEqual((sent[0]["title"], sent[0]["body"].split("\n")[1]), ("トランプ氏は法案署名へ", "S&P 500 +0.71%(12/24)・日経平均 -0.61%(12/25)"))
         self.assertEqual(self.run_it(state=puts[0][1])[0], 0)                    # 予備の起動では送らない
         self.assertEqual(self.run_it(state=puts[0][1], force=True)[0], 1)
         self.assertEqual(self.run_it(state=b"2026-12-25 morning 08:00")[0], 1)
 
     def test_title_is_headline(self):
         """題名は見出し。長い時は切れるので、本文の先頭にも全文を出す"""
-        a = an()
-        a["ai"]["chief"]["headline"] = "米半導体輸出規制の警戒感から日経平均は反落"
-        m = self.run_it(a=a)[1][0]
-        self.assertEqual((m["title"], m["body"].split("\n")[0]), (a["ai"]["chief"]["headline"],) * 2)
+        m = self.run_it()[1][0]
+        self.assertEqual(m["title"], "トランプ氏は法案署名へ")
         self.assertNotIn("トップニュース", m["title"] + m["body"])
         old = an("2026-12-25T17:31+09:00", evening={"updated": "2026-12-25T17:31+09:00"})
         m = self.run_it(news=dict(NEWS, updated="2026-12-25T17:30+09:00"), a=old, test=True)[1][0]   # 試し送りは直近の投稿を使う
-        self.assertEqual((m["title"], m["body"]), ("分析の見出し", "日経平均 -0.61%(12/25)\n半導体株が売られた。\n(試し送り)"))
+        self.assertEqual((m["title"], m["body"]), ("トランプ氏は法案署名へ", "トランプ氏は法案署名へ\n日経平均 -0.61%(12/25)\n出典: 日本経済新聞\n(試し送り)"))
 
     def test_not_registered_is_silent(self):
         self.assertEqual(self.run_it(env={}), (0, [], [], []))

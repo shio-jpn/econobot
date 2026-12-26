@@ -1113,6 +1113,7 @@ def _fix_facts(text, srcs, articles):
     text = verify.fix_office(text).replace("世界第2位の経済大国である米国と中国", "世界の二大経済大国である米国と中国")
     parts = [str(articles[n - 1].get(k) or "") for n in srcs for k in ("title", "description")]
     body = " ".join(parts)
+    text = verify.fix_bill(text, [f"{articles[n - 1].get('title') or ''} {articles[n - 1].get('description') or ''}" for n in srcs])
     if not re.search(r"成立(?!なら|すれば|した場合)|署名|\bsign(?:s|ed)\b|\binto law\b|\benacted\b", body, re.I):
         text = re.sub(r"(法案(?:が|の)?)成立(?!すれば|なら|した場合|する|を目指|の可能性|の見通し)", r"\1可決", text)
     # 署名の予定を、済んだことのように書かない(2026-12-25: 「署名する」と述べた段階で「法案署名」と書いた)
@@ -3496,7 +3497,19 @@ def notify_failure(stage, error):
         print(f"  ⚠️ 失敗通知にも失敗: {notify_err}")
 
 
-def build_outputs(now=None, econ_summarizer=None, major_summarizer=None):
+def check_with_gemini(prompt, schema, label):
+    """報道の照合・翻訳(Gemini)。訳すモデルと確かめるモデルを分ける(同じ誤りを見のがさないため)"""
+    import faithful
+    order = GEMINI_MODELS if schema is faithful.JA_SCHEMA else GEMINI_MODELS[::-1]
+    return _loads_loose(_call_gemini(prompt, schema, label, models=order))
+
+
+def _ja_numbers(ja, en):
+    """訳の数字が英語の文にあるか・先頭の会社名が抜けていないか"""
+    return _nums_problem(ja, [1], [_spell_scale({"title": en})]) or ("会社名が抜けた" if _lost_name(en, ja) else None)
+
+
+def build_outputs(now=None, econ_summarizer=None, major_summarizer=None, checker=None):
     """取得→要約→検証→HTML生成までを行い、公開・投稿はしない(main()とローカル確認の両方で使う)。
     数値を先に取るのは、最新の終値の日を要約の指示に入れるため(仕様6-5)"""
     now = now or datetime.now(JST)
@@ -3550,6 +3563,10 @@ def build_outputs(now=None, econ_summarizer=None, major_summarizer=None):
     print("🤖 主要ニュースを要約中...")
     major = parse_major_news(summarize(major_summarizer, "主要ニュース", major_articles), major_articles,
                              econ_used_urls(econ, econ_articles))
+    import faithful
+    print("🔍 要約を報道と照合中...")
+    faithful.ground(econ, econ_articles, major, major_articles, checker or check_with_gemini, _ja_numbers)
+    print(f"  トップニュース: {econ['headline']}")
     for it in major["items"]:
         print(f"  主要: [{it['connection']}] {it['title']}")
     econ["news_date"] = news_date_of(econ, econ_articles, major, major_articles)
@@ -3766,7 +3783,10 @@ def top_news(econ, ea):
         d = _art(a)
         tjs = ((econ or {}).get("titles_ja") or {}) if econ and econ.get("ok") else {}
         tj = tjs.get(i) or tjs.get(str(i))   # 保存して読み直すとキーが文字列になる
-        ja = _best_line([(t, sub) for srcs, t, sub in lines if i in srcs and t], tj)
+        native = bool(re.search(r"[ぁ-んァ-ヶ]", d["title"]))
+        ja = _best_line([(t, sub) for srcs, t, sub in lines if i in srcs and t], tj or (d["title"] if native else None))
+        if native:
+            ja = (d["title"], ja[1] if ja else None)   # 日本語の記事は、その記事の見出しのまま(2026-12-26)
         if ja:
             d["ja"], d["ja_sub"] = ja[0], ja[1]
         if ja and any(o.get("ja") == ja[0] for o in out):   # 同じ要約文(同じ出来事)は1本だけ
@@ -3849,6 +3869,10 @@ def build_news_json(out, official, prev=None, now=None):
            "articles": {"econ": [art_ja(a) for a in (_per_source(ea, 40) if any("score" in a for a in ea) else _round_robin(ea, 40))],
                         "major": [_art(a) for a in _round_robin(ma, 20)]}}
     # 2026-12-11: 相場を動かした可能性の高いニュース(重要度の順。要約がその記事を使っていれば日本語の文も)
+    import faithful
+    ld = (econ or {}).get("lead") or faithful.lead(econ, ea)   # トップニュース: 報道機関の見出しのまま(通知・ウィジェットも使う)
+    if ld:
+        doc["lead"] = {**{k: v for k, v in ld.items() if k != "n"}, "time": _art(ea[ld["n"] - 1])["time"]}
     if ea:
         doc["top"] = top_news(econ, ea)   # 0本でも書く(点検で「検索の失敗」を見つけるため)
     elif prev and prev.get("top"):
