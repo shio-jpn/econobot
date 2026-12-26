@@ -190,8 +190,11 @@
     var g = BIG[id], b = S.big[id];
     sheet('<h2>' + esc(g.title) + '</h2><p class="muted">' + esc(g.note) + '<br>第' + g.q + '問・' + g.pt + '点・約' + g.min + '分</p>' + (b ? '<p class="muted small">これまでの点: ' + b.h.join(' → ') + '</p>' : '') + (S.bigd && BIG[S.bigd.id] ? '<p class="warnbox">解いている途中の「' + esc(BIG[S.bigd.id].title) + '」は消えます。</p>' : '') + '<button class="btn primary" data-act="bignew" data-id="' + id + '">解く</button>');
   }
-  function bigSig(q) { return C.hash(JSON.stringify([q.ans, q.doc])); }
-  function bigBuild(r) { if (!r || !BIG[r.id]) return null; var q = C.build(BIG[r.id], r.seed, r.turn, r.sc); return bigSig(q) === r.sig ? q : null; }
+  /* 途中の答えが今も同じ問題のものかを確かめる印。解説の文(s・tr・w)は含めない(文を直しただけで途中の答えが消えないように) */
+  function sigOf(x) { return C.hash(JSON.stringify(x, function (k, v) { return k === 's' || k === 'tr' || k === 'w' ? undefined : v; })); }
+  function bigSig(q) { return sigOf([q.ans, q.doc]); }
+  function bigSame(q, sig) { return bigSig(q) === sig || C.hash(JSON.stringify([q.ans, q.doc])) === sig; }   // 後ろは前の版の印
+  function bigBuild(r) { if (!r || !BIG[r.id]) return null; var q = C.build(BIG[r.id], r.seed, r.turn, r.sc); return bigSame(q, r.sig) ? q : null; }
   function bigNew(id) {
     S.bigd = bigMake(id, scope()); save(); bigOpen();
   }
@@ -303,11 +306,12 @@
      S.ex = 解いている途中 { j: 仕訳8問, b: 総合問題4題, u: 秒 } / S.exl = 最後の結果。どの問からでも解ける */
   var EXSEC = 90 * 60, EX = [['一', '第1問 仕訳', 20, 0, 5], ['二', '第2問', 20, 0], ['三', '第3問', 20, 1], ['四', '第4問(1) 仕訳', 12, 5, 8], ['四', '第4問(2)', 16, 2], ['五', '第5問', 12, 3]];
   function exClock() { var r = EXSEC - S.ex.u; return r >= 0 ? '残り ' + mmss(r) : '超過 ' + mmss(-r); }
-  function jSig(j) { return C.hash(JSON.stringify(j.qs.map(function (x) { return P[x.id] ? C.build(P[x.id], x.seed, x.turn, j.sc) : 0; }))); }
-  function exOk(e) { return !!e && !!e.j && !!e.b && e.j.qs.every(function (x) { return P[x.id]; }) && jSig(e.j) === e.sig && e.b.every(bigBuild); }
+  function jSig(j) { return sigOf(j.qs.map(function (x) { return P[x.id] ? C.build(P[x.id], x.seed, x.turn, j.sc) : 0; })); }
+  function exOk(e) { if (e && e.j && e.j.qs && !e.sv && e.j.qs.every(function (x) { return P[x.id]; })) { e.sv = 2; e.sig = jSig(e.j); }   // 前の版で始めた模試を引き継ぐ(問題が同じことは確認済み)
+    return !!e && !!e.j && !!e.b && e.j.qs.every(function (x) { return P[x.id]; }) && jSig(e.j) === e.sig && e.b.every(bigBuild); }
   function exLast() { return S.mocks.filter(function (x) { return x.f; }).pop(); }
   function exNew() {
-    var sc = scope(), j = mockSet(sc), e = { j: j, sig: jSig(j), u: 0 };
+    var sc = scope(), j = mockSet(sc), e = { j: j, sig: jSig(j), sv: 2, u: 0 };
     e.b = [2, 3, 4, 5].map(function (k) {   // 解いた回数の少ない種類から。正誤だけの問題(solo)と、本試験では仕訳で出る本社工場会計(sub)は出さない
       var n = function (g) { return S.big[g.id] ? S.big[g.id].n : 0; }, a = B.big.filter(function (g) { return g.q === k && !C.build(g, 1, 0, sc).solo && !C.build(g, 1, 0, sc).sub; }), m = Math.min.apply(null, a.map(n)), g = C.shuffle(a.filter(function (x) { return n(x) === m; }), Math.random)[0];
       return bigMake(g.id, sc);
