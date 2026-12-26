@@ -1,0 +1,26 @@
+name: アプリの通知を試しに送る
+
+# 登録の後に、通知が届くかを確かめる(手動だけ)。いまのデータのいちばん大事なニュースを1件送る。AIは使わない。
+# 毎日の通知は econobot.yml が朝8:00の投稿と17:30の更新の後に送る
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: pip install -q cryptography==50.0.1
+      - name: 送る
+        env:
+          PUSH_KEY: ${{ secrets.PUSH_KEY }}
+          PUSH_KEY_2: ${{ secrets.PUSH_KEY_2 }}
+          PUSH_KEY_3: ${{ secrets.PUSH_KEY_3 }}
+        run: python -u push.py --test

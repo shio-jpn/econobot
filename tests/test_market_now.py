@@ -99,6 +99,17 @@ class BuildTest(unittest.TestCase):
         self.assertTrue(any("10時で止まり" in g for g in r["gaps"]))
         self.assertLess(r["verdict"]["size"], -2.5)                             # 判定は、値がある日本・アジアで行う
 
+    def test_japan_open_while_us_futures_are_closed(self):
+        """12/25: 米国の先物が休みの日に、日本が開いていても1度も公開しなかった"""
+        g = world(us_after=0.1, jp=-2.0, jp_big=-0.1, stale=True)
+        old = chart(100.5, 100, ts(20, 3), [(ts(19, 20) + i * 900, 100) for i in range(8)])
+        get = lambda s: old if s in ("ES=F", "NQ=F") else g(s)
+        r = M.build("半導体", now=ts(22, 15, 50), get=get, hunt_fn=lambda t, n: ([], None))
+        self.assertTrue(M.open_markets(r, ts(22, 15, 50)))
+        self.assertFalse(M.open_markets(r, ts(22, 22, 10)))
+        self.assertIn("米国の先物は休み", r["verdict"]["text"])
+        self.assertTrue(any("先物は休み" in x for x in r["gaps"]))
+
     def test_one_outlet_or_wrong_direction_is_background(self):
         up = [dict(a, title="Chip stocks rise despite export curbs", source=s) for a, s in zip(self.ART, ("Reuters", "CNBC"))]
         r = self._build(world(), arts=up)

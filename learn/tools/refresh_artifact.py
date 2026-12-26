@@ -1,4 +1,4 @@
-"""claude.ai に公開している株トレ道場(Artifact)を、毎朝の最新データで作り直す。
+"""claude.ai に公開しているstocks(Artifact)を、毎朝の最新データで作り直す。
 
 使い方:
     python3 learn/tools/refresh_artifact.py <出力先のフォルダ>

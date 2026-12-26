@@ -220,6 +220,25 @@ class InclusionTest(unittest.TestCase):
         self.assertEqual(len([k for k in keys if "署名" in k or "Sign Chip" in k]), 1)
         self.assertFalse([k for k in keys if "Quest" in k])
 
+    def test_index_move_needs_latest_day(self):
+        """12/26: 日経平均の12/25の値が取れない時に、前の日の +0.70% を使うところだった(正しい「反落」の記事を外してしまう)"""
+        import deep_dive as dd
+        import econobot as eb
+        now = datetime(2026, 12, 25, 23, 0, tzinfo=timezone.utc)
+        old = [("2026-12-23", 100.0), ("2026-12-24", 100.7)]
+        for rows, want in ((old, None), (old + [("2026-12-25", 100.0)], -0.7)):
+            with mock.patch.object(dd, "fetch_one", return_value=(rows, [])):
+                self.assertEqual(eb._index_move(dd, "^N225", now), want)
+        with mock.patch.object(dd, "fetch_one", return_value=(old, [])):
+            self.assertEqual(eb._index_move(dd, "SPY", now), 0.7)   # 米国は12/25が休み
+
+    def test_christmas_does_not_link_articles(self):
+        rows = [("Pope Leo issues Christmas 'wake-up' call over AI and global wars", "Reuters"), ("Is the stock market open on Christmas?", "MarketWatch"),
+                ("Is it fair to ask a family member for a loan right before Christmas?", "WSJ"), ("Christmas shows fears can be met with hope", "BBC News")]
+        r = R.rank([{"title": a, "source": b, "description": ""} for a, b in rows])
+        self.assertTrue(all(x["coverage"] == 1 for x in r), [(x["title"], x["coverage"]) for x in r])
+        self.assertEqual(R.key_events(r), [])
+
     def test_old_preview_is_dropped(self):
         a = {"title": "Treasury yields are little changed ahead of PCE inflation data", "source": "CNBC", "publishedAt": "2026-12-23T10:06:00Z"}
         b = {"title": "S&P 500 rises", "source": "Reuters", "publishedAt": "2026-12-24T19:00:00Z"}
@@ -231,6 +250,19 @@ class InclusionTest(unittest.TestCase):
         self.assertEqual(eb._fix_facts("半導体輸出規制法案署名が材料となった。", [1], [{"title": "Trump to sign bill restricting China's access to AI chips"}]), "半導体輸出規制法案への署名方針が材料となった。")
         self.assertEqual(eb._fix_facts("規制法案に署名した。", [1], [{"title": "Trump signs chip bill into law"}]), "規制法案に署名した。")
         self.assertEqual(eb._fix_facts("規制法案に署名する意向。", [1], [{"title": "Trump to sign bill"}]), "規制法案に署名する意向。")
+
+    def test_pending_law_is_not_enacted(self):
+        """12/26夕方: 出典は「成立すれば」「署名へ」なのに、見出しと通知に「規制法成立」と出た"""
+        import econobot as eb
+        arts = [{"title": "中国、米半導体の輸出規制「必ず断固対抗」 トランプ氏は法案署名へ"}, {"title": "半導体輸出規制法成立なら世界供給網混乱、米国に「全責任」と中国"},
+                {"title": "Trump signed autographs at rally"}, {"title": "Trump says he will sign export controls bill into law"}]
+        f = lambda t, a=arts: eb._fix_facts(t, list(range(1, len(a) + 1)), a)
+        self.assertEqual(f("米国の半導体輸出規制法成立、中国は報復示唆"), "米国の半導体輸出規制法案に大統領が署名へ、中国は報復示唆")
+        self.assertEqual(f("米国で半導体輸出規制法が成立し、中国は反発した。この法律は狙いがある。"), "米国で半導体輸出規制法案に大統領が署名する方針で、中国は反発した。この法案は狙いがある。")
+        self.assertEqual(f("輸出規制法案が成立した。"), "輸出規制法案に大統領が署名する方針だ。")
+        self.assertEqual(f("この法案が成立すれば混乱を招く。"), "この法案が成立すれば混乱を招く。")
+        done = arts + [{"title": "Trump signs chip export bill"}]
+        self.assertEqual(f("米国の半導体輸出規制法成立、中国は報復示唆", done), "米国の半導体輸出規制法成立、中国は報復示唆")
 
     def test_rate_cut_reason_needs_source(self):
         import econobot as eb
@@ -277,8 +309,12 @@ class EconobotNewsTest(unittest.TestCase):
         wraps = [{"title": "Nasdaq tumbles 3% as Nscale pause rattles AI trade", "source": "市場の総括(米国)", "publisher": "CNBC", "src_url": "https://www.cnbc.com"},
                  {"title": "Unknown blog says stocks fell", "source": "市場の総括(米国)", "publisher": "Blog", "src_url": "https://blog.example"}]
         with mock.patch.object(dd, "fetch_movers", return_value=(MOVERS, [])), mock.patch.object(dd, "fetch_hunt_news", hunt), \
-                mock.patch.object(dd, "fetch_wraps", return_value=wraps):
+                mock.patch.object(dd, "fetch_wraps", return_value=wraps), \
+                mock.patch.object(dd, "fetch_swings", return_value=[]), \
+                mock.patch.object(dd, "fetch_one", return_value=([("2026-12-09", 100.0), ("2026-12-10", 100.7), ("2026-12-11", 90.0)], [])):
             targets, arts = eb.fetch_market_news(datetime(2026, 12, 11, 0, 0, tzinfo=timezone.utc))
+        self.assertEqual(next(t for t in targets if t["key"] == "SPY")["move"], 0.7)   # 引けていない日は使わない
+        self.assertTrue(R.contra({"title": "U.S. Stocks Fall as AI, War Worries Return", "source": "WSJ"}, targets))   # 12/25 夕方の1本目
         self.assertEqual(targets[0]["kind"], "index")            # 市場全体を先に探す
         self.assertEqual([t for t in targets if t["kind"] == "us_stock"][0]["key"], "NVDA")
         self.assertIn("金利・FRB", seen["labels"])        # 幅広い話題も毎回探す

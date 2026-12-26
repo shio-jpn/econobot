@@ -1,4 +1,4 @@
-/* 株トレ道場 - 実データの分析
+/* stocks - 実データの分析
    data/market.json(毎朝のBotがFREDの公的統計から書き出す)を読み、指数の状態と「今日の値動きの型」を判定する。
    ここにある判定は、値動きの組み合わせから典型的な原因を当てはめた目安で、原因を断定するものではない。 */
 (function () {
@@ -164,7 +164,7 @@
     });
     var r = M.regime(data);
     if (r) lines.push('アプリの判定(目安): ' + r.title + '。' + r.notes.join(' '));
-    if (data.headline) lines.push('当日のニュースの見出し(AI要約): ' + data.headline);
+    if (data.headline) lines.push('当日のニュースの見出し(報道): ' + data.headline);
     (data.points || []).forEach(function (p) { lines.push('ニュースの要点: ' + p.text); });
     return lines.join('\n');
   };

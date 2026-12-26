@@ -320,6 +320,22 @@ def fetch_news(rss_articles=()):
 ECON_MAX = 70   # 要約に渡す記事の上限(重要度の高い順)
 
 
+def _index_move(dd, sym, now=None):
+    """指数の、いちばん新しい取引日の騰落率(%)。取れなければ None"""
+    try:
+        now = now or datetime.now(timezone.utc)
+        want = dd.expected_us_date(now) if dd.region(sym) == "us" else dd.last_jp_session(now.astimezone(JST)).isoformat()
+        rows, _ = dd.fetch_one(sym, now)
+        rows = [x for x in rows if x[0] <= want]   # 取引の途中の値は使わない
+        if rows[-1][0] != want:   # 前の日の騰落で照らすと、正しい見出しを外してしまう
+            print(f"    [WARN] {sym} の {want} の値がまだ無い(見出しの向きを照らさない)")
+            return None
+        return round((rows[-1][1] / rows[-2][1] - 1) * 100, 2)
+    except Exception as e:
+        print(f"    [WARN] {sym} の騰落を取れない(見出しの向きを照らさない): {type(e).__name__}")
+        return None
+
+
 def fetch_market_news(now=None):
     """決まった媒体のRSSの外から、相場に関わる記事を幅広く探す。戻り値 (targets, articles)
     - 値動きの大きかった米国の大型株ごとに、動いた理由の記事(Yahooの値動き上位 → Google ニュース)
@@ -337,6 +353,10 @@ def fetch_market_news(now=None):
             print(f"    [WARN] 日中の値動きを取れない: {type(e).__name__}: {e}")
             swings = []
         targets = R.movers_of(movers, None, None, quota={"index": 2, "swing": 3, "us_stock": 4}, swings=swings)   # 市場全体を先に探す
+        # 2026-12-26: 指数の騰落を渡していなかったため、引けの動きと逆の見出し(S&P 500 が +0.71% の日の「U.S. Stocks Fall …」)を外せなかった
+        for t in targets:
+            if t.get("kind") == "index" and t.get("move") is None:
+                t["move"] = _index_move(dd, t["key"], now)
         print(f"    探す対象(大きい枠から): " + (" / ".join(t["label"] for t in targets) or "なし"))
     except Exception as e:
         print(f"    [WARN] 値動きの大きい銘柄を取れない(話題の検索だけ続ける): {type(e).__name__}: {e}")
@@ -1090,9 +1110,10 @@ def _fix_facts(text, srcs, articles):
     if not text:
         return text
     import verify
-    text = verify.fix_office(text)
+    text = verify.fix_office(text).replace("世界第2位の経済大国である米国と中国", "世界の二大経済大国である米国と中国")
     parts = [str(articles[n - 1].get(k) or "") for n in srcs for k in ("title", "description")]
     body = " ".join(parts)
+    text = verify.fix_bill(text, [f"{articles[n - 1].get('title') or ''} {articles[n - 1].get('description') or ''}" for n in srcs])
     if not re.search(r"成立(?!なら|すれば|した場合)|署名|\bsign(?:s|ed)\b|\binto law\b|\benacted\b", body, re.I):
         text = re.sub(r"(法案(?:が|の)?)成立(?!すれば|なら|した場合|する|を目指|の可能性|の見通し)", r"\1可決", text)
     # 署名の予定を、済んだことのように書かない(2026-12-25: 「署名する」と述べた段階で「法案署名」と書いた)
@@ -3108,13 +3129,13 @@ def _gh_put_file(path, new_bytes, message):
 
 
 def app_redirect_page(out=None):
-    """サイトの入口: 株トレ道場のニュースへ移る短いページ(ニュースはすべてアプリにまとめた)"""
+    """サイトの入口: stocksのニュースへ移る短いページ(ニュースはすべてアプリにまとめた)"""
     head = _esc(((out or {}).get("econ") or {}).get("headline") or "米国経済ニュース")
     return f"""<!DOCTYPE html>
 <html lang="ja"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="refresh" content="0; url=learn/#news"><title>株トレ道場 — ニュース</title>
+<meta http-equiv="refresh" content="0; url=learn/#news"><title>stocks — ニュース</title>
 <style>body{{font-family:-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;margin:0;padding:40px 20px;color:#141414;background:#fff}}a{{color:#141414}}</style></head>
-<body><p>今日のニュース「{head}」は、株トレ道場のニュースにまとめています。</p><p><a href="learn/#news">株トレ道場のニュースを開く ›</a></p></body></html>"""
+<body><p>今日のニュース「{head}」は、stocksのニュースにまとめています。</p><p><a href="learn/#news">stocksのニュースを開く ›</a></p></body></html>"""
 
 
 def publish_to_github_pages(html_content, path="index.html"):
@@ -3337,7 +3358,7 @@ def _slack_esc(s):
 
 
 # 毎朝のページから、深掘り分析(学習アプリ)へ。なぜ動いたか・需給・戦略・この先・記録はそちらにある(2026-11-28)
-APP_LINK_HTML = ('\n  <a class="applink" href="learn/#home"><b>深掘り分析を見る(株トレ道場) ›</b>'
+APP_LINK_HTML = ('\n  <a class="applink" href="learn/#home"><b>深掘り分析を見る(stocks) ›</b>'
                  '<span>なぜ動いたか(原因を根本まで)・データと需給・戦略・この先・これまでの記録</span></a>')
 
 
@@ -3476,7 +3497,19 @@ def notify_failure(stage, error):
         print(f"  ⚠️ 失敗通知にも失敗: {notify_err}")
 
 
-def build_outputs(now=None, econ_summarizer=None, major_summarizer=None):
+def check_with_gemini(prompt, schema, label):
+    """報道の照合・翻訳(Gemini)。訳すモデルと確かめるモデルを分ける(同じ誤りを見のがさないため)"""
+    import faithful
+    order = GEMINI_MODELS if schema is faithful.JA_SCHEMA else GEMINI_MODELS[::-1]
+    return _loads_loose(_call_gemini(prompt, schema, label, models=order))
+
+
+def _ja_numbers(ja, en):
+    """訳の数字が英語の文にあるか・先頭の会社名が抜けていないか"""
+    return _nums_problem(ja, [1], [_spell_scale({"title": en})]) or ("会社名が抜けた" if _lost_name(en, ja) else None)
+
+
+def build_outputs(now=None, econ_summarizer=None, major_summarizer=None, checker=None):
     """取得→要約→検証→HTML生成までを行い、公開・投稿はしない(main()とローカル確認の両方で使う)。
     数値を先に取るのは、最新の終値の日を要約の指示に入れるため(仕様6-5)"""
     now = now or datetime.now(JST)
@@ -3530,6 +3563,10 @@ def build_outputs(now=None, econ_summarizer=None, major_summarizer=None):
     print("🤖 主要ニュースを要約中...")
     major = parse_major_news(summarize(major_summarizer, "主要ニュース", major_articles), major_articles,
                              econ_used_urls(econ, econ_articles))
+    import faithful
+    print("🔍 要約を報道と照合中...")
+    faithful.ground(econ, econ_articles, major, major_articles, checker or check_with_gemini, _ja_numbers)
+    print(f"  トップニュース: {econ['headline']}")
     for it in major["items"]:
         print(f"  主要: [{it['connection']}] {it['title']}")
     econ["news_date"] = news_date_of(econ, econ_articles, major, major_articles)
@@ -3746,7 +3783,10 @@ def top_news(econ, ea):
         d = _art(a)
         tjs = ((econ or {}).get("titles_ja") or {}) if econ and econ.get("ok") else {}
         tj = tjs.get(i) or tjs.get(str(i))   # 保存して読み直すとキーが文字列になる
-        ja = _best_line([(t, sub) for srcs, t, sub in lines if i in srcs and t], tj)
+        native = bool(re.search(r"[ぁ-んァ-ヶ]", d["title"]))
+        ja = _best_line([(t, sub) for srcs, t, sub in lines if i in srcs and t], tj or (d["title"] if native else None))
+        if native:
+            ja = (d["title"], ja[1] if ja else None)   # 日本語の記事は、その記事の見出しのまま(2026-12-26)
         if ja:
             d["ja"], d["ja_sub"] = ja[0], ja[1]
         if ja and any(o.get("ja") == ja[0] for o in out):   # 同じ要約文(同じ出来事)は1本だけ
@@ -3829,6 +3869,10 @@ def build_news_json(out, official, prev=None, now=None):
            "articles": {"econ": [art_ja(a) for a in (_per_source(ea, 40) if any("score" in a for a in ea) else _round_robin(ea, 40))],
                         "major": [_art(a) for a in _round_robin(ma, 20)]}}
     # 2026-12-11: 相場を動かした可能性の高いニュース(重要度の順。要約がその記事を使っていれば日本語の文も)
+    import faithful
+    ld = (econ or {}).get("lead") or faithful.lead(econ, ea)   # トップニュース: 報道機関の見出しのまま(通知・ウィジェットも使う)
+    if ld:
+        doc["lead"] = {**{k: v for k, v in ld.items() if k != "n"}, "time": _art(ea[ld["n"] - 1])["time"]}
     if ea:
         doc["top"] = top_news(econ, ea)   # 0本でも書く(点検で「検索の失敗」を見つけるため)
     elif prev and prev.get("top"):
@@ -3990,7 +4034,17 @@ def evening_update():
     when = _now_jst()
     _gh_put_file(EVENING_STATE, f"{today.isoformat()} 夕方の更新 {when:%Y-%m-%d %H:%M:%S} JST {trigger}\n".encode("utf-8"),
                  f"econobot: {today.isoformat()} の夕方の更新を記録")
+    push_top("evening")
     return True
+
+
+def push_top(slot, force=False):
+    """アプリの通知: いちばん大事なニュースを1件送る。失敗しても何も止めない(push.py)"""
+    try:
+        import push
+        push.notify(slot, _gh_get_file, _gh_put_file, notify_failure, now=_now_jst(), force=force)
+    except Exception as e:
+        print(f"  [WARN] 通知に失敗: {type(e).__name__}: {e}")
 
 
 def _deep_dive_backup():
@@ -4004,6 +4058,8 @@ def _deep_dive_backup():
             health.run(_gh_get_file, _gh_put_file)   # 作り直した後の状態で点検をやり直す(朝の異常が残らないように)
     except Exception as e:
         print(f"  [WARN] 深掘り分析の作り直しに失敗: {e}")
+    if _now_jst().hour < 11:   # 投稿の後、通知の前に止まった朝の分(送信済みなら何もしない)
+        push_top("morning")
 
 
 def main():
@@ -4105,6 +4161,8 @@ def main():
             deep_dive.publish_analysis(out, learn_data or None)
         except Exception as e:  # 同じく、配信には影響させない
             print(f"  [WARN] 深掘り分析の更新に失敗: {e}")
+
+        push_top("morning", force)
 
         # 2026-12-10: 出来上がったデータの中身を点検する(成功でも空・偏り・古い、を見つける)。異常は失敗の知らせに出す
         import health

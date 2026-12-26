@@ -1,4 +1,4 @@
-/* 株トレ道場 - アプリ本体(ビルド不要の素のJavaScript) */
+/* stocks - アプリ本体(ビルド不要の素のJavaScript) */
 (function () {
   'use strict';
   var K = window.KABU;
@@ -386,7 +386,7 @@
     // 新しい版のサービスワーカーに切り替わったら、1回だけ読み直して新しい画面を出す(2026-11-29)
     navigator.serviceWorker.addEventListener('controllerchange', function () { if (hadSW && !reloaded) { reloaded = true; location.reload(); } });
   }
-  if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('visibilitychange', function () { if (!document.hidden) refreshData(); });
+  if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('visibilitychange', function () { if (!document.hidden) { refreshData(); pushCheck(); } });
   var TRK = null, trkReady = false;
   K.mkt.loadTrack().then(function (d) { TRK = d; trkReady = true; if (curName === 'track') route(); });
   var HEALTH = null;
@@ -472,7 +472,7 @@
   }
   getSample();
   var chat = [], asking = null;
-  var PREAMBLE = 'あなたは日本株・米国株の両方で長年の実績があるベテラントレーダー兼講師です。学習アプリ「株トレ道場」の利用者の質問に、日本語で答えます。\n' +
+  var PREAMBLE = 'あなたは日本株・米国株の両方で長年の実績があるベテラントレーダー兼講師です。学習アプリ「stocks」の利用者の質問に、日本語で答えます。\n' +
     '利用者はある程度の基礎知識がある個人投資家で、副業として高い成績を目指しています。\n' +
     'ルール:\n1. 下の「アプリの教材」の内容を優先して使う。教材にない一般的な知識を使う時は、そう分かるように書く。\n' +
     '2. 不確かな数値や事実は断定しない。現在の市場の数値は「今日の相場データ」にあるものだけを使い、それ以外の最新の値やニュースを推測で書かない。データが無いことは「データが無い」と書く。\n' +
@@ -613,9 +613,11 @@
     var sum = eve && c.jp && c.jp.summary ? c.jp.summary.split('。').filter(Boolean).slice(0, 2).join('。') + '。' :
       rc ? rc.split('。').filter(Boolean).slice(0, 2).join('。') + '。' : (c && c.us ? firstS(c.us.summary) : '');
     h += '<article class="nf-top"><a href="#why">' + (MK ? '<div class="nf-hero chart" id="hero-chart" aria-label="S&amp;P 500 の半年の推移"></div>' : '') +
-      '<h1 class="nf-h1">' + esc(c ? c.headline : '今日の市場') + '</h1>' + (sum ? '<p class="nf-sum">' + esc(sum) + '</p>' : '') + '</a>' + nfMeta(ago, eve ? '夕方の更新(日本)' : '今日の市場') + '</article>';
+      '<h1 class="nf-h1">' + esc(c ? c.headline : '今日の市場') + '</h1>' + (sum ? '<p class="nf-sum">' + esc(sum) + '</p>' : '') + '</a>' + nfMeta(ago, eve ? 'AIの分析(夕方・日本)' : 'AIの分析') + '</article>';
+    if (NEWS && NEWS.lead) h += '<section class="brief"><h2>' + ico('doc') + 'トップニュース<a class="h-r" href="#news">ニュース ›</a></h2><p class="why-head">' + esc(NEWS.lead.title) + '</p>' + srcLinks([NEWS.lead]) + '</section>';
     // 要点: 何が起きたか(数字)・どうするか(規則)
     h += '<section class="nf-facts">' + ['us', 'jp'].map(function (m) { return '<p class="what-l">' + dayPill(m, c) + ' <b>' + MKT_NAME[m] + '</b>' + moveNums(m) + '</p>'; }).join('') + '</section>';
+    h += pushLine();
     h += nowCard() + gistHTML(an, c) + offhoursHTML();
     h += '<section class="nf-more"><ul class="nf-list">' + feedItems(an, ago).filter(function (x) { return x.main; }).map(function (x) { return x.html; }).join('') + '</ul></section>';
     return h;
@@ -1115,7 +1117,7 @@
       '<ol class="nw-kp">' + o.items.map(function (x) {
         return '<li><b>' + esc(x.title) + '</b>' + (x.sectors && x.sectors.length ? ' ' + x.sectors.map(function (t) { return '<span class="pill flat">' + esc(t) + '</span>'; }).join(' ') : '') +
           '<p class="kp-detail">' + esc(x.what) + '</p>' + (x.why ? '<p class="sub"><b>なぜ効くか:</b> ' + esc(x.why) + '</p>' : '') + (x.effect ? '<p class="sub"><b>影響:</b> ' + esc(x.effect) + '</p>' : '') + srcLinks(x.sources) + '</li>';
-      }).join('') + '</ol>' + (o.jp_today ? '<p><b>今日の日本株:</b> ' + esc(o.jp_today) + '</p>' : '') +
+      }).join('') + '</ol>' + (o.jp_today ? '<p><b>' + (!o.jp_date || o.jp_date === String(o.updated).slice(0, 10) ? '今日の日本株' : '次の日本株の取引(' + esc(mdDate(o.jp_date)) + ')') + ':</b> ' + esc(o.jp_today) + '</p>' : '') +
       '<p class="sub">市場が閉まっている間(週末・夜間)に3社以上が報じた出来事を、AIがまとめました。上の分析の見解は前回の取引のもので、この出来事はまだ入っていません。</p></section>';
   }
   /* 夕方の更新(日本の部分を今日の取引で書き直したもの)が、今表示している日本の数字と同じ日か */
@@ -1418,7 +1420,7 @@
     h += briefHTML(false);
     h += offhoursHTML();
     // 2. 原因を根本までたどる
-    if (rc || typesHTML()) h += '<section class="root-card" id="why-root"><h2>' + ico('flow') + '原因を根本までたどる</h2>' + (rc ? '<p class="why-head small">' + esc(rc.summary) + '</p>' + whyHTML(rc.why) + chainHTML(rc.chain, !(rc.why && rc.why.length)) : '') + typesHTML() + '</section>';
+    if (rc || typesHTML()) h += '<section class="root-card" id="why-root"><h2>' + ico('flow') + '原因を根本までたどる</h2>' + (rc && eveningNow() ? '<p class="notice">' + esc(mdDate(AN.asof.us)) + ' の米国の取引までの動きの説明です。' + esc(mdDate(AN.asof.jp)) + ' の日本株の理由は、下の「市場ごとの説明」の日本を見てください。</p>' : '') + (rc ? '<p class="why-head small">' + esc(rc.summary) + '</p>' + whyHTML(rc.why) + chainHTML(rc.chain, !(rc.why && rc.why.length)) : '') + typesHTML() + '</section>';
     // 2b. これまでとのつながり(分析の記録)
     var mem = AN.memory;
     if ((c && c.continuity) || (mem && mem.changes && mem.changes.length)) h += '<section><h2>' + ico('redo') + 'これまでとのつながり<a class="h-r" href="#track">記録 ›</a></h2>' + (c && c.continuity ? bullets(c.continuity) : '') +
@@ -1963,7 +1965,7 @@
     return t ? Number(t.slice(5, 7)) + '/' + Number(t.slice(8, 10)) + 'の報道' : '';
   }
   function storyLi(x) {
-    return '<li>' + (x.title ? '<strong>' + esc(x.title) + '</strong>' : '') + '<p>' + esc(x.text) + '</p>' +
+    return '<li>' + (x.title ? '<strong>' + esc(x.title) + '</strong>' : '') + (x.text ? '<p>' + esc(x.text) + '</p>' : '') +
       (x.why ? '<p class="sub"><b>なぜ:</b> ' + esc(x.why) + '</p>' : '') + (x.effect ? '<p class="sub"><b>影響:</b> ' + esc(x.effect) + '</p>' : '') + srcLinks(x.sources) + '</li>';
   }
   // 「なぜ動いたか」の分析の結論(集めた記事と値動きを突き合わせて、何が本当の原因だったか)。ニュースの更新から1日以内のものだけ
@@ -1972,7 +1974,7 @@
     if (!rc || !AN.updated || !N.updated) return '';
     if (Math.abs(new Date(N.updated) - new Date(AN.updated)) > 86400000) return '';
     var lead = AN.ai.attribution && AN.ai.attribution.themes && AN.ai.attribution.themes[0];
-    return '<p><b>分析の結論(報道と値動きの照合より):</b> ' + esc(firstS(rc)) + '</p>' +
+    return '<p><b>分析の結論(' + (eveningNow() ? esc(mdDate(AN.asof.us)) + ' の米国の取引まで。' : '') + '報道と値動きの照合より):</b> ' + esc(firstS(rc)) + '</p>' +
       (lead ? '<p class="sub">いちばん裏付けのあるテーマ: ' + esc(lead.name) + '(総括記事 ' + lead.wraps + '/' + lead.wraps_total + '本・記事 ' + lead.articles + '本' + (lead.data && lead.data.length ? '・値動き ' + esc(lead.data.slice(0, 2).join('、')) : '') + ')</p>' : '') +
       '<p class="sub"><a href="#why">なぜ動いたか(詳しい分析) ›</a></p>';
   }
@@ -2000,17 +2002,18 @@
     }
     // 0. 相場を動かしたニュース(2026-12-11: 大きく動いた銘柄の理由・市場の総括・幅広い話題から集め、重要度の順に機械で選んだもの)
     if ((N.top || []).length) {
-      h += '<section class="brief"><h2>' + ico('pulse') + '相場を動かしたニュース</h2><p class="sub">市場全体(株価指数)と大きく動いた業種(半導体など)を伝えた記事を優先し、個別銘柄は業種や市場を動かした例として、重要度の高い順に選んでいます。日本語の文は要約から、英語は元記事の見出しです。</p><ol class="nw-kp">' +
+      h += '<section class="brief"><h2>' + ico('pulse') + '相場を動かしたニュース</h2><p class="sub">市場全体(株価指数)と大きく動いた業種(半導体など)を伝えた記事を優先し、個別銘柄は業種や市場を動かした例として、重要度の高い順に選んでいます。見出しは報道機関のもの(英語の記事は訳)です。</p><ol class="nw-kp">' +
         topMerged(N.top).map(function (a) {
           var tags = (a.tags || []).map(function (t) { return '<span class="pill down">' + esc(t) + '</span> '; }).join('');
-          var body = a.ja ? '<b>' + esc(a.ja) + '</b>' + (a.ja_sub ? '<p class="kp-detail">' + esc(a.ja_sub) + '</p>' : '') + '<p class="sub">元記事: ' + esc(a.title) + '</p>'
+          var body = a.ja ? '<b>' + esc(a.ja) + '</b>' + (a.ja_sub ? '<p class="kp-detail">' + esc(a.ja_sub) + '</p>' : '') + (a.ja === a.title ? '' : '<p class="sub">元記事: ' + esc(a.title) + '</p>')
             : '<b>' + esc(a.title) + '</b>' + (a.desc ? '<p class="kp-detail">' + esc(a.desc) + '</p>' : '');
           return '<li>' + tags + body + srcLinks(a.srcs) + '</li>';
         }).join('') + '</ol></section>';
     }
     // 1. 今日の要点
     if (e) {
-      h += '<section class="brief"><h2>' + ico('doc') + '今日の要点<span class="h-r sub">' + esc(agoText(e.summary_at || N.updated)) + '</span></h2>' + (e.headline ? '<p class="why-head">' + esc(e.headline) + '</p>' : '') +
+      h += '<section class="brief"><h2>' + ico('doc') + '今日の要点<span class="h-r sub">' + esc(agoText(e.summary_at || N.updated)) + '</span></h2>' + (N.lead ? '<p class="why-head">' + esc(N.lead.title) + '</p>' + srcLinks([N.lead]) : e.headline ? '<p class="why-head">' + esc(e.headline) + '</p>' : '') +
+        '<p class="sub">見出しと説明は、報道の文をそのまま使っています(AIの作文ではありません)。英語の記事は、英語のまま各社の報道を照らした後に訳しています。</p>' +
         (M.move ? '<p><b>相場の動きの理由(報道より):</b> ' + esc(M.move.text) + '</p>' + srcLinks(M.move.sources) : '') + whyConclusion(N) +
         '<ol class="nw-kp">' + (e.key_points || []).map(function (k) {
           var L = CAT_LINK[k.category];
@@ -2083,6 +2086,115 @@
       '<section><h2>' + ico('grid') + '画面の中のタブ(少ない順)</h2><div class="table-wrap"><table class="num st-t"><thead><tr><th class="l">タブ</th><th>回数</th><th>割合</th><th>最後に使った日</th></tr></thead><tbody>' + rows(u.tabs, function (k) { return k.replace(':', ' ・ '); }) + '</tbody></table></div></section>' +
       '<section><h2>' + ico('doc') + '記録を書き出す</h2><p>下のボタンで記録(JSON)をコピーし、Claude に渡すと、使われない画面の整理を相談できます。</p><div class="actions"><button type="button" class="btn" id="usage-copy">記録をコピー</button><button type="button" class="btn ghost" id="usage-reset">記録を消す</button></div><p class="sub" id="usage-msg"></p></section>';
   }
+
+  /* ================= 画面: 通知(2026-12-26) =================
+     送るのは GitHub Actions(push.py)。この端末で送り主の鍵と宛先を作り、登録コードを GitHub の Secret に1回だけ貼る。
+     サーバーを持たないので、宛先はこの端末と利用者の GitHub の外には出ない。届いたら、端末の中のコードは消す */
+  var PKEY = 'kabu-dojo-push', PUSH = { ready: false, sub: null, msg: '', busy: false };
+  function pushStore(v) {
+    try {
+      if (v === undefined) return JSON.parse(localStorage.getItem(PKEY) || '{}');
+      localStorage.setItem(PKEY, JSON.stringify(v));
+    } catch (e) { /* 保存領域が使えなくても動かす */ }
+    return v || {};
+  }
+  function pushEnv() {
+    var n = typeof navigator !== 'undefined' ? navigator : {}, ios = /iPhone|iPad|iPod/.test(n.userAgent || '') || (n.platform === 'MacIntel' && n.maxTouchPoints > 1);
+    var app = !!(n.standalone || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches));
+    return { ios: ios, android: /Android/.test(n.userAgent || ''), app: app, ok: !!(n.serviceWorker && window.PushManager && window.Notification && window.crypto && window.crypto.subtle) };
+  }
+  function pushB64(buf) { return btoa(String.fromCharCode.apply(null, new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+  function pushDraw() { if (curName === 'notify' || curName === 'home') { var y = window.scrollY; route(); window.scrollTo(0, y); } }
+  function pushGot(rec) {   // 届いた記録。登録が済んだとわかるので、端末に残した登録コードは消す
+    var s = pushStore();
+    if (!rec || (s.last && s.last.got >= rec.got)) return false;
+    s.last = rec; s.on = true; delete s.code; pushStore(s); return true;
+  }
+  function pushInit() {
+    if (!pushEnv().ok) { PUSH.ready = true; return; }
+    navigator.serviceWorker.addEventListener('message', function (e) {
+      var d = e.data || {};
+      if (d.push && pushGot(d.push)) pushDraw();
+      if (d.go && /^#[\w-]+$/.test(d.go)) { if (location.hash === d.go) route(); else location.hash = d.go; window.scrollTo(0, 0); refreshData(); }
+    });
+    pushCheck();
+  }
+  function pushCheck() {
+    if (!pushEnv().ok) return Promise.resolve();
+    return navigator.serviceWorker.getRegistration().then(function (r) { return r ? r.pushManager.getSubscription() : null; }).then(function (s) {
+      var st = pushStore();
+      PUSH.sub = s && (!st.ep || st.ep === s.endpoint) ? s : null;   // 端末が宛先を変えていたら、前のコードでは届かない
+      return caches.open('kabutore-push').then(function (c) { return c.match('push-last'); }).then(function (r) { return r ? r.json() : null; }).then(pushGot);
+    }).catch(function () {}).then(function () { var first = !PUSH.ready; PUSH.ready = true; if (first || curName === 'notify') pushDraw(); });
+  }
+  /* 許可 → 鍵を作る → 宛先を作る。許可を聞くのは押した直後でないと iPhone が断るので、必ず最初に行う */
+  function pushStart() {
+    var W = window.crypto.subtle, reg, pair, pub;
+    PUSH.busy = true; PUSH.msg = '';
+    return Promise.resolve(window.Notification.requestPermission()).then(function (p) {
+      if (p !== 'granted') throw new Error('許可');
+      return navigator.serviceWorker.ready;
+    }).then(function (r) {
+      reg = r; return reg.pushManager.getSubscription();
+    }).then(function (old) { return old ? old.unsubscribe() : null; })   // 鍵を作り直すので、前の宛先・コード・受信の記録は使えない
+      .then(function () { var s = pushStore(); PUSH.sub = null; pushStore({ on: !!s.on }); return caches.delete('kabutore-push'); })
+      .then(function () { return W.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']); })
+      .then(function (k) { pair = k; return W.exportKey('raw', k.publicKey); })
+      .then(function (b) { pub = new Uint8Array(b); return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: pub }); })
+      .then(function (s) { PUSH.sub = s; return W.exportKey('jwk', pair.privateKey); })
+      .then(function (j) {
+        var s = PUSH.sub, o = { d: j.d, e: s.endpoint, p: pushB64(s.getKey('p256dh')), a: pushB64(s.getKey('auth')) };
+        pushStore({ code: 'kabu1.' + pushB64(new TextEncoder().encode(JSON.stringify(o))), on: true, ep: s.endpoint, again: !!pushStore().on });
+      }).catch(function (e) {
+        PUSH.msg = e && e.message === '許可' ? '' : '登録に失敗しました(' + ((e && e.name) || 'エラー') + ')。電波のよい所で、もう一度押してください。';
+      }).then(function () { PUSH.busy = false; pushDraw(); });
+  }
+  function pushStop() {
+    return (PUSH.sub ? PUSH.sub.unsubscribe() : Promise.resolve()).then(function () { return caches.delete('kabutore-push'); }).catch(function () {}).then(function () { PUSH.sub = null; pushStore({}); PUSH.msg = 'この端末の通知を止めました。GitHub の PUSH_KEY も消してください(残すと、送れない知らせが Slack に届きます)。'; pushDraw(); });
+  }
+  function pushRepo() {
+    var m = ((typeof location !== 'undefined' && location.hostname) || '').match(/^([^.]+)\.github\.io$/), r = (location.pathname || '').split('/')[1];
+    return m && r ? 'https://github.com/' + m[1] + '/' + r + '/settings/secrets/actions' : 'https://github.com/';
+  }
+  /* ホームの1行: ホーム画面のアプリで未登録の時と、登録が切れた時だけ */
+  function pushLine() {
+    var v = pushEnv(), s = pushStore();
+    if (!PUSH.ready || !v.ok) return '';
+    var lost = s.on && (!PUSH.sub || window.Notification.permission !== 'granted');
+    if (!lost && (s.on || !(v.app || v.android))) return '';   // Android は、ホーム画面に追加しなくても受け取れる
+    return '<p class="notice"><a href="#notify">' + (lost ? '通知の登録が切れています。登録し直す ›' : '朝と夕方のトップニュースを通知で受け取る ›') + '</a></p>';
+  }
+  function viewNotify() {
+    var v = pushEnv(), s = pushStore(), h = '<div class="page-head"><h1>通知</h1><p class="lead">朝8:00と夕方17:30の更新の後に、いちばん大事なニュースを1件お届けします</p></div>';
+    var sec = function (t, b) { return '<section><h2>' + ico('bell') + t + '</h2>' + b + '</section>'; };
+    if (PUSH.msg) h += '<p class="notice">' + esc(PUSH.msg) + '</p>';
+    if (v.ios && !v.app) return h + sec('ホーム画面のアプリで開いてください', '<p>iPhone・iPad では、ホーム画面に追加したアプリだけが通知を受け取れます。</p><ol><li>Safari の共有ボタンを押す</li><li>「ホーム画面に追加」を選ぶ</li><li>ホーム画面の「stocks」を開き、メニューの「通知」へ</li></ol>');
+    if (!v.ok) return h + sec('この端末では使えません', '<p>' + (v.ios ? 'iOS 16.4 以上で使えます。「設定」→「一般」→「ソフトウェアアップデート」を確かめてください。' : 'このブラウザは通知に対応していません。Chrome で開いてください。') + '</p>');
+    if (!PUSH.ready) return h + '<p class="sub">確かめています…</p>';
+    if (window.Notification.permission === 'denied') return h + sec('通知が許可されていません', '<p>' + (v.ios ? '端末の「設定」→「通知」→「stocks」で「通知を許可」を入れてから' : v.android ? 'Chrome でこのアプリを開き、アドレスの左の印 →「権限」→「通知」を許可にしてから(「設定」→「アプリ」→「Chrome」の「通知」も入れてください)' : 'ブラウザの設定で、このサイトの通知を許可してから') + '、この画面を開き直してください。</p>');
+    if (PUSH.sub && s.code) {
+      var repo = pushRepo(), url = repo + (s.again ? '' : '/new');
+      return h + sec('あと1回の貼り付けで完了です', '<ol><li>登録コードをコピーする<div class="actions"><button type="button" class="btn" data-push="copy">登録コードをコピー</button></div></li>' +
+        '<li>GitHub の登録画面を開く<div class="actions"><a class="btn ghost" href="' + esc(url) + '" target="_blank" rel="noopener">GitHub を開く</a></div></li>' +
+        '<li>' + (s.again ? '一覧の <b>PUSH_KEY</b> の鉛筆を押し(無ければ「New repository secret」で Name に PUSH_KEY)、' : 'Name に <b>PUSH_KEY</b>、') + 'Secret にコードを貼り、緑のボタンを押す</li></ol>' +
+        '<p class="sub">コードは、この端末に通知を送るための鍵です。GitHub のこの欄以外(チャットやメモ)には貼らないでください。2台目の端末は Name を PUSH_KEY_2、3台目は PUSH_KEY_3 にします。</p>') +
+        sec('届くか確かめる', '<p>貼り付けた後の、次の更新(8:00か17:30)で届きます。届くと、この画面が「届いています」に変わります。</p>' + (v.android ? '<p class="sub">届くのが遅い時は、端末の「設定」→「アプリ」→「Chrome」→「バッテリー」を「制限なし」にしてください。</p>' : '') + pushBtns());
+    }
+    if (PUSH.sub && s.on) return h + sec(s.last ? '届いています' : '登録済みです', (s.last ? '<p>最後の通知: <b>' + esc(s.last.title) + '</b></p><p class="sub">' + esc(new Date(s.last.got).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })) + ' に受信</p>' : '') + pushBtns());
+    return h + sec(s.on ? '登録し直してください' : '通知を受け取る', '<p>' + (s.on ? '端末側で通知の登録が切れました。もう一度登録すると、また届きます。' : 'ボタンを押すと、端末が通知の許可を聞きます。') + '</p><div class="actions"><button type="button" class="btn" data-push="start"' + (PUSH.busy ? ' disabled' : '') + '>通知を許可する</button></div>');
+  }
+  function pushBtns() { return '<div class="actions"><button type="button" class="btn ghost" data-push="show">この端末で見本を出す</button><button type="button" class="btn ghost" data-push="stop">通知を止める</button></div>'; }
+  function pushClick(b) {
+    var k = b.dataset.push;
+    if (k === 'start') { b.disabled = true; pushStart(); }
+    else if (k === 'stop') pushStop();
+    else if (k === 'show') navigator.serviceWorker.ready.then(function (r) { return r.showNotification('(見本)ここにトップニュースの見出しが出ます', { body: '(見本)ここにトップニュースの見出しが出ます\n日経平均や S&P 500 の動きと、理由の要約が続きます。', icon: 'icon-192.png', badge: 'badge.png', tag: 'kabutore-sample', data: { url: '#notify' } }); }).catch(function () { b.textContent = '出せませんでした'; });
+    else if (k === 'copy') {
+      var code = pushStore().code || '', done = function (ok) { b.textContent = ok ? 'コピーしました' : 'コピーできませんでした'; };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code).then(function () { done(true); }, function () { done(false); }); else done(false);
+    }
+  }
+  if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('click', function (e) { var b = e.target.closest && e.target.closest('[data-push]'); if (b) pushClick(b); });
 
   /* ================= 画面: チャート演習 ================= */
   var drill = null, drillMode = 'pattern', drillOpt = { ma: true, vol: true, rsi: false };
@@ -2391,9 +2503,10 @@
     ['今日の市場', [['home', '今日の市場', 'grid'], ['why', 'なぜ動いたか', 'flow'], ['data', 'データ', 'pulse'], ['plan', '戦略', 'shield'], ['outlook', 'この先', 'compass'], ['track', '記録と答え合わせ', 'redo'], ['news', 'ニュース', 'doc'], ['market', '指標とチャート', 'pulse']]],
     ['練習', [['drill', 'チャート演習', 'target'], ['review', '復習', 'redo']]],
     ['わからない時に', [['library', '学ぶ', 'book'], ['glossary', '用語集', 'abc'], ['ask', '質問する', 'chat'], ['search', '検索', 'search'], ['macro', '因果マップ', 'flow'], ['charts', 'チャート図鑑', 'candle'], ['traders', 'トレーダー研究', 'person'], ['tools', 'ツール', 'tool']]],
-    ['その他', [['usage', '使用回数', 'grid']]],
+    ['その他', [['usage', '使用回数', 'grid'], ['notify', '通知', 'bell']]],
   ];
   var ICON = {
+    bell: '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 21h4"/>',
     grid: '<rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/>',
     pulse: '<path d="M3 12h4l2-6 4 12 2-6h6"/>',
     target: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/>',
@@ -2417,7 +2530,7 @@
   var AREA_ICON = { market: 'globe', company: 'doc', chart: 'candle', risk: 'shield', strategy: 'target', base: 'compass' };
   function aico(id) { return '<span class="aico a-' + id + '">' + ico(AREA_ICON[id]) + '</span>'; }
   function ico(name) { return '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">' + ICON[name] + '</svg>'; }
-  var TITLES = { home: '今日の市場', market: '指標とチャート', why: 'なぜ動いたか', data: 'データ', plan: '戦略', track: '記録と答え合わせ', outlook: 'この先', search: '検索', stock: '銘柄検索', news: 'ニュース', usage: '使用回数', drill: 'チャート演習', library: '学ぶ', macro: '因果マップ', charts: 'チャート図鑑', traders: 'トレーダー研究', review: '復習', tools: 'ツール', ask: '質問する', glossary: '用語集' };
+  var TITLES = { notify: '通知', home: '今日の市場', market: '指標とチャート', why: 'なぜ動いたか', data: 'データ', plan: '戦略', track: '記録と答え合わせ', outlook: 'この先', search: '検索', stock: '銘柄検索', news: 'ニュース', usage: '使用回数', drill: 'チャート演習', library: '学ぶ', macro: '因果マップ', charts: 'チャート図鑑', traders: 'トレーダー研究', review: '復習', tools: 'ツール', ask: '質問する', glossary: '用語集' };
   var NAV_OF = { track: 'outlook', market: 'data', lesson: 'library', topic: 'library', course: 'library', chart: 'charts', trader: 'traders', search: 'ask' };
   function navHTML(cur) {
     var due = dueList().length;
@@ -2480,6 +2593,7 @@
       case 'stock': html = viewStock(decodeURIComponent(arg || '')); break;
       case 'news': html = viewNews(); break;
       case 'usage': html = viewUsage(); break;
+      case 'notify': html = viewNotify(); break;
       case 'data': html = viewData(); break;
       case 'track': html = viewTrack(); break;
       case 'outlook': html = viewOutlook(); break;
@@ -2508,7 +2622,7 @@
     if (JUMP[name]) jumpNav();
     staleNotice(name);
     markTabs();
-    if (typeof document !== 'undefined') document.title = (name === 'home' ? '' : (TITLES[name] || (name === 'lesson' && lessonById[arg] ? lessonById[arg].t.split(':')[0] : '')) + (name === 'home' ? '' : ' | ')) + '株トレ道場';
+    if (typeof document !== 'undefined') document.title = (name === 'home' ? '' : (TITLES[name] || (name === 'lesson' && lessonById[arg] ? lessonById[arg].t.split(':')[0] : '')) + (name === 'home' ? '' : ' | ')) + 'stocks';
     if (name === 'plan') fsUpdate();
     var nav = NAV_OF[name] || name;
     var BAR = [['home', '今日', 'grid'], ['news', 'ニュース', 'doc'], ['why', 'なぜ', 'flow'], ['stock', '銘柄', 'search'], ['data', 'データ', 'pulse'], ['outlook', 'この先', 'compass']];
@@ -2637,4 +2751,5 @@
   });
 
   route();
+  pushInit();
 })();

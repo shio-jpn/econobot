@@ -1,0 +1,98 @@
+"""報道に書かれたことだけを載せる(2026-12-26 夕方の「規制法成立」の誤り)。英語のまま確かめてから訳す"""
+import re
+import unittest
+
+import econobot as eb
+import faithful as F
+
+E = [{"title": "Trump to sign chip bill", "source": "Bloomberg", "description": ""},
+     {"title": "トランプ氏は法案署名へ", "source": "日本経済新聞", "description": ""},
+     {"title": "規制法成立なら混乱と中国", "source": "Reuters", "description": ""},
+     {"title": "Acme plans to raise spending 5%", "source": "CNBC", "description": "Acme Inc. said the U.S. unit will raise spending 5% next year. Shares rose on the news in early trading. This sentence was cut off by the fe..."}]
+JA = {"Trump to sign chip bill": "トランプ氏、半導体法案に署名へ", "Acme plans to raise spending 5%": "アクメ、支出を5%増やす計画",
+      "Acme Inc. said the U.S. unit will raise spending 5% next year.": "アクメは、米国部門が来年支出を5%増やす予定だと述べた。",
+      "Shares rose on the news in early trading.": "株価は取引の序盤にこのニュースを受けて上昇した。"}
+
+
+def econ():
+    return {"ok": True, "headline": "規制法成立", "titles_ja": {1: "トランプ氏が署名した"},
+            "key_points": [{"text": "業界全体が投資を加速", "detail": "作った文。", "why": "作った理由。", "sources": [4]},
+                           {"text": "規制法が成立", "detail": "規制法が成立した。", "why": None, "sources": [1, 2, 3]}],
+            "sections": {"stock": [{"title": "規制法成立", "text": "規制法が成立した。", "why": "理由。", "effect": "影響。", "sources": [2, 3]}]}}
+
+
+class Desk:
+    """照合・翻訳の代わり。no: 原文の照合で外す行 / ja: 訳 / back: 訳の照合で外す訳"""
+    def __init__(self, no=(), ja=JA, back=(), down=()):
+        self.no, self.ja, self.back, self.down, self.log = no, ja, back, down, []
+
+    def __call__(self, prompt, schema, label):
+        self.log.append((label, prompt))
+        if any(d in label for d in self.down):
+            raise RuntimeError("上限")
+        if "翻訳" in label:
+            rows = re.findall(r"^\[(\d+)\] [HS]: (.+)$", prompt, re.M)
+            return {"results": [{"n": int(n), "ja": self.ja.get(t, "")} for n, t in rows]}
+        rows = re.findall(r"^\[(\d+)\] (.+(?:\n    訳: .+)?)$", prompt, re.M)
+        return {"results": [{"n": int(n), "ok": not any(x in t for x in (self.back if "訳と" in label else self.no))} for n, t in rows]}
+
+
+def run(desk, major=None, marts=()):
+    return F.ground(econ(), E, major or {"ok": False, "items": []}, list(marts), desk, eb._ja_numbers)
+
+
+class GroundTest(unittest.TestCase):
+    def test_english_is_checked_before_translation(self):
+        d = Desk()
+        e, _ = run(d)
+        self.assertEqual([x[0] for x in d.log], ["報道どうしの照合(原文)", "確かめた英文の翻訳", "訳と英文の照合"])
+        first = d.log[0][1].split("{lines}")[0]
+        self.assertIn("(CNBC) Acme Inc. said the U.S. unit will raise spending 5% next year.", first)   # 原文のまま照らす
+        self.assertNotRegex(first, "作った|規制法が成立した|アクメ")   # AIの文と訳は、照合の材料にしない
+        k = e["key_points"]
+        self.assertEqual((k[0]["text"], k[0]["why"]), ("アクメ、支出を5%増やす計画", None))
+        self.assertEqual(k[0]["detail"], JA["Acme Inc. said the U.S. unit will raise spending 5% next year."] + JA["Shares rose on the news in early trading."])
+        self.assertEqual((k[1]["text"], e["headline"], e["lead"]["source"]), ("トランプ氏は法案署名へ", "トランプ氏は法案署名へ", "日本経済新聞"))
+        self.assertIn("「規制法成立なら混乱と中国」(Reuters)", k[1]["detail"])
+        self.assertNotRegex(str(e), "成立した|署名した|作った|加速")
+        self.assertEqual(e["titles_ja"][1], "トランプ氏、半導体法案に署名へ")   # 一覧の見出しの訳も作り直す
+
+    def test_rejected_original_is_never_translated(self):
+        d = Desk(no=["Shares rose"])
+        self.assertNotIn("上昇", run(d)[0]["key_points"][0]["detail"])
+        self.assertNotIn("Shares rose", d.log[1][1])
+
+    def test_bad_translation_falls_back_to_english(self):
+        T = "Acme plans to raise spending 5%"
+        for desk in (Desk(ja=dict(JA, **{T: "アクメ、支出を5%増やした"})), Desk(ja=dict(JA, **{T: "アクメ、支出を7%増やす計画"})), Desk(back=["訳: アクメ、支出を"]), Desk(down=["翻訳"]), Desk(down=["訳と"])):
+            self.assertEqual(run(desk)[0]["key_points"][0]["text"], T)
+        bill = dict(JA, **{"Trump to sign chip bill": "トランプ氏の半導体規制法が成立"})
+        self.assertNotIn(1, run(Desk(ja=bill))[0]["titles_ja"])
+
+    def test_check_down_keeps_only_first_headline(self):
+        e, _ = run(Desk(down=["原文"]))
+        self.assertNotRegex(str(e), "成立した|署名した|作った|加速")
+        self.assertIsNone(e["key_points"][0]["detail"])
+
+    def test_conflicting_story_is_removed(self):
+        e, _ = run(Desk(no=["Acme"]))
+        self.assertEqual(len(e["key_points"]), 1)
+
+    def test_major_and_move(self):
+        m = {"ok": True, "items": [{"title": "作った題", "lead": "作った文。", "why_it_matters": "つながり。", "bullets": [{"text": "作った点。"}], "sources": [1]}]}
+        _, m = run(Desk(), m, [{"title": "米中が休戦を延長", "source": "NHK", "description": "米国と中国は貿易の休戦を延長することで合意しました。"}])
+        x = m["items"][0]
+        self.assertEqual((x["title"], x["lead"], x["bullets"], x["why_it_matters"]), ("米中が休戦を延長", "米国と中国は貿易の休戦を延長することで合意しました。", [], ""))
+
+    def test_sentences_are_verbatim(self):
+        self.assertEqual(F.sentences(E[3], 9), list(JA)[2:])   # 略語で切らない・途中で切れた文は使わない
+
+    def test_lead_without_summary(self):
+        arts = [dict(E[0], key=True, coverage=2), dict(E[1], key=True, coverage=5)]
+        self.assertEqual(F.lead({"ok": False}, arts)["title"], "トランプ氏は法案署名へ")
+        self.assertIsNone(F.lead(None, []))
+        self.assertEqual(F.outlet({"source": "Bloomberg.com"}), F.outlet({"source": "Bloomberg"}))
+
+
+if __name__ == "__main__":
+    unittest.main()
