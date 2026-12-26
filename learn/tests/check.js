@@ -216,6 +216,14 @@ ok('ホーム画面に追加できる(マニフェスト・アイコン・サー
   sw.match(/SHELL = \[([^\]]+)\]/)[1].split(',').map(function (x) { return x.trim().replace(/'/g, ''); }).filter(function (x) { return x && x !== './'; })
     .forEach(function (f) { assert(fs.existsSync(path.join(root, f)), 'SWの先読み ' + f); });
 });
+ok('通知: 受け取ったら必ず表示し、秘密の鍵はこの端末と GitHub の外へ送らない', function () {
+  var sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8'), src = fs.readFileSync(path.join(root, 'js/app.js'), 'utf8');
+  ['push', 'notificationclick', 'pushsubscriptionchange'].forEach(function (x) { assert(sw.indexOf("addEventListener('" + x + "'") > 0, x); });
+  assert(sw.indexOf("k.indexOf('kabutore-v') === 0") > 0, '他のアプリの保存分と通知の記録を消さない');
+  assert(src.indexOf('userVisibleOnly: true') > 0 && src.indexOf("case 'notify'") > 0);
+  var part = src.slice(src.indexOf("var PKEY = "), src.indexOf('function newDrill('));
+  assert(!/fetch\(|XMLHttpRequest|sendBeacon/.test(part));
+});
 ok('部品のURLの指紋が中身と合っている(合わないと古い部品が出る。直し方: node learn/tools/stamp.js)', function () {
   assert(require('../tools/stamp.js')(html) === html, 'node learn/tools/stamp.js を実行する');
 });
@@ -266,7 +274,7 @@ ok('併合: ニュースの画面・話題「ニュース」・使用状況(タ�
   var src = fs.readFileSync(path.join(root, 'js/app.js'), 'utf8');
   assert(src.indexOf("case 'news': html = viewNews()") >= 0 && src.indexOf("var BAR = [['home', '今日', 'grid'], ['news', 'ニュース', 'doc']") >= 0, 'ニュースは下の帯の左から2番目');
   assert(src.indexOf("var TOPICS = [['', 'すべて'], ['news'") < 0, '上の話題のタブにニュースを重ねない');
-  assert(src.indexOf("['その他', [['usage', '使用回数', 'grid']]]") >= 0, 'メニューのその他に使用回数');
+  assert(src.indexOf("['その他', [['usage', '使用回数', 'grid'], ['notify', '通知', 'bell']]]") >= 0, 'メニューのその他に使用回数と通知');
   assert(src.indexOf("use-n") < 0, 'メニューの各画面には回数を出さない');
   assert(src.indexOf("case 'usage': html = viewUsage()") >= 0 && src.indexOf("countUse('pages', useKey)") >= 0 && src.indexOf("countUse('tabs', t.dataset.tab)") >= 0, '利用回数');
   assert(src.indexOf("if (typeof fetch !== 'function') return Promise.resolve(null)") >= 0, 'fetchが無い環境でも動く');
