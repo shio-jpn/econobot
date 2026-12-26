@@ -220,6 +220,8 @@ ok('通知: 受け取ったら必ず表示し、秘密の鍵はこの端末と G
   var sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8'), src = fs.readFileSync(path.join(root, 'js/app.js'), 'utf8');
   ['push', 'notificationclick', 'pushsubscriptionchange'].forEach(function (x) { assert(sw.indexOf("addEventListener('" + x + "'") > 0, x); });
   assert(sw.indexOf("k.indexOf('kabutore-v') === 0") > 0, '他のアプリの保存分と通知の記録を消さない');
+  var bd = fs.readFileSync(path.join(root, 'badge.png'));
+  assert(sw.indexOf("badge: 'badge.png'") > 0 && bd[25] === 6, 'Android の小さいアイコンは透明つき(透明が無いと白い四角になる)');
   assert(src.indexOf('userVisibleOnly: true') > 0 && src.indexOf("case 'notify'") > 0);
   var part = src.slice(src.indexOf("var PKEY = "), src.indexOf('function newDrill('));
   assert(!/fetch\(|XMLHttpRequest|sendBeacon/.test(part));

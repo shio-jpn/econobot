@@ -2099,7 +2099,7 @@
   function pushEnv() {
     var n = typeof navigator !== 'undefined' ? navigator : {}, ios = /iPhone|iPad|iPod/.test(n.userAgent || '') || (n.platform === 'MacIntel' && n.maxTouchPoints > 1);
     var app = !!(n.standalone || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches));
-    return { ios: ios, app: app, ok: !!(n.serviceWorker && window.PushManager && window.Notification && window.crypto && window.crypto.subtle) };
+    return { ios: ios, android: /Android/.test(n.userAgent || ''), app: app, ok: !!(n.serviceWorker && window.PushManager && window.Notification && window.crypto && window.crypto.subtle) };
   }
   function pushB64(buf) { return btoa(String.fromCharCode.apply(null, new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
   function pushDraw() { if (curName === 'notify' || curName === 'home') { var y = window.scrollY; route(); window.scrollTo(0, y); } }
@@ -2159,7 +2159,7 @@
     var v = pushEnv(), s = pushStore();
     if (!PUSH.ready || !v.ok) return '';
     var lost = s.on && (!PUSH.sub || window.Notification.permission !== 'granted');
-    if (!lost && (s.on || !v.app)) return '';
+    if (!lost && (s.on || !(v.app || v.android))) return '';   // Android は、ホーム画面に追加しなくても受け取れる
     return '<p class="notice"><a href="#notify">' + (lost ? '通知の登録が切れています。登録し直す ›' : '朝と夕方のトップニュースを通知で受け取る ›') + '</a></p>';
   }
   function viewNotify() {
@@ -2169,14 +2169,14 @@
     if (v.ios && !v.app) return h + sec('ホーム画面のアプリで開いてください', '<p>iPhone・iPad では、ホーム画面に追加したアプリだけが通知を受け取れます。</p><ol><li>Safari の共有ボタンを押す</li><li>「ホーム画面に追加」を選ぶ</li><li>ホーム画面の「株トレ道場」を開き、メニューの「通知」へ</li></ol>');
     if (!v.ok) return h + sec('この端末では使えません', '<p>' + (v.ios ? 'iOS 16.4 以上で使えます。「設定」→「一般」→「ソフトウェアアップデート」を確かめてください。' : 'このブラウザは通知に対応していません。Chrome で開いてください。') + '</p>');
     if (!PUSH.ready) return h + '<p class="sub">確かめています…</p>';
-    if (window.Notification.permission === 'denied') return h + sec('通知が許可されていません', '<p>端末の「設定」→「通知」→「株トレ道場」で「通知を許可」を入れてから、この画面を開き直してください。</p>');
+    if (window.Notification.permission === 'denied') return h + sec('通知が許可されていません', '<p>' + (v.ios ? '端末の「設定」→「通知」→「株トレ道場」で「通知を許可」を入れてから' : v.android ? 'Chrome でこのアプリを開き、アドレスの左の印 →「権限」→「通知」を許可にしてから(「設定」→「アプリ」→「Chrome」の「通知」も入れてください)' : 'ブラウザの設定で、このサイトの通知を許可してから') + '、この画面を開き直してください。</p>');
     if (PUSH.sub && s.code) {
       var repo = pushRepo(), url = repo + (s.again ? '' : '/new');
       return h + sec('あと1回の貼り付けで完了です', '<ol><li>登録コードをコピーする<div class="actions"><button type="button" class="btn" data-push="copy">登録コードをコピー</button></div></li>' +
         '<li>GitHub の登録画面を開く<div class="actions"><a class="btn ghost" href="' + esc(url) + '" target="_blank" rel="noopener">GitHub を開く</a></div></li>' +
         '<li>' + (s.again ? '一覧の <b>PUSH_KEY</b> の鉛筆を押し(無ければ「New repository secret」で Name に PUSH_KEY)、' : 'Name に <b>PUSH_KEY</b>、') + 'Secret にコードを貼り、緑のボタンを押す</li></ol>' +
         '<p class="sub">コードは、この端末に通知を送るための鍵です。GitHub のこの欄以外(チャットやメモ)には貼らないでください。2台目の端末は Name を PUSH_KEY_2、3台目は PUSH_KEY_3 にします。</p>') +
-        sec('届くか確かめる', '<p>貼り付けた後の、次の更新(8:00か17:30)で届きます。届くと、この画面が「届いています」に変わります。</p>' + pushBtns());
+        sec('届くか確かめる', '<p>貼り付けた後の、次の更新(8:00か17:30)で届きます。届くと、この画面が「届いています」に変わります。</p>' + (v.android ? '<p class="sub">届くのが遅い時は、端末の「設定」→「アプリ」→「Chrome」→「バッテリー」を「制限なし」にしてください。</p>' : '') + pushBtns());
     }
     if (PUSH.sub && s.on) return h + sec(s.last ? '届いています' : '登録済みです', (s.last ? '<p>最後の通知: <b>' + esc(s.last.title) + '</b></p><p class="sub">' + esc(new Date(s.last.got).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })) + ' に受信</p>' : '') + pushBtns());
     return h + sec(s.on ? '登録し直してください' : '通知を受け取る', '<p>' + (s.on ? '端末側で通知の登録が切れました。もう一度登録すると、また届きます。' : 'ボタンを押すと、端末が通知の許可を聞きます。') + '</p><div class="actions"><button type="button" class="btn" data-push="start"' + (PUSH.busy ? ' disabled' : '') + '>通知を許可する</button></div>');
@@ -2186,7 +2186,7 @@
     var k = b.dataset.push;
     if (k === 'start') { b.disabled = true; pushStart(); }
     else if (k === 'stop') pushStop();
-    else if (k === 'show') navigator.serviceWorker.ready.then(function (r) { return r.showNotification('朝のトップニュース(見本)', { body: 'いちばん大事なニュースの見出しが、ここに出ます。\n日経平均や S&P 500 の動きと、理由の要約が続きます。', icon: 'icon-192.png', tag: 'kabutore-sample', data: { url: '#notify' } }); }).catch(function () { b.textContent = '出せませんでした'; });
+    else if (k === 'show') navigator.serviceWorker.ready.then(function (r) { return r.showNotification('朝のトップニュース(見本)', { body: 'いちばん大事なニュースの見出しが、ここに出ます。\n日経平均や S&P 500 の動きと、理由の要約が続きます。', icon: 'icon-192.png', badge: 'badge.png', tag: 'kabutore-sample', data: { url: '#notify' } }); }).catch(function () { b.textContent = '出せませんでした'; });
     else if (k === 'copy') {
       var code = pushStore().code || '', done = function (ok) { b.textContent = ok ? 'コピーしました' : 'コピーできませんでした'; };
       if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code).then(function () { done(true); }, function () { done(false); }); else done(false);
