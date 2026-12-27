@@ -322,6 +322,18 @@ class EconobotNewsTest(unittest.TestCase):
         self.assertEqual(len(arts), 2)                     # 信頼できない媒体の総括記事は使わない
         self.assertEqual(arts[1]["source"], "CNBC")
 
+    def test_headline_against_the_close_is_not_summarized(self):
+        import econobot as eb
+        t = [{"kind": "index", "key": "^GSPC", "label": "米国株全体(S&P 500)", "names": ["S&P 500", "Wall Street", "U.S. Stocks"], "move": 0.71, "size": 1}]
+        arts = [{"title": x, "source": "WSJ", "url": x, "publishedAt": "2026-12-27T16:24:00Z", "description": ""} for x in ("U.S. Stocks Fall as AI, War Worries Return", "Fed raises rates by a quarter point")]
+        self.assertEqual([a["title"] for a in eb.rank_econ(arts, t)], ["Fed raises rates by a quarter point"])
+
+    def test_year_end_features_are_soft(self):
+        import news_rank as R
+        for x in ("12 Defining Market Trades of 2026: Iran War Bets", "Fed Minutes, Housing Data, and More to Watch This Week", "Will Santa skip town for the 4th year in a row?"):
+            self.assertTrue(R.is_soft({"title": x}), x)
+        self.assertFalse(R.is_soft({"title": "Trump says he will not sign bill that puts tight limits on AI chip exports"}))
+
     def test_rank_econ_marks_and_prompt_and_top(self):
         import econobot as eb
         t = R.movers_of(MOVERS, CONTRIB, FEAT)

@@ -92,6 +92,16 @@ class GroundTest(unittest.TestCase):
         self.assertEqual(x["lead"], "中国は来年から生産能力を規制する計画です。")
         self.assertRegex(d.log[0][1], r"Today is 20\d\d-\d\d-\d\d")
 
+    def test_marks_and_flipped_meaning_are_stopped(self):
+        en = {"Forget the Magnificent Seven.": "H: 7社は忘れるな", "China calls for support": "H: 中国、支援を呼びかけ", "Trump says he won’t sign the bill": "トランプ氏、法案に署名へ"}
+        self.assertEqual(F.translate([("H", t) for t in en], Desk(ja=en)), {"China calls for support": "中国、支援を呼びかけ"})
+        self.assertFalse(F.flipped("7社は忘れよう", "Forget the Magnificent Seven."))
+        self.assertFalse(F.flipped("トランプ氏、法案に署名せず", "Trump won’t sign the bill"))
+
+    def test_lead_prefers_events_over_views(self):
+        arts = [{"title": "Forget the Magnificent Seven", "source": "WSJ"}, {"title": "中国の証券業界、株価の支援を提案", "source": "Reuters"}]
+        self.assertEqual(F.lead({"ok": True, "key_points": [{"sources": [1]}, {"sources": [2]}]}, arts)["source"], "Reuters")
+
     def test_gas_story_is_not_jobs(self):
         e = {"ok": True, "key_points": [], "sections": {"jobs": [{"title": "a", "text": "", "sources": [1]}, {"title": "b", "text": "", "sources": [2]}]}}
         arts = [{"title": "EUのガス備蓄の減少が鈍る", "source": "Bloomberg"}, {"title": "東京の物価は3.1%上昇", "source": "NHK"}]

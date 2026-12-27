@@ -636,6 +636,8 @@ _SOFT = re.compile(
     r"\bshould you\b|\bis (?:it )?(?:a good )?time to\b|\bhere['’]s (?:why|what|how)\b|\bwhat to (?:know|watch|expect)\b|"
     r"\bbuy the dip\b|\bis emerging as\b|\bstocks? that explain\b|\bprice target\b|\b(?:buy|sell|hold|outperform|overweight|underweight) rating\b|\b(?:upgrade[sd]?|downgrade[sd]?)\b|\bbiggest moves?\b|\bstocks making\b|\bmovers?\b.*\b(?:today|midday|premarket|after hours)\b|\bopinion\b|\bcolumn\b|\bpodcast\b|\bwatch:|\bvideo\b|"
     # 複数の話題をまとめた記事(1本で別々の出来事を含むため、要約が話題を取り違える。2026-12-21 「米半導体輸出規制、爆発工場はロシア攻撃候補、27年も中国株期待－今朝の5本」が「米半導体輸出規制、中国株への影響懸念」と要約された)
+    # 年末の振り返り・来年の見方・「今週の注目」(2026-12-28 の朝、重要な出来事4本のうち3本を占めた)
+    r"\bto watch (?:this|next) week\b|\bto watch in 20\d\d\b|\bdefining\b.{0,40}\b20\d\d\b|\btake on the year\b|\byear in review\b|\bsanta\b.*\?|^forget\b|"
     r"\bweek ahead\b|今週の市場|来週の市場|今週の予定|"   # 先週の振り返り・今週の見通し(出来事そのものではない。2026-12-21)
     r"今朝の\d+本|今週の\d+本|\b(?:five|5|three|3|four|4|six|6) things (?:to know|you need)|\bthings to know\b|\b(?:morning|evening) briefing\b|"
     r"注目銘柄|狙い目|買い場|有望株|コラム|【(?:動画|解説|特集)|目標株価|格上げ|格下げ|買い推奨|投資判断",
