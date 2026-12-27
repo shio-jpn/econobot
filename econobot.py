@@ -376,7 +376,12 @@ def fetch_market_news(now=None):
 def rank_econ(articles, targets=None):
     """記事を重要度の順に並べ、上位 ECON_MAX 本にする。相場を動かした可能性の高い出来事に key=True を付ける"""
     import news_rank as R
-    ranked = R.rank(articles, targets)[:ECON_MAX]
+    ranked = R.rank(articles, targets)
+    # 引けの動きと逆の見出し(取引の途中か、日付だけ新しくなった前の記事)は、要約にも渡さない。
+    # 2026-12-28: 休み明けの朝、「U.S. Stocks Fall …」(日曜の日付)が要点の1つ目になった。直近の取引は +0.71%
+    for a in [a for a in ranked if a.get("contra")]:
+        print(f"    [終値と逆のため外す] {a['title'][:60]}")
+    ranked = [a for a in ranked if not a.get("contra")][:ECON_MAX]
     keys = R.key_events(ranked, targets=targets)
     for a in ranked:
         a["key"] = any(a is k for k in keys)
