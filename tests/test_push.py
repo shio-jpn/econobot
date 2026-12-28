@@ -114,8 +114,8 @@ class CryptoTest(unittest.TestCase):
 
 
 class NotifyTest(unittest.TestCase):
-    def run_it(self, sender=None, state=None, news=NEWS, a=None, env=None, **kw):
-        files = {P.NEWS_PATH: json.dumps(news).encode(), P.ANALYSIS_PATH: json.dumps(a or an()).encode(), P.STATE_PATH: state}
+    def run_it(self, sender=None, state=None, told=None, news=NEWS, a=None, env=None, **kw):
+        files = {P.NEWS_PATH: json.dumps(news).encode(), P.ANALYSIS_PATH: json.dumps(a or an()).encode(), P.STATE_PATH: state, P.TOLD_PATH: told}
         sent, alerts, puts, out = [], [], [], io.StringIO()
         snd = sender or (lambda t, m: sent.append(m) or 201)
         with redirect_stdout(out):
@@ -149,13 +149,34 @@ class NotifyTest(unittest.TestCase):
         def gone(t, m):
             raise P.Gone("HTTP 410")
         n, _, alerts, puts = self.run_it(sender=gone)
-        self.assertEqual((n, puts), (0, []))
+        self.assertEqual((n, [x[0] for x in puts]), (0, [P.TOLD_PATH]))   # 届いた記録は残さず、知らせた記録だけ残す
         self.assertIn("登録し直して", alerts[0])
         self.assertIn("コピーし直して", self.run_it(env={"PUSH_KEY": "zzz"})[2][0])
         old = dict(NEWS, updated="2026-12-25T17:30+09:00")
         n, sent, alerts, _ = self.run_it(news=old, a=an("2026-12-25T17:31+09:00"))
         self.assertEqual((n, sent), (0, []))
         self.assertIn("見つからない", alerts[0])
+
+    def test_dead_device_is_told_once(self):
+        """2026-12-28: 予備の起動のたびに、同じ登録切れのエラーが Slack に並んだ"""
+        calls = []
+
+        def gone(t, m):
+            calls.append(1)
+            raise P.Gone("HTTP 410")
+        told = self.run_it(sender=gone)[3][0][1]
+        self.assertNotIn(SUB["e"].encode(), told)
+        self.assertEqual(self.run_it(sender=gone, told=told), (0, [], [], []))
+        self.assertEqual(len(calls), 1)
+        new = "kabu1." + P.b64(json.dumps(dict(SUB, e=SUB["e"] + "2")).encode())   # 登録し直すと、また送る
+        self.assertEqual(self.run_it(told=told, env={"PUSH_KEY": new})[0], 1)
+
+        def busy(t, m):
+            raise RuntimeError("HTTP 503")
+        n, _, alerts, puts = self.run_it(sender=busy)
+        self.assertEqual((n, len(alerts)), (0, 1))
+        self.assertEqual(self.run_it(sender=busy, told=puts[0][1])[2], [])   # 一時的な失敗は送り直すが、知らせは1回
+        self.assertEqual(self.run_it(told=puts[0][1])[0], 1)
 
     def test_one_dead_device_does_not_stop_others(self):
         calls = []

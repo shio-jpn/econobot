@@ -9,6 +9,7 @@
 手動: python push.py --test (いまのデータで試しに送る。push.yml から動かす)
 """
 import base64
+import hashlib
 import json
 import os
 import re
@@ -22,6 +23,7 @@ from urllib.parse import urlsplit
 JST = timezone(timedelta(hours=9))
 SECRETS = ("PUSH_KEY", "PUSH_KEY_2", "PUSH_KEY_3")
 STATE_PATH = "state/last_push.txt"
+TOLD_PATH = "state/push_told.txt"   # 知らせた失敗。予備の起動のたびに同じエラーが Slack に並ばないように(2026-12-28)
 NEWS_PATH, ANALYSIS_PATH = "learn/data/news.json", "learn/data/analysis.json"
 FRESH_H = 3            # これより古いデータは「今回の投稿」とみなさない
 TTL = 12 * 3600        # 端末が電源オフの時に、Apple・Google が預かる時間。次の投稿までに届かない分は捨てる
@@ -197,10 +199,32 @@ def wait_public(repo, path, updated, limit=180, opener=urllib.request.urlopen, s
     return False
 
 
+def _mark_of(x):
+    """宛先・エラーの目印。元には戻せない短い指紋だけを記録する(宛先そのものは書かない)"""
+    return hashlib.sha256(x.encode("utf-8")).hexdigest()[:16]
+
+
 def notify(slot, get, put=None, alert=None, now=None, force=False, test=False, env=None, sender=send, wait=wait_public):
     """通知を送る。戻り値: 届け先の数。失敗しても例外を出さない"""
     now = now or datetime.now(JST)
     alert = alert or (lambda stage, error: print(f"  [WARN] {stage}: {error}"))
+    told, new, raw_alert = set(), [], alert
+    if not test:
+        try:
+            told = set((get(TOLD_PATH)[1] or b"").decode("utf-8", "replace").split())
+        except Exception as e:
+            print(f"  [WARN] 知らせた記録を読めない({type(e).__name__})")
+
+    def alert(stage, error, key=None):
+        """同じ失敗は1回だけ知らせる。登録切れは宛先ごと、ほかは朝・夕の回ごとに数える"""
+        k = _mark_of(key or f"{now:%Y-%m-%d} {slot} {error}")
+        if k in told:
+            print("🔔 知らせ済みの失敗のため、もう知らせない")
+            return
+        told.add(k)
+        new.append(k)
+        raw_alert(stage=stage, error=error)
+
     try:
         ts, bad = targets(env)
         if bad:
@@ -208,6 +232,12 @@ def notify(slot, get, put=None, alert=None, now=None, force=False, test=False, e
         if not ts:
             if not bad:
                 print("🔔 通知の宛先(PUSH_KEY)が未登録のため、送らない")
+            return 0
+        live = [(name, t) for name, t in ts if _mark_of(t["e"]) not in told]
+        if len(live) < len(ts):
+            print(f"🔔 登録の切れた端末 {len(ts) - len(live)}台には送らない(登録し直すと、また送る)")
+        ts = live
+        if not ts:
             return 0
         mark = f"{now:%Y-%m-%d} {slot}"
         if not test and not force:
@@ -242,7 +272,7 @@ def notify(slot, get, put=None, alert=None, now=None, force=False, test=False, e
                 print(f"🔔 {name}: 送った({host} HTTP {sender(t, msg)}) {m['title']}")
                 n += 1
             except Gone:
-                alert(stage="アプリの通知", error=f"{name} の端末の登録が切れています。アプリの「通知」で登録し直してください(通知をやめた場合は、GitHub の {name} を消すとこの知らせも止まります)")
+                alert(stage="アプリの通知", error=f"{name} の端末の登録が切れています。アプリの「通知」で登録し直してください(通知をやめた場合は、GitHub の {name} を消すとこの知らせも止まります)", key=t["e"])
             except Exception as e:
                 alert(stage="アプリの通知", error=f"{name} に送れませんでした: {type(e).__name__} {e}")
         if n and put and not test:
@@ -254,6 +284,17 @@ def notify(slot, get, put=None, alert=None, now=None, force=False, test=False, e
         except Exception:
             pass
         return 0
+    finally:
+        if new and put and not test:
+            try:
+                keep = [x for x in _old_marks(get) if x not in new][-30:]
+                put(TOLD_PATH, ("\n".join(keep + new) + "\n").encode("utf-8"), "econobot: 知らせた通知の失敗を記録")
+            except Exception as e:
+                print(f"  [WARN] 知らせた記録を書けない({type(e).__name__})")
+
+
+def _old_marks(get):
+    return (get(TOLD_PATH)[1] or b"").decode("utf-8", "replace").split()
 
 
 def main():
