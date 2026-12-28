@@ -26,6 +26,7 @@ _NOISE = re.compile(
     r"\bshould (?:I|we) \b|\bdon['’]t let this happen\b|\bmoneyist\b|\bdear (?:quentin|abby)\b|\bhoroscope|\brecipe|"
     r"\bbest (?:credit cards?|savings accounts?|cd rates|mortgage rates)\b|\bdeals?\b|\bprime day\b|\bcoupon|\bgift guide|"
     r"\bon sale\b|\bnfl\b|\bnba\b|\bmlb\b|\bsuper bowl\b|\bwordle\b|\bcrossword\b|"
+    r"日経会社情報DIGITAL|の市場価格は|の株価・株主優待|"   # 銘柄の案内のページ(2026-12-29 ETFの価格のページが重要な出来事に入った)
     r"人生相談|お悩み|レシピ|占い|プレゼント|セール|\[\d{3}[0-9A-Z]\][：:]|のお知らせ$",
     re.IGNORECASE,
 )

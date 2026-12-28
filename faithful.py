@@ -46,7 +46,7 @@ BACK_PROMPT = """あなたは翻訳の校閲者です。英語の原文と日本
 すべての組について n、ok、reason(false の理由を20字以内)を返してください。"""
 # 英語が「まだ済んでいない」と書いている印と、訳に必ず要る書き方
 _PENDING_EN = re.compile(r"\b(?:will|to sign|plans?|planned|planning|may|might|could|would|if|expected|expects?|likely|proposes?|proposed|considers?|considering|weighs?|weighing|seeks?|set to|aims?|threatens?|possible|poised)\b|['’]ll\b", re.I)
-_PENDING_JA = re.compile(r"へ(?:$|[、。\s」])|予定|方針|意向|計画|可能性|見通し|見込|なら|れば|たら|場合|検討|得る|恐れ|おそれ|だろう|かもしれ|目指|狙|提案|予想|予測|構え|考え|見方|求め|脅|警告|示唆|候補|する(?:$|[、。」と])|[うくすつぬむるぐぶ](?:$|と(?:述|表明|発言|語|し))|か$")
+_PENDING_JA = re.compile(r"へ(?:$|[、。\s」])|予定|方針|意向|計画|可能性|見通し|見込|なら|れば|たら|場合|検討|得る|恐れ|おそれ|だろう|かもしれ|目指|狙|提案|予想|予測|構え|考え|見方|求め|脅|警告|示唆|候補|する(?:$|[、。」と])|ない(?:$|[、。」と])|せず|観測|[うくすつぬむるぐぶ](?:$|と(?:述|表明|発言|語|し))|か$")
 
 
 # 肯定・否定の取り違え(2026-12-27 夕方: 「Forget the Magnificent Seven」を「忘れるな」と訳し、別のAIの照合も通ってトップの見出しになった)
@@ -72,6 +72,11 @@ def outlet(a):
 
 # 「物価・雇用」の欄に置いてよい記事(2026-12-27: 欧州のガス備蓄の話が入った)
 _JOBS = re.compile(r"inflation|\bprices?\b|\bCPI\b|\bPCE\b|\bPPI\b|\bjobs?\b|jobless|payroll|employ|\bwages?\b|labou?r|layoff|物価|インフレ|雇用|賃金|失業|求人|人手|春闘|値上げ", re.I)
+
+
+def _clean(t):
+    """見出しの後ろに付く媒体名(「 | ロイター」)を外す"""
+    return re.sub(r"\s*[|｜]\s*(?:ロイター|Reuters|ブルームバーグ|Bloomberg|日本経済新聞|日経電子版|NHK|BBC)[^|｜]{0,12}$", "", t)
 
 
 def _srcs(x, arts):
@@ -117,7 +122,7 @@ def title_of(srcs, arts, trans, used=()):
     if not order:
         return None, "", False
     n = order[0]
-    t = arts[n - 1].get("title") or ""
+    t = _clean(arts[n - 1].get("title") or "")
     return (n, t, False) if is_ja(t) or n not in trans else (n, trans[n], True)
 
 
@@ -218,7 +223,7 @@ def ground(econ, earts, major, marts, ask, numbers=None):
     q = str((econ.get("market_move") or {}).get("quote") or "") if econ.get("ok") else ""   # 値動きの理由の、記事の文
     want += [("S", q)] if q and not is_ja(q) else []
     ja = translate(want, ask, numbers)
-    show = lambda t: t if is_ja(t) else ja.get(t, t)
+    show = lambda t: _clean(t) if is_ja(t) else ja.get(t, t)
     gone = set()
     for x, pool, srcs, kind in items:
         us = good.get((id(pool), tuple(srcs))) or []

@@ -98,6 +98,10 @@ def check_text(text, feat, where, headline=False):
                 hit.update(syms)
             cl = re.sub(rx, "", cl)
         for s in sorted(hit):
+            # 「1日で-0.16%と小幅に反落」のように、1日の動きを数字つきで正しく書いた文は、向きが合えば通す(2026-12-29 正しい文を食い違いとした)
+            c1 = (feat.get(s) or {}).get("c1")
+            if c1 and (c1 > 0) == up and (re.search(r"小幅|わずか|小反", cl) or f"{abs(c1):.2f}%" in cl):
+                continue
             bad, notes = _contradicts(feat, [s], 1 if up else -1, hs)
             if bad:
                 out.append({"where": where, "claim": f"{NAME[s]}が{'上昇' if up else '下落'}", "text": cl.strip()[:60], "data": "、".join(notes)})

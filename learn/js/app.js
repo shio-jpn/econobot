@@ -2128,12 +2128,33 @@
       return x[0].split(/\s+/).indexOf(hex) >= 0;
     }).catch(function () { return false; });
   }
+  /* 登録がいつ・どう切れたかを、この端末に残す(2026-12-29: 数時間で2回続けて切れ、送る側からは理由が見えなかった)。宛先は書かない */
+  function pushLog(what) {
+    var L = []; try { L = JSON.parse(localStorage.getItem('kabu-dojo-push-log')) || []; } catch (e) { /* 初めて */ }
+    if (what && (!L.length || L[L.length - 1][1] !== what)) {
+      L.push([Date.now(), what]); L = L.slice(-12);
+      try { localStorage.setItem('kabu-dojo-push-log', JSON.stringify(L)); } catch (e) { /* 保存できない端末 */ }
+    }
+    return L;
+  }
+  function pushState(raw, st) {
+    if (!st.on) return pushLog().length ? '未登録(端末の記録が消えたか、通知を止めた)' : '';
+    if (window.Notification.permission !== 'granted') return '通知の許可が外れている';
+    if (!raw) return '許可はあるが、端末から登録が消えている';
+    if (st.ep && raw.endpoint !== st.ep) return '端末が別の宛先に変えた';
+    return PUSH.dead ? '端末には登録があるが、配信サービスが無効と答えた' : '有効';
+  }
+  function pushLogView() {
+    var L = pushLog(); if (!L.length) return '';
+    return '<details class="card"><summary>登録の記録</summary><ul>' + L.slice().reverse().map(function (x) {
+      return '<li>' + esc(new Date(x[0]).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })) + ' ' + esc(x[1]) + '</li>'; }).join('') + '</ul></details>';
+  }
   function pushCheck() {
     if (!pushEnv().ok) return Promise.resolve();
     return navigator.serviceWorker.getRegistration().then(function (r) { return r ? r.pushManager.getSubscription() : null; }).then(function (s) {
       var st = pushStore();
       PUSH.sub = s && (!st.ep || st.ep === s.endpoint) ? s : null;   // 端末が宛先を変えていたら、前のコードでは届かない
-      return pushDead().then(function (d) { PUSH.dead = d; return caches.open('kabutore-push'); }).then(function (c) { return c.match('push-last'); }).then(function (r) { return r ? r.json() : null; }).then(pushGot);
+      return pushDead().then(function (d) { PUSH.dead = d; pushLog(pushState(s, st)); return caches.open('kabutore-push'); }).then(function (c) { return c.match('push-last'); }).then(function (r) { return r ? r.json() : null; }).then(pushGot);
     }).catch(function () {}).then(function () { var first = !PUSH.ready; PUSH.ready = true; if (first || curName === 'notify') pushDraw(); });
   }
   /* 許可 → 鍵を作る → 宛先を作る。許可を聞くのは押した直後でないと iPhone が断るので、必ず最初に行う */
@@ -2180,7 +2201,7 @@
     if (v.ios && !v.app) return h + sec('ホーム画面のアプリで開いてください', '<p>iPhone・iPad では、ホーム画面に追加したアプリだけが通知を受け取れます。</p><ol><li>Safari の共有ボタンを押す</li><li>「ホーム画面に追加」を選ぶ</li><li>ホーム画面の「stocks」を開き、メニューの「通知」へ</li></ol>');
     if (!v.ok) return h + sec('この端末では使えません', '<p>' + (v.ios ? 'iOS 16.4 以上で使えます。「設定」→「一般」→「ソフトウェアアップデート」を確かめてください。' : 'このブラウザは通知に対応していません。Chrome で開いてください。') + '</p>');
     if (!PUSH.ready) return h + '<p class="sub">確かめています…</p>';
-    if (window.Notification.permission === 'denied') return h + sec('通知が許可されていません', '<p>' + (v.ios ? '端末の「設定」→「通知」→「stocks」で「通知を許可」を入れてから' : v.android ? 'Chrome でこのアプリを開き、アドレスの左の印 →「権限」→「通知」を許可にしてから(「設定」→「アプリ」→「Chrome」の「通知」も入れてください)' : 'ブラウザの設定で、このサイトの通知を許可してから') + '、この画面を開き直してください。</p>');
+    if (window.Notification.permission === 'denied') return h + sec('通知が許可されていません', '<p>' + (v.ios ? '端末の「設定」→「通知」→「stocks」で「通知を許可」を入れてから' : v.android ? 'Chrome でこのアプリを開き、アドレスの左の印 →「権限」→「通知」を許可にしてから(「設定」→「アプリ」→「Chrome」の「通知」も入れてください)' : 'ブラウザの設定で、このサイトの通知を許可してから') + '、この画面を開き直してください。</p>') + pushLogView();
     if (PUSH.sub && s.code && !PUSH.dead) {
       var repo = pushRepo(), url = repo + (s.again ? '' : '/new');
       return h + sec('あと1回の貼り付けで完了です', '<ol><li>登録コードをコピーする<div class="actions"><button type="button" class="btn" data-push="copy">登録コードをコピー</button></div></li>' +
@@ -2189,14 +2210,17 @@
         '<p class="sub">コードは、この端末に通知を送るための鍵です。GitHub のこの欄以外(チャットやメモ)には貼らないでください。2台目の端末は Name を PUSH_KEY_2、3台目は PUSH_KEY_3 にします。</p>') +
         sec('届くか確かめる', '<p>貼り付けた後の、次の更新(8:00か17:30)で届きます。届くと、この画面が「届いています」に変わります。</p>' + (v.android ? '<p class="sub">届くのが遅い時は、端末の「設定」→「アプリ」→「Chrome」→「バッテリー」を「制限なし」にしてください。</p>' : '') + pushBtns());
     }
-    if (PUSH.sub && s.on && !PUSH.dead) return h + sec(s.last ? '届いています' : '登録済みです', (s.last ? '<p>最後の通知: <b>' + esc(s.last.title) + '</b></p><p class="sub">' + esc(new Date(s.last.got).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })) + ' に受信</p>' : '') + pushBtns());
-    return h + sec(s.on ? '登録し直してください' : '通知を受け取る', '<p>' + (s.on ? '通知の登録が切れました。下のボタンを押し、出てきたコードを GitHub に貼ると、また届きます。' : 'ボタンを押すと、端末が通知の許可を聞きます。') + '</p><div class="actions"><button type="button" class="btn" data-push="start"' + (PUSH.busy ? ' disabled' : '') + '>' + (s.on ? '登録し直す' : '通知を許可する') + '</button></div>');
+    if (PUSH.sub && s.on && !PUSH.dead) return h + sec(s.last ? '届いています' : '登録済みです', (s.last ? '<p>最後の通知: <b>' + esc(s.last.title) + '</b></p><p class="sub">' + esc(new Date(s.last.got).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })) + ' に受信</p>' : '') + pushBtns()) + pushLogView();
+    return h + sec(s.on ? '登録し直してください' : '通知を受け取る', '<p>' + (s.on ? '通知の登録が切れました。下のボタンを押し、出てきたコードを GitHub に貼ると、また届きます。' : 'ボタンを押すと、端末が通知の許可を聞きます。') + '</p><div class="actions"><button type="button" class="btn" data-push="start"' + (PUSH.busy ? ' disabled' : '') + '>' + (s.on ? '登録し直す' : '通知を許可する') + '</button></div>') + pushLogView();
   }
   function pushBtns() { return '<div class="actions"><button type="button" class="btn ghost" data-push="show">この端末で見本を出す</button><button type="button" class="btn ghost" data-push="start">登録し直す</button><button type="button" class="btn ghost" data-push="stop">通知を止める</button></div>'; }
   function pushClick(b) {
     var k = b.dataset.push;
-    if (k === 'start') { b.disabled = true; pushStart(); }
-    else if (k === 'stop') pushStop();
+    if (k === 'start') {
+      if (PUSH.sub && !PUSH.dead && pushStore().on && !window.confirm('いまの登録は有効です。登録し直すと、GitHub に新しいコードを貼るまで通知が届かなくなります。続けますか?')) return;
+      b.disabled = true; pushLog('「登録」を押した'); pushStart();
+    }
+    else if (k === 'stop') { pushLog('「通知を止める」を押した'); pushStop(); }
     else if (k === 'show') navigator.serviceWorker.ready.then(function (r) { return r.showNotification('(見本)ここにトップニュースの見出しが出ます', { body: '(見本)ここにトップニュースの見出しが出ます\n日経平均や S&P 500 の動きと、理由の要約が続きます。', icon: 'icon-192.png', badge: 'badge.png', tag: 'kabutore-sample', data: { url: '#notify' } }); }).catch(function () { b.textContent = '出せませんでした'; });
     else if (k === 'copy') {
       var code = pushStore().code || '', done = function (ok) { b.textContent = ok ? 'コピーしました' : 'コピーできませんでした'; };

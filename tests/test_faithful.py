@@ -102,6 +102,12 @@ class GroundTest(unittest.TestCase):
         arts = [{"title": "Forget the Magnificent Seven", "source": "WSJ"}, {"title": "中国の証券業界、株価の支援を提案", "source": "Reuters"}]
         self.assertEqual(F.lead({"ok": True, "key_points": [{"sources": [1]}, {"sources": [2]}]}, arts)["source"], "Reuters")
 
+    def test_will_not_sign_and_outlet_suffix(self):
+        en = {"Trump says he will not sign the bill": "トランプ氏、法案に署名しないと表明"}
+        self.assertEqual(F.translate([("H", t) for t in en], Desk(ja=en)), en)
+        arts = [{"title": "法案「署名しない」とトランプ氏 | ロイター", "source": "Reuters"}]
+        self.assertEqual(F.lead({"ok": True, "key_points": [{"sources": [1]}]}, arts)["title"], "法案「署名しない」とトランプ氏")
+
     def test_gas_story_is_not_jobs(self):
         e = {"ok": True, "key_points": [], "sections": {"jobs": [{"title": "a", "text": "", "sources": [1]}, {"title": "b", "text": "", "sources": [2]}]}}
         arts = [{"title": "EUのガス備蓄の減少が鈍る", "source": "Bloomberg"}, {"title": "東京の物価は3.1%上昇", "source": "NHK"}]
