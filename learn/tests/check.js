@@ -227,7 +227,10 @@ ok('通知: 受け取ったら必ず表示し、秘密の鍵はこの端末と G
   assert(sw.indexOf("badge: 'badge.png'") > 0 && bd[25] === 6, 'Android の小さいアイコンは透明つき(透明が無いと白い四角になる)');
   assert(src.indexOf('userVisibleOnly: true') > 0 && src.indexOf("case 'notify'") > 0);
   var part = src.slice(src.indexOf("var PKEY = "), src.indexOf('function newDrill('));
-  assert(!/fetch\(|XMLHttpRequest|sendBeacon/.test(part));
+  // 許すのは、登録切れの記録を自分のサイトから読む1行だけ(何も送らない)。それ以外の通信は、今までどおり認めない
+  var read = "fetch('../state/push_told.txt?t=' + Date.now(), { cache: 'no-store' })";
+  assert(part.split(read).length === 2, '登録切れの記録を読む');
+  assert(!/fetch\(|XMLHttpRequest|sendBeacon/.test(part.replace(read, '')));
 });
 ok('部品のURLの指紋が中身と合っている(合わないと古い部品が出る。直し方: node learn/tools/stamp.js)', function () {
   assert(require('../tools/stamp.js')(html) === html, 'node learn/tools/stamp.js を実行する');
