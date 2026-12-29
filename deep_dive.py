@@ -2105,6 +2105,9 @@ def scrub(text, allowed, dropped):
         if V.cut_conflict(s):
             dropped.append(f"利上げの局面と食い違う: {s.strip()[:40]}")
             continue
+        if V.unfounded(s):
+            dropped.append(f"記事に裏付けが無い理由: {s.strip()[:40]}")
+            continue
         if rule_conflict(s):
             dropped.append(f"規則の判定と食い違う: {s.strip()[:40]}")
             continue
@@ -2420,6 +2423,9 @@ def run_ai(feat, sigs, rules, macro, out, contrib=None, movers=None, saved_news=
         result["attribution"] = att
     if chief is not None:
         result["chief"] = clean_chief(chief, allowed, known, dropped)
+        if not result["chief"]["headline"]:   # 見出しが照合で落ちた時は、値動きをそのまま見出しにする
+            result["chief"]["headline"] = "・".join(f"{n} {feat[s]['c1']:+.2f}%" for s, n in (("SPY", "S&P 500"), ("^N225", "日経平均"))
+                                                    if isinstance((feat.get(s) or {}).get("c1"), (int, float)))
         result["chief"]["playbook"]["rule"] = list(RULE_LINES)   # 規則の判定はプログラムの文をそのまま出す
         result["empty"] = empty_parts(result["chief"])            # 主因・根本の原因の段が空の所(確認用)
         try:   # 最終版をもう一度照らし、主因ごとに裏付けの度合いを付ける

@@ -17,8 +17,8 @@ import re
 RULES = [
     ("金利上昇", r"(?:長期)?(?:金利|利回り)(?:が|は)?(?:急|大幅に|一段と)?上昇|(?:金利|利回り)の(?:急)?上昇", ["^TNX", "^FVX", "^IRX"], 1),
     ("金利低下", r"(?:長期)?(?:金利|利回り)(?:が|は)?(?:急|大幅に|一段と)?(?:低下|下落)|(?:金利|利回り)の(?:急)?(?:低下|下落)", ["^TNX", "^FVX", "^IRX"], -1),
-    ("円安", r"(?<!円高・)円安(?!.{0,3}(?:一服|が止ま|の修正|是正|巻き戻))", ["JPY=X"], 1),
-    ("円高", r"(?<!円安・)円高(?!.{0,3}(?:一服|が止ま))", ["JPY=X"], -1),
+    ("円安", r"(?<![\d万千百])(?<!円高・)円安(?!.{0,3}(?:一服|が止ま|の修正|是正|巻き戻))", ["JPY=X"], 1),
+    ("円高", r"(?<![\d万千百])(?<!円安・)円高(?!.{0,3}(?:一服|が止ま))", ["JPY=X"], -1),
     ("原油高", r"原油(?:価格)?(?:が|は|の)?(?:高|上昇|急騰|急伸)", ["CL=F"], 1),
     ("原油安", r"原油(?:価格)?(?:が|は|の)?(?:安|下落|急落)", ["CL=F"], -1),
     ("ドル高", r"(?<!円安・)ドル高", ["DX-Y.NYB"], 1),
@@ -246,6 +246,9 @@ def set_context(feat, policy, today):
     """その日の政策金利(econobot.policy_rate_info)と値動きを覚える"""
     POLICY.clear()
     STREAK.clear()
+    CHINA.clear()
+    if isinstance((feat.get("000001.SS") or {}).get("c1"), (int, float)):
+        CHINA["c1"] = feat["000001.SS"]["c1"]
     if policy and policy.get("changed") and policy.get("delta"):
         from datetime import date
         d = date.fromisoformat(str(policy["changed"])[:10])
@@ -278,8 +281,26 @@ def cut_conflict(sentence):
     return bool(m) and not _CUT_OK.search(sentence[m.end():m.end() + 24]) and not re.search(r"もし|仮に|日銀|日本銀行", sentence[:m.start()])
 
 
+# 2026-12-30: 鉄鋼・非鉄の+4.39%と日経平均の上昇を「中国の需要回復期待」「資材の買い集め報道」で説明したが、
+# 元の記事は大豆の輸入の話で、上海株も+0.25%しか動いていなかった。裏付けの記事が無い時は書かせない
+CHINA = {}        # {"c1": 上海総合の1日の騰落率}
+_CN_CLAIM = re.compile(r"中国[^。、]{0,12}(?:需要|景気|経済)(?!指標|対策)[^。、]{0,8}(?:回復(?!状況|ペース|の持続)|期待|改善|意識)|中国[^。、]{0,14}買い集め|鉄鋼[^。、]{0,8}中国景気")
+_CN_NEWS = re.compile(r"需要|景気|刺激策|景況|demand|stimulus|recover|econom|\bPMI\b|factory|growth", re.I)
+_CN_FARM = re.compile(r"大豆|穀物|soybean|grain|corn\b|wheat", re.I)
+_SH_CAUSE = re.compile(r"上海[^。]{0,12}(?:反発|上昇|続伸)[^。]{0,24}(?:受け|背景|きっかけ|後押し|追い風|波及|誘っ|伝わ)")
+
+
+def unfounded(sentence):
+    """今回の記事に裏付けの無い「中国の需要・景気の期待」や、ほとんど動いていない上海株を理由に書いた文か"""
+    t = sentence or ""
+    if _SH_CAUSE.search(t) and abs(CHINA.get("c1", 9)) < 0.5:
+        return True
+    return bool(BODIES and _CN_CLAIM.search(t)) and not any(
+        re.search(r"中国|\bChin(?:a|ese)\b|Beijing", b) and _CN_NEWS.search(b) and not _CN_FARM.search(b) for b in BODIES)
+
+
 def check_policy(chief):
-    """チーフの案の、政策金利の向きと合わない記述(改訂に渡す)"""
+    """チーフの案の、政策金利の向きと合わない記述と、裏付けの無い理由(改訂に渡す)"""
     c = chief if isinstance(chief, dict) else {}
     rows = [("見出し", c.get("headline"))]
     for m, nm in (("us", "米国"), ("jp", "日本")):
@@ -294,6 +315,10 @@ def check_policy(chief):
         if bad:
             out.append({"where": where, "claim": "利下げ期待が株高の理由", "text": bad.strip()[:60],
                         "data": f"FRBの最後の変更は{POLICY['date']}の利上げで、米国債の利回りも下がっていない"})
+        bad = next((s for s in re.split(r"。", t or "") if unfounded(s)), None)
+        if bad:
+            out.append({"where": where, "claim": "中国の需要や上海株が理由", "text": bad.strip()[:60],
+                        "data": f"それを書いた記事が無い。上海総合は1日 {CHINA.get('c1', 0):+.2f}%。理由が分からない業種は「報道で確認できない」と書く"})
     return out
 
 
