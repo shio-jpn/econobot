@@ -258,6 +258,8 @@ def ground(econ, earts, major, marts, ask, numbers=None):
         econ["lead"] = ld
         if ld:
             econ["headline"] = ld["title"]
+            if not any(ld["n"] in _srcs(k, earts) for k in econ["key_points"]):   # トップの出来事は、要点にも必ず入れる
+                econ["key_points"].insert(0, {"text": ld["title"], "detail": None, "why": None, "sources": [ld["n"]], "from": ld["n"], "ja": ld["translated"]})
     if major.get("ok"):
         major["items"] = keep(major.get("items"))
     print(f"  報道との照合: 原文 {len(units)}行のうち {sum(len(v) for v in good.values())}行が一致・訳 {len(ja)}件・外した話題 {len(gone)}件")
@@ -272,15 +274,16 @@ def lead(econ, arts):
     items = (list(econ.get("key_points") or []) + [x for v in (econ.get("sections") or {}).values() for x in v]) if econ.get("ok") else []
     groups = [s for s in (_srcs(x, arts) for x in items) if s]
     many = lambda s: len({outlet(arts[n - 1]) for n in s})
-    pick = next((s for s in groups if many(s) >= 2), None)
+    import news_rank
+    jp = news_rank.tokyo_close(arts) if econ.get("ok") else None   # 夕方は、その日の日本の相場の結果を先に(2026-12-29)
+    pick = ([jp] + [n for s in groups if jp in s for n in s if n != jp]) if jp else next((s for s in groups if many(s) >= 2), None)
     if not pick:
         key = [i for i, a in enumerate(arts, 1) if a.get("key") and (a.get("coverage") or 1) >= 2]
-        import news_rank
         plain = [s for s in groups if not news_rank.is_soft(arts[s[0] - 1])]   # 見方・振り返りの記事より、出来事の記事を先に
         pick = [max(key, key=lambda i: (arts[i - 1].get("coverage") or 1, -i))] if key else ((plain or groups or [None])[0])
     if not pick:
         return None
-    n, t, tr = title_of(pick, arts, trans)
+    n, t, tr = title_of([jp] if jp else pick, arts, trans)
     a = arts[n - 1]
     return {"title": t, "n": n, "source": a.get("source") or "", "url": a.get("url") or "", "translated": tr,
             "outlets": max(many(pick), a.get("coverage") or 1)}

@@ -271,7 +271,8 @@ def notify(slot, get, put=None, alert=None, now=None, force=False, test=False, e
             try:
                 print(f"🔔 {name}: 送った({host} HTTP {sender(t, msg)}) {m['title']}")
                 n += 1
-            except Gone:
+            except Gone as e:
+                print(f"🔔 {name}: 配信サービスが無効と答えた({host} {e})")   # 404 と 410 で原因の手がかりが違う(2026-12-29)
                 alert(stage="アプリの通知", error=f"{name} の端末の登録が切れています。アプリの「通知」で登録し直してください(通知をやめた場合は、GitHub の {name} を消すとこの知らせも止まります)", key=t["e"])
             except Exception as e:
                 alert(stage="アプリの通知", error=f"{name} に送れませんでした: {type(e).__name__} {e}")

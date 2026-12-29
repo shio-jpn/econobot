@@ -108,6 +108,12 @@ class GroundTest(unittest.TestCase):
         arts = [{"title": "法案「署名しない」とトランプ氏 | ロイター", "source": "Reuters"}]
         self.assertEqual(F.lead({"ok": True, "key_points": [{"sources": [1]}]}, arts)["title"], "法案「署名しない」とトランプ氏")
 
+    def test_evening_lead_is_the_tokyo_close(self):
+        arts = [{"title": "半導体の規制法案が成立へ", "source": "Reuters", "publishedAt": "2026-12-29T07:00:00Z"}, {"title": "規制法案、成立へ", "source": "NHK", "publishedAt": "2026-12-29T07:00:00Z"},
+                {"title": "東証大引け 日経平均は3日ぶり反発", "source": "日本経済新聞", "publishedAt": "2026-12-29T06:54:00Z"}]
+        e = F.ground({"ok": True, "key_points": [{"text": "x", "sources": [1, 2]}], "sections": {}}, arts, {}, [], Desk())[0]
+        self.assertEqual((e["lead"]["title"], e["key_points"][0]["sources"], len(e["key_points"])), ("東証大引け 日経平均は3日ぶり反発", [3], 2))
+
     def test_gas_story_is_not_jobs(self):
         e = {"ok": True, "key_points": [], "sections": {"jobs": [{"title": "a", "text": "", "sources": [1]}, {"title": "b", "text": "", "sources": [2]}]}}
         arts = [{"title": "EUのガス備蓄の減少が鈍る", "source": "Bloomberg"}, {"title": "東京の物価は3.1%上昇", "source": "NHK"}]
