@@ -328,6 +328,24 @@ class EconobotNewsTest(unittest.TestCase):
         arts = [{"title": x, "source": "WSJ", "url": x, "publishedAt": "2026-12-27T16:24:00Z", "description": ""} for x in ("U.S. Stocks Fall as AI, War Worries Return", "Fed raises rates by a quarter point")]
         self.assertEqual([a["title"] for a in eb.rank_econ(arts, t)], ["Fed raises rates by a quarter point"])
 
+    def test_old_us_futures_story_is_dropped(self):
+        """2026-12-29 夕方: 前日20:23の「米株先物下落」がトップになった"""
+        import news_rank as R
+        now = "2026-12-29T08:12:00Z"
+        for t, at, old in (("米株先物下落、キューバ攻撃と半導体の対中輸出規制でリスク回避", "2026-12-28T11:23:00Z", True),
+                           ("US Stock Futures Drop as China Curbs, Cuba Strike Hit Sentiment", "2026-12-28T21:10:00Z", True),
+                           ("US Stock Futures Drop After Cuba Strike", "2026-12-29T04:00:00Z", False),
+                           ("東証大引け 日経平均は3日ぶり反発 米キューバ攻撃も先物買い", "2026-12-28T06:54:00Z", False),
+                           ("Natural Gas Futures Fall", "2026-12-28T11:23:00Z", False)):
+            self.assertEqual(R.old_futures({"title": t, "publishedAt": at}, now), old, t)
+
+    def test_tokyo_close_only_in_the_evening(self):
+        import news_rank as R
+        arts = [{"title": "東証14時 日経平均は引き続き高い", "publishedAt": "2026-12-29T05:10:00Z"}, {"title": "日経平均は3日ぶりに反発", "publishedAt": "2026-12-29T07:11:00Z"},
+                {"title": "東証大引け 日経平均は3日ぶり反発", "publishedAt": "2026-12-29T06:54:00Z"}, {"title": "Trump", "publishedAt": "2026-12-29T08:12:00Z"}]
+        self.assertEqual(R.tokyo_close(arts), 3)
+        self.assertIsNone(R.tokyo_close(arts + [{"title": "Dow", "publishedAt": "2026-12-29T22:00:00Z"}]))   # 翌朝
+
     def test_year_end_features_are_soft(self):
         import news_rank as R
         for x in ("12 Defining Market Trades of 2026: Iran War Bets", "Fed Minutes, Housing Data, and More to Watch This Week", "Will Santa skip town for the 4th year in a row?"):

@@ -567,6 +567,42 @@ def old_preview(a, newest):
         return False
 
 
+_US_FUT = re.compile(r"\b(?:stock|equity|index|nasdaq|dow|s&p(?: 500)?|wall st(?:reet)?)(?:[- ]index)? futures\b|米(?:国)?株(?:価)?(?:指数)?先物|\bwall st(?:reet)? set for\b", re.IGNORECASE)
+_JST = timezone(timedelta(hours=9))
+
+
+def old_futures(a, newest):
+    """米国の取引が始まる前の、先物の値動きの記事か(その後に取引が終わると、今の情報ではない)。
+    先物の記事は、日本時間8時から22時30分に出て、出てから10時間以内のものだけを使う。
+    2026-12-29 の夕方: 前日20:23の「米株先物下落」がトップと通知の見出しになった(その日の日経平均は +1.35%)"""
+    if not _US_FUT.search(str(a.get("title") or "")):
+        return False
+    p = lambda x: datetime.fromisoformat(str(x).replace("Z", "+00:00"))   # noqa: E731
+    try:
+        t, n = p(a.get("publishedAt")), p(newest)
+        j = t.astimezone(_JST)
+        return not (8 <= j.hour + j.minute / 60 < 22.5) or n - t > timedelta(hours=10)
+    except (ValueError, TypeError):
+        return False
+
+
+def tokyo_close(arts):
+    """今日の東京の大引けを伝える記事の番号(1から)。出てから4時間以内のもの。無ければ None(朝・休みの日)"""
+    p = lambda x: datetime.fromisoformat(str(x).replace("Z", "+00:00"))   # noqa: E731
+    ts = []
+    for i, a in enumerate(arts, 1):
+        try:
+            ts.append((i, a, p(a.get("publishedAt"))))
+        except (ValueError, TypeError):
+            continue
+    if not ts:
+        return None
+    new = max(t for _, _, t in ts)
+    hit = [(i, a) for i, a, t in ts if new - t <= timedelta(hours=4) and t.astimezone(_JST).hour in (15, 16, 17, 18)
+           and re.search(r"大引け|日経平均.{0,20}(?:続伸|続落|反発|反落|上昇|下落|高値|安値|割れ)", str(a.get("title") or "")) and not re.search(r"寄り|前引け|後場|\d時", str(a.get("title") or ""))]
+    return min(hit, key=lambda x: "大引け" not in x[1]["title"])[0] if hit else None
+
+
 def dedupe_near(arts):
     """ほぼ同じ見出しは1本にする(点の高い方を残すため、呼ぶ前に並べておく)"""
     out, toks = [], []
@@ -610,7 +646,7 @@ def coverage(arts, common=None):
 def rank(arts, targets=None):
     """雑音を外し、ほぼ同じ記事を1本にし、重要度の高い順に並べる。各記事に score・coverage・hits を付ける"""
     newest = max((str(a.get("publishedAt") or "") for a in arts), default="")
-    arts = [a for a in arts if a.get("title") and not is_noise(a) and not old_preview(a, newest)]
+    arts = [a for a in arts if a.get("title") and not is_noise(a) and not old_preview(a, newest) and not old_futures(a, newest)]
     common = [n for t in targets or [] for n in t.get("names") or []]   # 動いた銘柄の名前は、別々の出来事でも共有するため除く
     cov = coverage(arts, common)
     scored = []
