@@ -251,8 +251,9 @@ def _mark_of(x):
     return hashlib.sha256(x.encode("utf-8")).hexdigest()[:16]
 
 
-def notify(slot, get, put=None, alert=None, now=None, force=False, test=False, env=None, sender=send, wait=wait_public, last=None):
-    """通知を送る。戻り値: 届け先の数。失敗しても例外を出さない"""
+def notify(slot, get, put=None, alert=None, now=None, force=False, test=False, env=None, sender=send, wait=wait_public, last=None, slack=None):
+    """通知を送る。戻り値: 届け先の数。失敗しても例外を出さない
+    slack: 夕方、どの端末にも送れなかった時に、同じ内容を届ける先(朝は8:00の投稿が Slack に出るので要らない)"""
     now = now or datetime.now(JST)
     alert = alert or (lambda stage, error: print(f"  [WARN] {stage}: {error}"))
     told, new, raw_alert = set(), [], alert
@@ -284,7 +285,7 @@ def notify(slot, get, put=None, alert=None, now=None, force=False, test=False, e
         if len(live) < len(ts):
             print(f"🔔 登録の切れた端末 {len(ts) - len(live)}台には送らない(登録し直すと、また送る)")
         ts = live
-        if not ts:
+        if not ts and (test or not slack or slot != "evening"):
             return 0
         mark = f"{now:%Y-%m-%d} {slot}"
         if not test and not force:
@@ -327,8 +328,16 @@ def notify(slot, get, put=None, alert=None, now=None, force=False, test=False, e
                 alert(stage="アプリの通知", error=f"{name} の端末の登録が切れています。アプリの「通知」で登録し直してください(通知をやめた場合は、GitHub の {name} を消すとこの知らせも止まります)", key=t["e"])
             except Exception as e:
                 alert(stage="アプリの通知", error=f"{name} に送れませんでした: {type(e).__name__} {e}")
-        if n and put and not test:
-            _put_retry(put, STATE_PATH, f"{mark} {now:%H:%M} JST {n}台\n".encode("utf-8"), f"econobot: {mark} の通知を記録")
+        by = f"{n}台"
+        if not n and slack and slot == "evening" and not test:
+            try:
+                slack("\n".join([f":bell: *{m['title']}*", m["body"], "(アプリの通知の登録が切れているため、Slack に送りました)"]))
+                print(f"🔔 端末に送れないため、Slack に送った {m['title']}")
+                by = "Slack"
+            except Exception as e:
+                print(f"  [WARN] Slack にも送れない({type(e).__name__})")
+        if (n or by == "Slack") and put and not test:
+            _put_retry(put, STATE_PATH, f"{mark} {now:%H:%M} JST {by}\n".encode("utf-8"), f"econobot: {mark} の通知を記録")
         return n
     except Exception as e:
         try:
@@ -413,7 +422,7 @@ def main():
         import econobot as eb
         slot = sys.argv[sys.argv.index("--slot") + 1:][:1]
         slot = slot[0] if slot and slot[0] in DUE else slot_of(datetime.now(JST))
-        run_slot(slot, eb._gh_get_file, eb._gh_put_file, eb.notify_failure)
+        run_slot(slot, eb._gh_get_file, eb._gh_put_file, eb.notify_failure, slack=eb.slack_note)
         return
 
     def get(path):

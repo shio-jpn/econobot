@@ -261,6 +261,19 @@ class OnTimeTest(unittest.TestCase):
         self.assertEqual((n, len(sent), len(puts), alerts), (1, 1, 1, []))      # 書き込みの衝突で送り直さない・失敗と知らせない
         self.assertEqual(self.go("morning", self.at(13, 0), self.at(7, 26))[1], [])   # 締め切りの後は送らない
 
+    def test_evening_goes_to_slack_when_the_phone_is_dead(self):
+        """12/30: 届いた10分後に登録が無効(410)になった。夕方は同じ見出しを Slack に送る。登録し直すまで毎回"""
+        told = (P._mark_of(SUB["e"]) + "\n").encode()
+        ev = dict(NEWS, updated="2026-12-25T17:16+09:00")
+        for tl, sender in ((told, None), (None, lambda t, m: (_ for _ in ()).throw(P.Gone("HTTP 410")))):
+            files, out, puts = {P.NEWS_PATH: json.dumps(ev).encode(), P.TOLD_PATH: tl}, [], []
+            with redirect_stdout(io.StringIO()):
+                P.notify("evening", lambda p: (None, files.get(p) or (b"{}" if p == P.ANALYSIS_PATH else None)), lambda *x: puts.append(x), lambda stage, error: None, now=EVE,
+                         env={"PUSH_KEY": CODE}, sender=sender or (lambda t, m: self.fail("切れた宛先に送った")), wait=lambda *a, **k: True, slack=out.append)
+            self.assertEqual(len(out), 1)
+            self.assertIn("トランプ氏は法案署名へ", out[0])
+            self.assertIn("Slack", puts[0][1].decode())
+
     def test_morning_moves_without_new_analysis(self):
         """8:00の時点で分析は前の夕方のもの。米国はニュースの数値、日経平均は日付つきの前日の値"""
         nw = dict(NEWS, market={"today": {"trade_date": "2026-12-25", "sp_text": "−0.34%"}})

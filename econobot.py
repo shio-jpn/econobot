@@ -3486,6 +3486,11 @@ def post_to_slack(page_url, econ, major, major_articles):
 # ========================================
 # メイン
 # ========================================
+def slack_note(text):
+    """Slack に短い文を1件送る(アプリの通知が使えない夕方の代わり)"""
+    _post_json(SLACK_WEBHOOK_URL, {"text": text})
+
+
 def notify_failure(stage, error):
     """途中で失敗した場合、サイレントに落ちずSlackにも異常を知らせる"""
     print(f"  [知らせ] {stage}: {error}")   # Slackだけだと、後から原因を追えない(2026-12-27 通知の登録切れ)
@@ -4056,7 +4061,7 @@ def push_top(slot, force=False):
         if not force and _now_jst() < push.due_at(slot, _now_jst()) + timedelta(minutes=push.BACKUP_MIN):
             print("🔔 通知は、通知の係(notify.yml)が時刻ちょうどに送る")
             return
-        push.notify(slot, _gh_get_file, _gh_put_file, notify_failure, now=_now_jst(), force=force)
+        push.notify(slot, _gh_get_file, _gh_put_file, notify_failure, now=_now_jst(), force=force, slack=slack_note)
     except Exception as e:
         print(f"  [WARN] 通知に失敗: {type(e).__name__}: {e}")
 
