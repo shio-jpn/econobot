@@ -113,6 +113,7 @@ class GroundTest(unittest.TestCase):
                 {"title": "東証大引け 日経平均は3日ぶり反発", "source": "日本経済新聞", "publishedAt": "2026-12-29T06:54:00Z"}]
         e = F.ground({"ok": True, "key_points": [{"text": "x", "sources": [1, 2]}], "sections": {}}, arts, {}, [], Desk())[0]
         self.assertEqual((e["lead"]["title"], e["key_points"][0]["sources"], len(e["key_points"])), ("東証大引け 日経平均は3日ぶり反発", [3], 2))
+        self.assertIn(e["key_points"][0]["category"], eb.KEY_CATEGORIES)
 
     def test_gas_story_is_not_jobs(self):
         e = {"ok": True, "key_points": [], "sections": {"jobs": [{"title": "a", "text": "", "sources": [1]}, {"title": "b", "text": "", "sources": [2]}]}}

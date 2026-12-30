@@ -246,6 +246,25 @@ class TestEconobot(unittest.TestCase):
                 continue  # 元記事へのリンク(読み込みではない)
             self.assertTrue(u.startswith(("https://fonts.googleapis.com", "https://fonts.gstatic.com")), u)
 
+    def test_lead_added_by_the_check_still_makes_a_page(self):
+        """2026-12-30 夕方: 照合が足した要点に分類が無く、ページの作成が止まり、ニュースも通知も出なかった"""
+        import faithful
+        econ, major, _ = render(json.dumps(ECON_JSON, ensure_ascii=False), json.dumps(MAJOR_JSON, ensure_ascii=False))
+        arts = list(ECON) + [{"title": "東証大引け 日経平均が続伸", "source": "日本経済新聞", "url": "https://example.com/n", "publishedAt": max(a["publishedAt"] for a in ECON)[:10] + "T07:08:00Z"}]
+        with mock.patch("news_rank.tokyo_close", return_value=len(arts)):
+            faithful.ground(econ, arts, major, MAJOR, lambda *a, **k: None, eb._ja_numbers)
+        self.assertEqual(econ["key_points"][0]["text"], "東証大引け 日経平均が続伸")
+        self.assertIn("東証大引け 日経平均が続伸", eb.generate_html(econ, arts, major, MAJOR, now=NOW))
+
+    def test_page_failure_does_not_stop_the_news(self):
+        with mock.patch.object(eb, "NEWS_API_KEY", "k"), mock.patch.object(eb, "notify_failure") as told, \
+             mock.patch.object(eb, "generate_html", side_effect=KeyError("category")), \
+             mock.patch.object(eb.urllib.request, "urlopen", side_effect=TimeoutError("x")):
+            out = eb.build_outputs(now=NOW)
+        self.assertIsNone(out["html"])
+        self.assertIn("econ_articles", out)
+        told.assert_called_once()
+
     def test_none_strings(self):
         econ, major, page = render(json.dumps(NONE_JSON, ensure_ascii=False), "")
         self.assertTrue(econ["ok"])

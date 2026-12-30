@@ -2706,7 +2706,7 @@ def generate_html(econ, econ_articles, major, major_articles, now=None):
             lis += f"""
         <li class="kp">
           <span class="kp-num" aria-hidden="true">{i}</span>
-          <div class="kp-body"><span class="tag">{_esc(k['category'])}</span><span class="kp-text">{_esc(k['text'])}</span>{_src_links(k['sources'], econ_articles)}{why}<span class="kp-date">{_esc(rd)}</span></div>
+          <div class="kp-body"><span class="tag">{_esc(k.get('category') or 'その他')}</span><span class="kp-text">{_esc(k['text'])}</span>{_src_links(k['sources'], econ_articles)}{why}<span class="kp-date">{_esc(rd)}</span></div>
         </li>"""
         kp_html = f"""
     <section class="block" aria-labelledby="h-kp">
@@ -3578,7 +3578,11 @@ def build_outputs(now=None, econ_summarizer=None, major_summarizer=None, checker
     econ["news_date"] = news_date_of(econ, econ_articles, major, major_articles)
 
     print("🎨 HTMLページ生成中...")
-    page_html = generate_html(econ, econ_articles, major, major_articles, now=now)
+    try:   # 予備のページが作れなくても、アプリのニュースと通知は止めない(2026-12-30 夕方: ここの失敗で、ニュースも通知も出なかった)
+        page_html = generate_html(econ, econ_articles, major, major_articles, now=now)
+    except Exception as e:
+        page_html = None
+        notify_failure("予備のページの作成(アプリのニュースは続ける)", f"{type(e).__name__}: {e}")
     return {"html": page_html, "econ": econ, "major": major, "market": market,
             "econ_articles": econ_articles, "major_articles": major_articles, "ai_errors": ai_errors}
 
@@ -4112,7 +4116,8 @@ def main():
                 print(f"✅ 待つ間に{today}の分が投稿されたため、公開も投稿もせずに終わる")
                 return
         out = build_outputs()
-        out["html"] = out["html"].replace("<body>", f"<body>\n<!-- 起動: {trigger} JST {started:%Y-%m-%d %H:%M} -->", 1)
+        if out["html"]:
+            out["html"] = out["html"].replace("<body>", f"<body>\n<!-- 起動: {trigger} JST {started:%Y-%m-%d %H:%M} -->", 1)
 
         print(f"⏳ 公開・投稿の時刻(JST {POST_HOUR}:00)を待つ...")
         wait_for_post_time()
@@ -4128,7 +4133,8 @@ def main():
         print("🚀 GitHub Pagesに公開中...")
         # 2026-11-30 Shio「ニュースの投稿はすべて株トレ道場にまとめる」: 入口(index.html)はアプリのニュースへの案内にし、
         # EconoBot のページは予備として econobot.html に残す(Slack からはリンクしない)
-        publish_to_github_pages(out["html"], "econobot.html")
+        if out["html"]:   # 作れなかった日は、前の日のページを残す
+            publish_to_github_pages(out["html"], "econobot.html")
         page_url = publish_to_github_pages(app_redirect_page(out))
 
         print("📤 Slackに投稿中...")
