@@ -4,6 +4,8 @@ var assert = require('assert'), fs = require('fs'), path = require('path'), root
 ['lib', 'q1', 'q2', 'q3', 'q4', 'q5', 'q6', 'syllabus', 'note', 'big', 'big2'].forEach(function (f) { require('../data/' + f + '.js'); });
 var B = globalThis.BOKI, C = require('../js/core.js'), n = 0;
 function test(name, fn) { fn(); n++; console.log('ok', name); }
+var wait = [];
+function later(name, fn) { wait.push(fn().then(function () { n++; console.log('ok', name); })); }   // 終わりを待つ試験
 var S26 = ['26', '27'];
 
 test('論点: idの重複がなく、組・要点・注意がある', function () {
@@ -122,7 +124,22 @@ test('画面の部品: index.html と sw.js の部品がそろっている', fun
   var h = fs.readFileSync(path.join(root, 'index.html'), 'utf8'), sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
   (h.match(/(?:src|href)="([^"#:]+)"/g) || []).forEach(function (m) { var f = m.replace(/^\w+="|"$/g, ''); assert(fs.existsSync(path.join(root, f)), f); if (/\.(js|css)$/.test(f)) assert(sw.indexOf("'" + f + "'") > 0, 'sw.js に ' + f); });
   JSON.parse(fs.readFileSync(path.join(root, 'manifest.webmanifest'), 'utf8')).icons.forEach(function (i) { assert(fs.existsSync(path.join(root, i.src))); });
-  var tag = require('../tools/stamp.js')(); assert(sw.indexOf("'" + tag + "'") > 0, '中身を変えたら node boki/tools/stamp.js');
+  assert.strictEqual(sw === require('../tools/stamp.js')(), true, '中身を変えたら node boki/tools/stamp.js');
+});
+later('更新: 変わった部品だけを取り、新旧が混ざる時は切り替えない', function () {
+  var src = fs.readFileSync(path.join(root, 'sw.js'), 'utf8'), name = src.match(/'(boki2-[0-9a-f]+)'/)[1];
+  function run(broken) {   // 前の版は app.js だけが違う。broken = 配信元がまだ古い app.js を返す
+    var store = { 'boki2-0': {} }, got = [], on = {};
+    function body(f) { return fs.readFileSync(path.join(root, f === './' ? 'index.html' : f)); }
+    function box(k) { var o = store[k] = store[k] || {}; return { match: function (f) { return Promise.resolve(o[f] && new Response(o[f])); }, put: function (f, r) { return r.arrayBuffer().then(function (b) { o[f] = b; }); } }; }
+    src.match(/SHELL = \[(.*?)\]/)[1].match(/'[^']+'/g).forEach(function (f) { f = f.slice(1, -1); store['boki2-0'][f] = f === 'js/app.js' ? Buffer.from('old') : body(f); });
+    var me = { addEventListener: function (k, f) { on[k] = f; }, skipWaiting: function () {} };
+    new Function('self', 'caches', 'fetch', 'Request', 'Response', 'crypto', src)(me, { open: function (k) { return Promise.resolve(box(k)); }, keys: function () { return Promise.resolve(Object.keys(store)); } },
+      function (r) { var f = r.u.split('?')[0]; got.push(f); return Promise.resolve(new Response(broken ? 'old' : body(f))); }, function (u) { this.u = u; }, Response, require('crypto').webcrypto);
+    var job; on.install({ waitUntil: function (p) { job = p; } });
+    return job.then(function () { return true; }, function () { return false; }).then(function (ok) { return { ok: ok, got: got, has: !!store[name]['js/app.js'] }; });
+  }
+  return run(false).then(function (a) { assert.deepStrictEqual(a, { ok: true, got: ['js/app.js'], has: true }); return run(true); }).then(function (b) { assert.strictEqual(b.ok, false); assert.strictEqual(b.has, false); });
 });
 test('書体: 画面に出る字がすべて入っている(足りない字は端末の書体になり、中国の字形で出ることがある)', function () {
   var have = new Set(fs.readFileSync(path.join(root, 'fonts/chars.txt'), 'utf8')), lack = new Set();
@@ -138,4 +155,4 @@ test('配色: 文字と地のコントラストが 7:1 以上(WCAG AAA)', functi
     var v = t[1]; [['ink', 'bg'], ['ink', 'card'], ['ink', 'card2'], ['ink', 'tint'], ['sub', 'bg'], ['sub', 'card'], ['sub', 'card2'], ['accent', 'bg'], ['accent', 'card'], ['red', 'bg'], ['on-navy', 'navy']].forEach(function (p) { var x = cr(v[p[0]], v[p[1]]); assert(x >= 6.95, t[0] + ' ' + p + ' ' + x.toFixed(2)); });
   });
 });
-console.log(n + '件すべて合格');
+Promise.all(wait).then(function () { console.log(n + '件すべて合格'); });
