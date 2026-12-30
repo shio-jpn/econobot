@@ -1,0 +1,49 @@
+name: アプリの通知(朝8:00・夕方17:30ちょうど)
+
+# 通知だけの係(2026-12-30 Shio「時間通りに自動で来るように」)。ニュースの更新(econobot.yml)とは別に動き、更新がつまずいても送る。
+# 時計(clock.yml)が 7:50・17:20 に起動し、push.py が時刻まで中で待って送る。AIは使わない。
+# 下の schedule は時計が止まった時の予備。GitHubの遅れに備えて早めに置き、最初に始まった起動が時刻まで待つ。送信済みなら何もしない
+on:
+  workflow_dispatch:
+    inputs:
+      slot:
+        description: 'morning=8:00、evening=17:30。空なら今の時刻から決める'
+        type: string
+        default: ''
+  schedule:
+    - cron: '41 4 * * *'
+      timezone: 'Asia/Tokyo'
+    - cron: '11 6 * * *'
+      timezone: 'Asia/Tokyo'
+    - cron: '41 13 * * *'
+      timezone: 'Asia/Tokyo'
+    - cron: '11 15 * * *'
+      timezone: 'Asia/Tokyo'
+
+concurrency:
+  group: app-notify
+  cancel-in-progress: false
+
+permissions:
+  contents: write   # 送った記録(state/last_push.txt)
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: pip install -q cryptography==50.0.1 || (sleep 20 && pip install -q cryptography==50.0.1)
+      - name: 時刻まで待って送る
+        env:
+          PUSH_KEY: ${{ secrets.PUSH_KEY }}
+          PUSH_KEY_2: ${{ secrets.PUSH_KEY_2 }}
+          PUSH_KEY_3: ${{ secrets.PUSH_KEY_3 }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          SLOT: ${{ inputs.slot }}
+        run: python -u push.py --slot "$SLOT"
