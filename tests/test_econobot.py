@@ -1689,6 +1689,16 @@ class PostTimeTest(unittest.TestCase):
         self.assertIn("<!-- 起動: 早い起動(JST 5:17の予定) JST 2026-11-18 07:30 -->", r["published"][0][1])
         self.assertEqual(r["notified"], [])
 
+    def test_app_news_is_ready_before_8(self):
+        """8:00ちょうどの通知のため、アプリのニュースは待つ前に書き出す。通知は係(notify.yml)に任せ、遅れた時だけ代わりに送る"""
+        at = []
+        with mock.patch.object(eb, "publish_news_json", side_effect=lambda out: at.append(eb._now_jst())), mock.patch("push.notify") as n:
+            self._run_main(7, 30, env=self.CRON)
+            self.assertEqual(at, [datetime(2026, 11, 18, 7, 30, tzinfo=eb.JST)])
+            n.assert_not_called()
+            self._run_main(8, 20, env=self.BACKUP)
+            n.assert_called_once()
+
     def test_0820_schedule_posts_now(self):
         """8:20の起動(予備のschedule)→ 待たずに公開・投稿"""
         r = self._run_main(8, 20, env=self.BACKUP)
@@ -1950,7 +1960,7 @@ class NewScheduleTest(unittest.TestCase):
         return open(os.path.join(os.path.dirname(__file__), "..", ".github", "workflows", "econobot.yml"), encoding="utf-8").read()
 
     def test_constants_and_workflow(self):
-        self.assertEqual((eb.POST_HOUR, eb.FETCH_AFTER, eb.EARLY_LIMIT_HOUR, eb.EVENING_AT), (8, (7, 25), 7, (17, 30)))
+        self.assertEqual((eb.POST_HOUR, eb.FETCH_AFTER, eb.EARLY_LIMIT_HOUR, eb.EVENING_AT), (8, (7, 25), 7, (17, 15)))
         wf = self._wf()
         for c in eb.MORNING_CRONS + [eb.BACKUP_CRON] + eb.EVENING_CRONS:
             self.assertIn(f"- cron: '{c} * * *'", wf)
@@ -2007,11 +2017,11 @@ class NewScheduleTest(unittest.TestCase):
             r = eb.evening_update()
         return r, ran, files.get(eb.EVENING_STATE, b"").decode(), state
 
-    def test_evening_waits_until_1730_and_records(self):
+    def test_evening_waits_until_1715_and_records(self):
         r, ran, rec, st = self._evening(13, 20)
         self.assertTrue(r)
-        self.assertEqual(ran, [datetime(2026, 11, 27, 17, 30, tzinfo=eb.JST)])
-        self.assertTrue(rec.startswith("2026-11-27 夕方の更新 2026-11-27 17:30:00 JST 夕方の更新(JST 13:17の予定"))
+        self.assertEqual(ran, [datetime(2026, 11, 27, 17, 15, tzinfo=eb.JST)])
+        self.assertTrue(rec.startswith("2026-11-27 夕方の更新 2026-11-27 17:15:00 JST 夕方の更新(JST 13:17の予定"))
 
     def test_evening_after_target_runs_now_and_skips_when_done(self):
         r, ran, rec, st = self._evening(19, 55)

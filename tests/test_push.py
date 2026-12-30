@@ -196,11 +196,88 @@ class NotifyTest(unittest.TestCase):
 
     def test_workflows_pass_secrets(self):
         d = os.path.join(os.path.dirname(__file__), "..", ".github", "workflows")
-        for f in ("econobot.yml", "push.yml"):
+        for f in ("econobot.yml", "push.yml", "notify.yml"):
             with open(os.path.join(d, f), encoding="utf-8") as fh:
                 t = fh.read()
             for k in P.SECRETS:
                 self.assertIn(f"{k}: ${{{{ secrets.{k} }}}}", t, f)
+
+
+class OnTimeTest(unittest.TestCase):
+    """2026-12-30: 更新がつまずいた夕方に通知が出なかった。更新とは別に、時刻ちょうどに必ず送る"""
+    def go(self, slot, start, ready=None, news=None, state=None, fail_put=0, live=lambda s: [("日経平均", 0.5, "2026-12-30")]):
+        t, sent, alerts, puts, tries = {"n": start}, [], [], [], []
+        news = news or {"updated": f"{ready:%Y-%m-%dT%H:%M}+09:00" if ready else "", "lead": {"title": "東証大引け 続伸", "source": "日本経済新聞"}}
+
+        def get(p):
+            if p == P.NEWS_PATH:
+                return None, json.dumps(news if ready and t["n"] >= ready else {}).encode()
+            return None, {P.STATE_PATH: state}.get(p)
+
+        def put(*x):
+            tries.append(x)
+            if len(tries) <= fail_put:
+                raise urllib.error.HTTPError("u", 409, "Conflict", {}, None)
+            puts.append(x)
+        with redirect_stdout(io.StringIO()), mock.patch.object(P.time, "sleep"):
+            n = P.run_slot(slot, get, put, lambda stage, error: alerts.append(error), clock=lambda: t["n"],
+                           sleep=lambda s: t.update(n=t["n"] + P.timedelta(seconds=s)), wait=lambda *a, **k: True,
+                           last=lambda nw, s, now: P.fallback(nw, s, now, live=live), env={"PUSH_KEY": CODE},
+                           sender=lambda tt, m: sent.append((t["n"], m)) or 201)
+        return n, sent, alerts, puts
+
+    def at(self, h, m, s=0):
+        return datetime(2026, 12, 30, h, m, s, tzinfo=P.JST)
+
+    def test_exactly_on_time(self):
+        for slot, start, ready, due in (("morning", self.at(4, 41), self.at(7, 26), self.at(8, 0)), ("evening", self.at(17, 20), self.at(17, 17), self.at(17, 30)),
+                                        ("evening", self.at(17, 20), self.at(17, 28), self.at(17, 30))):
+            n, sent, alerts, puts = self.go(slot, start, ready)
+            self.assertEqual((n, sent[0][0], len(sent), alerts), (1, due, 1, []))
+            self.assertTrue(puts[0][1].decode().startswith(f"2026-12-30 {slot} {due:%H:%M}"))
+
+    def test_a_little_late_news_is_waited_for(self):
+        _, sent, alerts, _ = self.go("evening", self.at(17, 20), self.at(17, 32))
+        self.assertTrue(self.at(17, 32) <= sent[0][0] <= self.at(17, 33))
+        self.assertEqual((sent[0][1]["title"], alerts), ("東証大引け 続伸", []))
+
+    def test_always_sends_something(self):
+        n, sent, alerts, _ = self.go("evening", self.at(17, 20))
+        self.assertEqual((n, sent[0][1]["title"], len(alerts)), (1, "日経平均 +0.50%(12/30)", 1))
+        self.assertLessEqual(sent[0][0], self.at(17, 35))
+        n, sent, _, _ = self.go("morning", self.at(7, 50), live=lambda s: 1 / 0)
+        self.assertEqual((n, sent[0][1]["title"]), (1, "ニュースの更新が遅れています"))
+
+    def test_evening_without_lead_uses_the_close_story(self):
+        """12/30 夕方と同じ中身(要約が失敗し、記事だけがある)"""
+        nw = {"updated": "2026-12-30T17:16+09:00", "top": [], "articles": {"econ": [{"title": "JPX日経400大引け 3日続伸", "source": "日本経済新聞", "time": "2026-12-30T16:08"},
+              {"title": "東証大引け 日経平均が続伸、6万1000円台回復", "source": "日本経済新聞", "time": "2026-12-30T16:08"}]}}
+        _, sent, _, _ = self.go("evening", self.at(17, 20), self.at(17, 16), news=nw)
+        self.assertEqual(sent[0][1]["title"], "東証大引け 日経平均が続伸、6万1000円台回復")
+
+    def test_no_double_and_record_conflict(self):
+        self.assertEqual(self.go("morning", self.at(7, 50), self.at(7, 26), state=b"2026-12-30 morning 08:00 JST")[1], [])
+        n, sent, alerts, puts = self.go("morning", self.at(7, 50), self.at(7, 26), fail_put=2)
+        self.assertEqual((n, len(sent), len(puts), alerts), (1, 1, 1, []))      # 書き込みの衝突で送り直さない・失敗と知らせない
+        self.assertEqual(self.go("morning", self.at(13, 0), self.at(7, 26))[1], [])   # 締め切りの後は送らない
+
+    def test_evening_goes_to_slack_when_the_phone_is_dead(self):
+        """12/30: 届いた10分後に登録が無効(410)になった。夕方は同じ見出しを Slack に送る。登録し直すまで毎回"""
+        told = (P._mark_of(SUB["e"]) + "\n").encode()
+        ev = dict(NEWS, updated="2026-12-25T17:16+09:00")
+        for tl, sender in ((told, None), (None, lambda t, m: (_ for _ in ()).throw(P.Gone("HTTP 410")))):
+            files, out, puts = {P.NEWS_PATH: json.dumps(ev).encode(), P.TOLD_PATH: tl}, [], []
+            with redirect_stdout(io.StringIO()):
+                P.notify("evening", lambda p: (None, files.get(p) or (b"{}" if p == P.ANALYSIS_PATH else None)), lambda *x: puts.append(x), lambda stage, error: None, now=EVE,
+                         env={"PUSH_KEY": CODE}, sender=sender or (lambda t, m: self.fail("切れた宛先に送った")), wait=lambda *a, **k: True, slack=out.append)
+            self.assertEqual(len(out), 1)
+            self.assertIn("トランプ氏は法案署名へ", out[0])
+            self.assertIn("Slack", puts[0][1].decode())
+
+    def test_morning_moves_without_new_analysis(self):
+        """8:00の時点で分析は前の夕方のもの。米国はニュースの数値、日経平均は日付つきの前日の値"""
+        nw = dict(NEWS, market={"today": {"trade_date": "2026-12-25", "sp_text": "−0.34%"}})
+        self.assertEqual(P.pick(nw, an("2026-12-25T17:16+09:00"), "morning", NOW)["body"].split("\n")[0], "S&P 500 -0.34%(12/25)・日経平均 -0.61%(12/25)")
 
 
 if __name__ == "__main__":

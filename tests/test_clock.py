@@ -17,20 +17,23 @@ class ClockPlanTest(unittest.TestCase):
     def test_next_fire(self):
         self.assertEqual(C.next_fire(jst(6, 0)), (jst(7, 0), "morning"))
         self.assertEqual(C.next_fire(jst(7, 0)), (jst(7, 40), "stocks"))      # 銘柄の判断(2026-11-28)
-        self.assertEqual(C.next_fire(jst(7, 40)), (jst(12, 40), "now1"))
-        self.assertEqual(C.next_fire(jst(15, 50)), (jst(17, 15), "evening"))
+        self.assertEqual(C.next_fire(jst(7, 40)), (jst(7, 50), "push_am"))
+        self.assertEqual(C.next_fire(jst(7, 50)), (jst(12, 40), "now1"))
+        self.assertEqual(C.next_fire(jst(15, 50)), (jst(17, 5), "evening"))
+        self.assertEqual(C.next_fire(jst(17, 5)), (jst(17, 20), "push_pm"))      # 通知だけの係(2026-12-30)
+        self.assertEqual(C.SLOT_WORKFLOW["push_am"], ("notify.yml", {"slot": "morning"}))
         self.assertEqual(C.next_fire(jst(23, 55)), (jst(7, 0, 28), "morning"))
         self.assertEqual(C.SLOT_WORKFLOW["now1"], ("now.yml", {}))             # いまの相場(2026-12-22)
 
     def test_plan_waits_or_relays(self):
         self.assertEqual(C.plan(jst(3, 0)), ([], jst(7, 0), "morning"))          # 4時間後 → 待って起動
-        self.assertEqual(C.plan(jst(8, 0)), (["morning", "stocks"], jst(12, 40), "now1"))   # 取り戻しの窓の中
+        self.assertEqual(C.plan(jst(8, 0)), (["morning", "stocks", "push_am"], jst(12, 40), "now1"))   # 取り戻しの窓の中
         self.assertEqual(C.plan(jst(13, 40)), ([], jst(15, 50), "now2"))
         self.assertEqual(C.plan(jst(0, 30)), ([], jst(6, 10), None))              # 朝は6時間半後 → 5時間40分で引き継ぎ
 
     def test_catch_up_window(self):
-        self.assertEqual(C.plan(jst(21, 50))[0], ["evening"])
-        self.assertEqual(C.plan(jst(10, 0))[0], ["morning", "stocks"])
+        self.assertEqual(C.plan(jst(21, 50))[0], ["evening", "push_pm"])
+        self.assertEqual(C.plan(jst(10, 0))[0], ["morning", "stocks", "push_am"])
         self.assertEqual(C.plan(jst(23, 45))[0], [])
         self.assertEqual(C.plan(jst(12, 30))[0], [])
 

@@ -135,7 +135,38 @@
     if (Object.keys(S.cards).length) save('all'); else save();
   }
   weekdayMigrate();
-  function plan() { return { target: +S.settings.target || 3500, known: S.settings.known == null ? 1500 : +S.settings.known, maxNew: +S.settings.maxNew || 35 }; }
+  // 目標の語数は、収録されている語数までにする(収録より多い目標は、どれだけ続けても達成できないため)
+  function plan() {
+    var k = S.settings.known == null ? 1500 : +S.settings.known;
+    return { target: Math.min(+S.settings.target || 3500, k + WORDS.filter(function (w) { return w.stage !== 'M'; }).length), known: k, maxNew: +S.settings.maxNew || 35 };
+  }
+  function budget() { return C.BUDGET[S.settings.budget] ? +S.settings.budget : 30; }
+  function studied(l) { return !!l && (l.rev + l.newW + l.sRev + l.newS > 0 || Object.keys(l.mat || {}).length > 0 || !!l.pr); }
+  /* 計画の立て直し: 3学習日以上あいて戻ってきた時(と、この版にした時に1回)、休んだ日数だけ計画を後ろへずらし、休む前の続きから始める。
+     遅れを借金として積まない。戻ってから学習を始めるまでは、開いた日を起点に計算し直す(前もって開いても、日数がずれない) */
+  function autoReplan() {
+    var t = C.startOfDay(now()), k = dkey(), rp = S.rp;
+    if (rp && !rp.ok && rp.at !== k && Object.keys(S.log).some(function (x) { return x > rp.last && studied(S.log[x]); })) rp.ok = 1;   // 学習を始めたら、案内は翌日から出さない
+    var last = Object.keys(S.log).filter(function (x) { return x <= k && studied(S.log[x]); }).sort().pop();
+    if (last === k) { if (!S.settings.planVer) { S.settings.planVer = 2; S.rp = { last: k, at: k, start: S.start, shift: +S.settings.pShift || 0, gap: 0 }; save(); } return; }
+    if (rp && rp.last === (last || '')) { if (rp.at === k) return; S.start = rp.start; S.settings.pShift = rp.shift; }   // まだ始めていない: 元に戻して計算し直す
+    else {
+      var gap0 = last ? C.studyDays(new Date(last + 'T00:00:00').getTime() + 1.5 * C.DAY, t, off()) : 0;
+      if (S.settings.planVer && gap0 < 3) return;
+      rp = { last: last || '', start: S.start, shift: +S.settings.pShift || 0, keep: false };
+    }
+    S.settings.planVer = 2; S.rp = rp; rp.at = k; rp.ok = 0; applyReplan(); save();
+  }
+  function applyReplan() {
+    var rp = S.rp, t = C.startOfDay(now()); S.start = rp.start; S.settings.pShift = rp.shift; rp.gap = 0;
+    if (!rp.last) { S.start = t; return; }
+    var l = new Date(rp.last + 'T00:00:00').getTime(); if (C.startOfDay(l) >= t) return;
+    var d0 = Math.max(0, C.studyDays(rp.start, l, off()) + rp.shift), mat = (S.log[rp.last] || {}).mat || {};
+    rp.gap = C.studyDays(l + 1.5 * C.DAY, t, off());
+    if (!rp.gap) return;
+    if (!rp.keep) { var x = new Date(rp.start); x.setDate(x.getDate() + Math.round((t - l) / C.DAY) - 1); S.start = x.getTime(); }   // 休んだ分だけ、終わりの日も後ろへ
+    S.settings.pShift = d0 + (Object.keys(mat).length >= 4 ? 1 : 0) - C.studyDays(S.start, t, off());   // 素材は、休む前の続きから
+  }
   /* 電車モード: 声を出さず「口パク」で言う前提に切り替える。マイクは使わない。
      音を出さない(イヤホンなし)の時は、自動の発音も止める */
   function train() { return !!S.settings.train; }
@@ -323,17 +354,44 @@
     function step(c) { return c.state !== 'review' && c.last ? 0 : 1; }
     return out.sort(function (a, b) { return (key(a) - key(b)) || (step(a) - step(b)) || (step(a) ? (a.ivl || 0) - (b.ivl || 0) : 0) || (a.due - b.due); });
   }
-  function quota() {
-    var due = dueCards(endOfToday()).length;
-    var t0 = C.startOfDay(now());
-    return C.newPerDay({ day: today(), introduced: introducedCount() - L().newW, dueCount: due, plan: plan(),
-      remainDays: C.studyDays(t0, newEnd(), off()) + (offToday() ? 1 : 0),
-      totalDays: Math.max(1, C.studyDays(S.start, newEnd(), off())), doneDays: C.studyDays(S.start, t0, off()) });   // 予定のペースと比べた遅れを出す   // 休みの日に開いた時は、その日も1日として数える
+  function countable(c) { return c.state === 'review' || !c.last; }   // 1日の枚数に数えるもの(1分・10分後の出し直しは数えない)
+  function restWords() { return Math.max(0, plan().target - plan().known - introducedCount()); }
+  function restDays() { return C.studyDays(now(), newEnd(), off()) + (offToday() ? 1 : 0); }
+  /* 予定のペース。計画を立てた時に1回だけ決めて保つ(毎日割り直すと、予備日が後ろへ逃げて終わらないため)。休みが続いて足りなくなった時だけ上げる */
+  function paceBase() {
+    var rest = restWords() + L().newW, days = restDays(), key = [plan().target, off().join(''), S.start].join('/');
+    if (!days || !rest) return 0;
+    if (!S.pace || S.pace.key !== key) S.pace = { key: key, n: C.paceWords(rest, days) };
+    return Math.max(S.pace.n, Math.ceil(rest / days));
   }
-  function unlockProduction() {    // 英→日 が3日以上の間隔に育った語に、日→英(言える・書ける)のカードを足す(1日40枚まで)
+  function paceFor(b) { return Math.min(plan().maxNew, paceBase(), C.sustainable(C.BUDGET[b].w, secPerCard())); }
+  /* 今日の量。その日の最初に1回だけ決めて、途中で増えないようにする(終わりが見えるように) */
+  function quota() {
+    var log = L(), sig = [budget(), plan().target, plan().maxNew, off().join(''), S.start].join('/');
+    if (log.q && log.q.sig === sig) return log.q;
+    unlockProduction(C.BUDGET[budget()].w);
+    var due = dueCards(endOfToday()).filter(countable).length + (log.rv || 0), rest = restWords() + log.newW, days = restDays();
+    var pace = Math.min(rest, paceFor(budget()));
+    var q = C.dayQuota({ minutes: C.BUDGET[budget()].w, sec: secPerCard(), due: due, pace: pace });
+    q.sig = sig; q.pace = pace;
+    q.reason = days <= 0 ? '仕上げの期間のため、新しい語は出しません。復習とアウトプットに集中しましょう' : !rest ? '収録の語はすべて出し終えました。復習で「完全習得」を増やしましょう' :
+      '残り' + rest + '語を、残り' + days + '学習日（2割は予備日）で割った数' + (q.n < pace ? '。今日は復習が多いので' + pace + '語から減らしています' : '');
+    log.q = q; return q;
+  }
+  function wordsLeft() {   // 今日の残り。hold: 時間に入らないので翌日以降に回す枚数
+    var a = dueCards(endOfToday()), c = a.filter(countable).length, r = Math.min(c, Math.max(0, quota().rev - (L().rv || 0)));
+    return { rev: r, all: r + a.length - c, hold: c - r };
+  }
+  function finishDay(n) {   // 1日 n 語で、収録の語をすべて出し終える日(減らす日もあるので、1割の余裕を見る)
+    var k = Math.ceil(restWords() / Math.max(1, n * 0.9)), d = new Date(C.startOfDay(now()));
+    for (var i = 0; k > 0 && i < 1000; i++) { if (!C.isOff(d.getTime(), off())) k--; if (k > 0) d.setDate(d.getDate() + 1); }
+    return d.getTime();
+  }
+  function md(ms) { var d = new Date(ms); return (d.getMonth() + 1) + '月' + d.getDate() + '日'; }
+  function unlockProduction(max) {    // 英→日 が3日以上の間隔に育った語に、日→英(言える・書ける)のカードを足す(1日 max 枚まで。その日の量を決める時に1回だけ)
     var added = 0, t = now();
     WORDS.forEach(function (w) {
-      if (added >= 40) return;
+      if (added >= max) return;
       var r = S.cards[w.id + ':r'];
       if (r && r.state === 'review' && r.ivl >= 3 && !S.cards[w.id + ':p']) { var c = C.newCard(w.id + ':p', 'p', t); c.state = 'learning'; c.due = t; S.cards[c.id] = c; added++; }
     });
@@ -341,7 +399,7 @@
   }
   function nextWordCard(noEve) {
     var t = now(), log = L(), q = quota();
-    var due = dueCards(t), eve = noEve ? [] : eveningCards();
+    var room = q.rev - (log.rv || 0), due = dueCards(t).filter(function (c) { return room > 0 || !countable(c); }), eve = noEve ? [] : eveningCards();
     if (eve.length && !(due[0] && due[0].state !== 'review' && due[0].last)) return { card: eve[0], kind: 'eve' };
     /* 新出を復習の後回しにしない: 復習4枚ごとに新しい語を1つ混ぜる。復習が多い日でも、電車の短い時間で新出が進む
        (学習中で、さっき答えた1分・10分後のカードがある時は、そちらを先に出す。まだ一度も出していない日→英の追加分は復習と同じ扱い) */
@@ -360,6 +418,7 @@
   /* ---------- 画面の切り替え ---------- */
   var views = {}, cur = '';
   function route() {
+    autoReplan();
     var v = (location.hash || '#today').slice(1).split('/')[0];
     if (!views[v]) v = 'today';
     cur = v;
@@ -435,16 +494,17 @@
   }
 
   function todayTasks() {
-    var d = Math.max(0, today()), ph = C.phaseOf(d), log = L(), q = quota(), est = C.estimateReviews(q.n), pd = passageOfDay();
+    var d = Math.max(0, today()), ph = C.phaseOf(d), log = L(), q = quota(), pd = passageOfDay();
     var nw = nextWordCard(true), ns = nextSentence(true), sl = sentLeft();
     var wordsDone = !nw || nw.kind === 'early';
     var sDone = log.newS + log.sRev > 0 && (!ns || ns.kind === 'early');
-    var matDone = ['listen', 'read', 'aloud', 'shadow', 'dict'].filter(function (k) { return log.mat[k]; }).length >= 4, rp = duePassages().filter(function (x) { return !x.done; }).length;
+    var matDone = ['listen', 'read', 'aloud', 'shadow', 'dict'].filter(function (k) { return log.mat[k]; }).length >= 4, wl = wordsLeft(), rp = duePassages().filter(function (x) { return !x.done; }).length;
     var tasks = [
-      { href: '#words', done: wordsDone, t: '① 単語（間隔反復）', d: '新出 ' + log.newW + '/' + q.n + '語・残りの復習 ' + dueCards(endOfToday()).length + '枚 ・約' + Math.max(1, Math.round((dueCards(endOfToday()).length * secPerCard() + Math.max(0, q.n - log.newW) * 20) / 60)) + '分' },   // 今日の実際の枚数から出す
-      { href: '#flash', done: sDone, t: '② 瞬間英作文', d: '日本語を見て、2〜3秒で英語を' + (train() ? '口パクで言います' : '口に出します') + '（残り: 新しい文' + sl.fresh + '・復習' + sl.due + '、約' + Math.max(1, Math.round((sl.due + sl.fresh * 1.6) * secPerCard(true) / 60)) + '分）' },
-      { href: '#material', done: matDone, t: '③ 今日の素材「' + pd.p.t + '」', d: '耳チェック → 意味 → 聞き取れなかった文だけ練習（約' + matMinutes() + '分）' + (rp ? '・前の素材の復習 ' + rp + '本' : '') }
+      { href: '#words', done: wordsDone, t: '① 単語（間隔反復）', m: Math.round((wl.all * secPerCard() * 1.25 + Math.max(0, q.n - log.newW) * 30) / 60), d: '新しい語 ' + log.newW + '/' + q.n + '語・残りの復習 ' + wl.all + '枚' },   // 今日の実際の枚数から出す
+      { href: '#flash', done: sDone, t: '② 瞬間英作文', d: '日本語を見て、2〜3秒で英語を' + (train() ? '口パクで言います' : '口に出します') + '（残り: 新しい文' + sl.fresh + '・復習' + sl.due + '）', m: Math.round((sl.due + sl.fresh * 1.6) * secPerCard(true) / 60) },
+      { href: '#material', done: matDone, t: '③ 今日の素材「' + pd.p.t + '」', d: '耳チェック → 意味 → 聞き取れなかった文だけ練習' + (rp ? '・前の素材の復習 ' + rp + '本' : ''), m: matMinutes() }
     ];
+    tasks.forEach(function (x) { x.d += x.done ? '' : '・約' + Math.max(1, x.m) + '分'; });
     // 電車モードは、電車の中でできる①②③だけにする(家で声を出す・人と話す は出さない)
     if (ph.talk && !train()) tasks.push({ href: '#output', done: log.talk, t: '④ 人と話す', d: ph.speak + '（25分）。言えなかった表現は単語帳に入れましょう' });
     return tasks;
@@ -459,11 +519,30 @@
     return '<p class="small" style="margin:8px 0 0">🧠 学んだ' + m.n + '語のうち、今思い出せる見込みは<b>約' + m.now + '語（' + Math.round(100 * m.now / m.n) + '%）</b>です。' +
       (o.n >= 50 ? '直近30日の復習で実際に思い出せた割合は<b>' + Math.round(100 * o.ok / o.n) + '%</b>（目標 90%）です。' : '') + '</p>';
   }
+  /* 計画の立て直しの案内と、1日の時間の選択(計画の画面でも使う) */
+  function planChoice() {
+    return '<div class="row" style="margin-top:10px">' + [20, 30, 45].map(function (b) {
+      return '<button class="grow' + (b === budget() ? ' primary' : '') + '" data-budget="' + b + '">' + b + '分<br><span class="small">新しい語 ' + paceFor(b) + '</span></button>'; }).join('') + '</div>' +
+      '<p class="small" style="margin:10px 0 0">1日' + budget() + '分: 新しい語 約' + paceFor(budget()) + '語 ＋ 復習（最大 約' + Math.floor((C.BUDGET[budget()].w * 60 - paceFor(budget()) * 30) / secPerCard() / 1.25) + '枚）、瞬間英作文の新しい文 ' + (+S.settings.sentNew || 5) + '文、素材1本。<br>' +
+      (restWords() ? (finishDay(paceFor(budget())) <= newEnd() ? '🏁 残り' + restWords() + '語を<b>' + md(finishDay(paceFor(budget()))) + 'ごろ</b>に学び終え、そのあとは' + md(planEnd()) + 'まで復習で仕上げます。' :
+        '⚠️ この時間では、' + md(newEnd()) + 'までに約' + Math.min(restWords(), Math.round(paceFor(budget()) * 0.9 * restDays())) + '語まで進みます（残り' + restWords() + '語）。') : '収録の語はすべて出し終えています。') + '</p>';
+  }
+  function replanCard() {
+    var g = S.rp.gap;
+    return '<div class="card" id="rpCard"><h2>🔄 続けられる計画に立て直しました</h2><p class="muted small">' + (g ? '前回から' + g + '学習日あいたので、' + (S.rp.keep ? '終わりの日はそのままで、量を計算し直しました。' : '終わりの日をその分だけ後ろへずらし、休む前の続きから始めます。遅れは残りません。') : '1日の時間の中で必ず終わる量にしました。') + '時間は、いつでも「計画」で変えられます。</p>' +
+      planChoice() + (g ? '<label class="small row" style="gap:6px;margin-top:10px"><input type="checkbox" id="rpKeep"' + (S.rp.keep ? ' checked' : '') + '> 終わりの日を変えない（1日の新しい語が増えます）</label>' : '') +
+      '<button id="rpOk" class="primary" style="width:100%;margin-top:12px">この計画で始める</button></div>';
+  }
+  function bindPlan(el) {
+    el.querySelectorAll('[data-budget]').forEach(function (b) { b.onclick = function () { var y = window.scrollY; S.settings.budget = +b.dataset.budget; S.settings.sentNew = C.BUDGET[S.settings.budget].sn; save(); route(); window.scrollTo(0, y); }; });
+    if ($('#rpKeep')) $('#rpKeep').onchange = function () { S.rp.keep = this.checked; applyReplan(); save('all'); route(); };
+    if ($('#rpOk')) $('#rpOk').onclick = function () { S.rp.ok = 1; save(); route(); };
+  }
   views.today = function (el) {
-    var d = Math.max(0, today()), ph = C.phaseOf(d), log = L(), q = quota(), due = dueCards(endOfToday()).length;
-    var est = C.estimateReviews(q.n), lv = vocabLevels(), pd = passageOfDay();
+    var d = Math.max(0, today()), ph = C.phaseOf(d), log = L(), q = quota();
+    var lv = vocabLevels(), pd = passageOfDay();
     var tasks = todayTasks();
-    var doneN = tasks.filter(function (x) { return x.done; }).length, allDone = doneN === tasks.length;
+    var doneN = tasks.filter(function (x) { return x.done; }).length, allDone = doneN === tasks.length, left = tasks.reduce(function (a, x) { return a + (x.done || !x.m ? 0 : Math.max(1, x.m)); }, 0), wl = wordsLeft();
     var nextT = tasks.find(function (x) { return !x.done; });   // 次にやること(駅に着くまでの短い時間でも、迷わず1タップで始められるように)
     el.innerHTML =
 
@@ -471,36 +550,37 @@
       '<div class="herotitle">' + (d + 1) + '日目</div><div class="herosub">' + esc(ph.name.split(': ')[1] || '') + '</div>' +
       '<div class="phase">' + C.PHASES.map(function (p, i) { return '<i class="' + (i < ph.index ? 'past' : i === ph.index ? 'now' : '') + '"></i>'; }).join('') + '</div>' +
       '<div class="kpi"><div><b>' + C.studyDays(now() + C.DAY, planEnd(), off()) + '</b><span>残りの学習日</span></div><div><b>' + streak() + '</b><span>日連続</span></div><div><b>' + lv[3] + '</b><span>完全習得の語</span></div></div></div>' +
-      (q.behind > 0 ? '<div class="note">📈 予定のペースより<b>' + q.behind + '語</b>遅れています。約1週間（5学習日）で取り戻すよう、今日の新出を<b>' + q.n + '語</b>にしています（毎日自動で調整）。' +
-        (sentQuota() > (+S.settings.sentNew || 5) ? '瞬間英作文も、遅れの分を足して今日は新しい文' + sentQuota() + '文です。' : '') + '</div>' : '') +
+      (S.rp && !S.rp.ok ? replanCard() : '') +
       (eveningSents().length ? '<a class="note" href="#flash" style="display:block;margin:12px 0;color:inherit;text-decoration:none">🌙 <b>今日言えなかった' + eveningSents().length + '文の確認</b>ができます。もう一度だけ言ってみましょう ›</a>' : '') +
       (eveningCards().length ? '<a class="note" href="#words" style="display:block;margin:12px 0;color:inherit;text-decoration:none">🌙 <b>今日覚えた' + eveningCards().length + '語の確認</b>（約' + Math.max(1, Math.round(eveningCards().length * 7 / 60)) + '分）ができます。覚えた当日がいちばん忘れやすいので、寝る前か帰りの電車で1回思い出しておきましょう ›</a>' : '') +
       (offToday() && !allDone ? '<div class="note">🌿 今日は休みの日です。やらなくても連続記録は途切れず、復習も次の学習日に回ります。時間がある時は、いつもどおり進められます。</div>' : '') +
-      '<div class="card' + (allDone ? ' alldone' : '') + '"><h2>今日のメニュー <span class="muted small">' + doneN + '/' + tasks.length + '</span></h2>' +
+      '<div class="card' + (allDone ? ' alldone' : '') + '"><h2>今日のメニュー <span class="muted small">' + doneN + '/' + tasks.length + (left ? '・残り約' + left + '分' : '') + '</span></h2>' +
       (allDone ? '<div class="donebanner">🏆 今日のメニューはすべて完了しました。お疲れさまでした！</div><a class="nextgo ghost" href="#listen">🎧 時間があれば、耳で復習 ›</a>' : '<a class="nextgo" href="' + nextT.href + '">▶ 次をやる: ' + esc(nextT.t.replace(/^[①-⑳]\s*/, '')) + '</a>') +
       tasks.map(function (x) { if (x.aloud) return '<div class="task' + (x.done ? ' done' : '') + '" id="aloudTask" style="cursor:pointer"><span class="chk">' + (x.done ? '✓' : '') + '</span><span class="grow"><span class="t">' + esc(x.t) + '</span><br><span class="d">' + esc(x.d) + '</span></span></div>'; return '<a class="task' + (x.done ? ' done' : '') + '" href="' + x.href + '" style="color:inherit;text-decoration:none"><span class="chk">' + (x.done ? '✓' : '') + '</span><span class="grow"><span class="t">' + esc(x.t) + '</span><br><span class="d">' + esc(x.d) + '</span></span><span class="muted">›</span></a>'; }).join('') +
-      '<p class="muted small" style="margin:8px 0 0">新出の数: ' + esc(q.reason) + '。忙しい日は①と②だけでもかまいません。毎日続けることを優先しましょう。</p></div>' +
+      '<p class="muted small" style="margin:8px 0 0">' + (q.n && restWords() ? '🏁 このペースなら、<b>' + md(finishDay(q.pace)) + 'ごろ</b>に収録の語をすべて学び終えます。' : '') + '新しい語の数: ' + esc(q.reason) + '。忙しい日は①だけでもかまいません。休んでも、次の日の量は大きく増えません。</p></div>' +
       '<div class="card"><h2>語彙（' + WORDS.length + '語中）</h2>' + levelBar(lv) + memoryLine() +
-      '<p class="muted small" style="margin:8px 0 0">完全習得とは、英→日と日→英（つづりまで）の両方を、3週間あけても思い出せた語のことです。目標 ' + plan().target + '語（日常会話・ドラマの約95%以上）のうち、中学英語と当たり前の語 約' + plan().known + '語はすでに知っているものとして省き、日常生活で使う語から出題しています。' +
-      (WORDS.length < plan().target - plan().known ? '<br>収録は' + WORDS.length + '語です。残りは<a href="#plan">計画 › 単語を追加</a>から追加できます。' : '') + '</p></div>' +
+      '<p class="muted small" style="margin:8px 0 0">完全習得とは、英→日と日→英（つづりまで）の両方を、3週間あけても思い出せた語のことです。目標 ' + plan().target + '語のうち、中学英語と当たり前の語 約' + plan().known + '語はすでに知っているものとして省き、日常生活で使う語から出題しています。' +
+      '</p></div>' +
       (train() ? '<div class="note"><b>電車モード</b>: メニューは電車の中でできる①②③だけです。①②は口パクで、③はイヤホンで聞きます。素材の「🔁 リピート」を使うと、1文ごとに口パクでまねする間が入ります。</div>' : '') +
       deckNote(q) + backupNote() +
-      (due > C.PLAN.reviewCap ? '<div class="warnbox">復習が' + due + '枚たまっています。今日は新出を減らして、復習を先に片づけましょう（自動で調整しています）。</div>' : '');
+      (wl.hold ? '<div class="note">復習がたまっているので、今日は間隔の短い（忘れやすい）語から、時間に入る分だけを出します。残り' + wl.hold + '枚は、明日以降に自動で分けて出します。</div>' : '');
     el.insertAdjacentHTML('beforeend', '<a class="card" href="#listen" style="display:block;color:inherit;text-decoration:none"><h2 style="margin:0">🎧 耳で復習（画面を見ない）</h2><p class="muted small" style="margin:4px 0 0">日本語、考える間（口パクで英語を言う）、英語の順に自動で流れます。歩きながらや満員電車の中でも使えます。イヤホンをおすすめします</p></a>');
+    bindPlan(el);
     if (allDone) setTimeout(celebrateAll, 300);
   };
 
   /* ---------- 単語 ---------- */
   views.words = function (el) {
-    unlockProduction();
     var item = nextWordCard();
     var log = L(), q = quota();
-    var head = '<div class="row muted small"><span class="grow">新出 ' + log.newW + '/' + q.n + ' ・ 復習 ' + log.rev + ' 済 ・ 残り ' + dueCards(endOfToday()).length + '</span><a href="#words/list">一覧</a></div>';
+    var head = '<div class="row muted small"><span class="grow">新出 ' + log.newW + '/' + q.n + ' ・ 復習 ' + log.rev + ' 済 ・ 残り ' + wordsLeft().all + '</span><a href="#words/list">一覧</a></div>';
     if ((location.hash || '').indexOf('/list') > 0) return wordList(el);
     if (!item) {
       el.innerHTML = head + '<div class="card flash"><div class="mid">今日の単語は終わりです</div><p class="muted">次の復習は ' + nextDueText() + 'です。<br>続ける場合は<a href="#flash">瞬間英作文</a>へ進みましょう。</p>' +
-        '<button id="more">新しい語をあと5語増やす</button></div>';
-      $('#more').onclick = function () { log.newW = Math.max(0, log.newW - 5); save(); route(); };
+        (wordsLeft().hold ? '<p class="muted small">時間に入らなかった復習' + wordsLeft().hold + '枚は、明日以降に自動で分けて出します。</p><button id="moreR">復習をあと20枚する</button> ' : '') +
+        (restWords() ? '<button id="more">新しい語をあと5語増やす</button>' : '') + '</div>';
+      if ($('#more')) $('#more').onclick = function () { q.n = log.newW + 5; save(); route(); };
+      if ($('#moreR')) $('#moreR').onclick = function () { q.rev = (log.rv || 0) + 20; save(); route(); };
       if (log.newW + log.rev > 0) setTimeout(function () { celebrate('words', '今日の単語が完了しました！', '新出 ' + log.newW + '語・復習 ' + log.rev + '枚') || celebrateAll(); }, 200);
       return;
     }
@@ -581,7 +661,7 @@
         }   // 前回の評価を覚えておく(次の自動判定の基準)
         if (!eve && c.state === 'review') { log.rn = (log.rn || 0) + 1; log.rk = (log.rk || 0) + (g > 1 ? 1 : 0); log.rp = Math.round(((log.rp || 0) + C.recallNow(c, tn)) * 1000) / 1000; }   // 実際に思い出せた割合と、忘却曲線の予測
         if (eve) log.eve = (log.eve || 0) + 1;
-        else if (item.kind === 'new') { log.newW++; log.since = 0; } else { log.since = (log.since || 0) + 1; if (c.state === 'review') log.rev++; }   // since: 前の新出から何枚答えたか
+        else if (item.kind === 'new') { log.newW++; log.since = 0; } else { log.since = (log.since || 0) + 1; if (c.state === 'review') log.rev++; if (countable(c)) log.rv = (log.rv || 0) + 1; }   // since: 前の新出から何枚答えたか
         save(ids); route();
       };
     });
@@ -632,12 +712,15 @@
   }
 
   /* ---------- 瞬間英作文 ---------- */
-  // 1日の新しい文: 設定の数(既定5) + 遅れの取り戻し分(学習日×設定数より少ない時、1日あと5文まで)
-  function sentQuota() {
-    var per = +S.settings.sentNew || 5, log = L();
-    var done = Object.keys(S.sent).length - log.newS, want = per * C.studyDays(S.start, C.startOfDay(now()), off());
-    return per + Math.min(per, Math.max(0, want - done));
+  // 1日の新しい文と復習の数。単語と同じく、その日の最初に決め、時間に入る分だけを出す
+  function sentQ() {
+    var log = L(), per = +S.settings.sentNew || 5, sig = budget() + '/' + per;
+    if (log.qs && log.qs.sig === sig) return log.qs;
+    var sec = secPerCard(true), due = dueSents(endOfToday()).filter(function (c) { return c.state === 'review'; }).length + (log.sv || 0), T = C.BUDGET[budget()].s * 60;
+    var n = due * sec > T * 1.5 ? Math.ceil(per / 2) : per;   // 復習がたまっている日は、新しい文を半分にする
+    log.qs = { sig: sig, n: n, rev: Math.min(due, Math.max(8, Math.floor(T / sec))) }; return log.qs;
   }
+  function sentQuota() { return sentQ().n; }
   var lastG = 0;
   function sentCards() { return Object.keys(S.sent).map(function (k) { return S.sent[k]; }).filter(function (c) { return SMAP[c.id]; }); }
   function dueSents(t) {   // 学習中 → 間隔の短い文の順。同じ型が続かないように混ぜる(型を選ぶ所から練習になる)
@@ -653,7 +736,7 @@
   }
   function nextSentence(noEve) {
     var t = now(), log = L(), ph = C.phaseOf(Math.max(0, today()));
-    var due = dueSents(t), eve = noEve ? [] : eveningSents();
+    var room = sentQ().rev - (log.sv || 0), due = dueSents(t).filter(function (c) { return c.state !== 'review' || room > 0; }), eve = noEve ? [] : eveningSents();
     if (eve.length && !(due[0] && due[0].state !== 'review')) return { card: eve[0], kind: 'eve' };
     if (due.length) return { card: due[0], kind: 'due' };
     if (log.newS < sentQuota()) {
@@ -666,7 +749,8 @@
   }
   function sentLeft() {
     var g = C.phaseOf(Math.max(0, today())).grammar[1], rest = SENTS.filter(function (x) { return !S.sent[x.id] && x.g <= g; }).length;
-    return { due: dueSents(endOfToday()).length, fresh: Math.min(rest, Math.max(0, sentQuota() - L().newS)) };
+    var a = dueSents(endOfToday()), rv = a.filter(function (c) { return c.state === 'review'; }).length;
+    return { due: a.length - rv + Math.min(rv, Math.max(0, sentQ().rev - (L().sv || 0))), fresh: Math.min(rest, Math.max(0, sentQuota() - L().newS)) };
   }
   var timerH = null;
   views.flash = function (el) {
@@ -676,7 +760,7 @@
     if ((location.hash || '').indexOf('/types') > 0) return sentTypes(el);
     if (!item) {
       el.innerHTML = head + '<div class="card flash"><div class="mid">今日の瞬間英作文は終わりです</div><p class="muted">同じ文を、反射で言えるようになるまで何度も繰り返します。<br>明日また出題されます。</p><button id="more">あと5文練習する</button></div>';
-      $('#more').onclick = function () { log.newS = Math.max(0, log.newS - 5); save(); route(); };
+      $('#more').onclick = function () { sentQ().n = log.newS + 5; save(); route(); };
       if (log.newS + log.sRev > 0) setTimeout(function () { celebrate('flash', '瞬間英作文が完了しました！', '今日 ' + (log.newS + log.sRev) + '文') || celebrateAll(); }, 200);
       return;
     }
@@ -729,7 +813,7 @@
         if (!eve && c.state === 'review') { var q = log.sq || [0, 0, 0]; log.sq = [q[0] + 1, q[1] + (g > 1 ? 1 : 0), Math.round((q[2] + C.recallNow(c, tn)) * 1000) / 1000]; }
         log.sn = (log.sn || 0) + 1; log.ss = Math.round((log.ss || 0) + Math.min(60, (tn - t0) / 1000));
         S.sent[c.id] = nc;
-        if (item.kind === 'new') log.newS++; else if (!eve) log.sRev++;
+        if (item.kind === 'new') log.newS++; else if (!eve) { log.sRev++; if (c.state === 'review') log.sv = (log.sv || 0) + 1; }
         save(); route();
       };
     });
@@ -1137,18 +1221,18 @@
 
   /* ---------- 計画 ---------- */
   views.plan = function (el) {
-    var d = Math.max(0, today()), ph = C.phaseOf(d), q = quota(), est = C.estimateReviews(q.n), lv = vocabLevels(), tg = plan().target;
+    var d = Math.max(0, today()), ph = C.phaseOf(d), q = quota(), lv = vocabLevels(), tg = plan().target;
     var sdAll = C.studyDays(S.start, newEnd(), off()), sdTotal = C.studyDays(S.start, planEnd(), off()), wk = 7 - off().length;
-    var perDay = Math.ceil((tg - plan().known) / Math.max(1, sdAll));
     el.innerHTML =
       '<div class="card"><h2>半年の逆算</h2>' +
       '<table><tr><th>目標</th><td>半年（182日）で「日常の話題を、止まりながらでも自分の言葉で話し続けられる」= CEFR A2〜B1</td></tr>' +
-      '<tr><th>語彙</th><td>' + tg + '語（話し言葉の約95%に必要な 3,000語族を超え、日常会話・ドラマを無理なく追える水準）</td></tr>' +
+      '<tr><th>語彙</th><td>' + tg + '語（既に知っている' + plan().known + '語 + 収録の' + (tg - plan().known) + '語）。話し言葉の約95%に必要な2,000〜3,000語族の範囲です</td></tr>' +
       '<tr><th>学習日</th><td>週' + wk + '日 ・ 半年で' + sdTotal + '日（休み: ' + (off().length ? off().slice().sort().map(function (x) { return '日月火水木金土'[x]; }).join('・') : 'なし') + '）<br><span class="muted small">休みの日は、やらなくても連続記録は途切れず、復習の予定も学習日に寄せます。開けばいつもどおり進められます</span></td></tr>' +
-      '<tr><th>1日の新出</th><td><b>' + perDay + '語</b>（(' + tg + '語 − 既に知っている' + plan().known + '語) ÷ 新出を出す' + sdAll + '学習日。最後の2週間は新しい語を出さずに仕上げます）<br><span class="muted small">今日の値: ' + q.n + '語 — ' + esc(q.reason) + '</span></td></tr>' +
-      '<tr><th>1日の復習</th><td>約' + est.reviews + '枚（英→日・日→英の2方向） ・ 約' + est.minutes + '分</td></tr>' +
-      '<tr><th>1日の時間</th><td>約' + (est.minutes + 18) + '分（単語' + est.minutes + '・瞬間英作文10・素材 約8）' + (train() ? '。すべて電車の中でできます' : '+ 3か月目から英会話25分') + '</td></tr>' +
-      '<tr><th>半年の合計</th><td>約' + Math.round(sdTotal * (est.minutes + 18) / 60) + '時間（学校で習った英語の下地に上乗せする前提です）</td></tr></table>' +
+      '<tr><th>1日の新しい語</th><td><b>' + q.pace + '語</b><br><span class="muted small">今日は' + q.n + '語 — ' + esc(q.reason) + '</span></td></tr>' +
+      '<tr><th>1日の時間</th><td>約' + budget() + '分（単語' + C.BUDGET[budget()].w + '・瞬間英作文' + C.BUDGET[budget()].s + '・素材 約7）' + (train() ? '。すべて電車の中でできます' : '+ 3か月目から英会話25分') + '。復習が多い日は、時間に入る分だけを出します</td></tr>' +
+      '<tr><th>終わりの日</th><td>' + md(planEnd()) + '（新しい語は' + md(newEnd()) + 'まで。最後の2週間は仕上げ）</td></tr></table>' +
+      '<h3>1日の時間を選ぶ</h3>' + planChoice() +
+      '<p class="muted small">3学習日以上あいた時は、終わりの日を自動でその分ずらし、休む前の続きから始められます。</p>' +
       '<p class="muted small">日本語話者が英語で仕事ができる水準（B2）になるには、一般に1,000時間以上かかると言われています。この半年は、その入口（話すことへの抵抗がなくなり、日常会話が続けられる状態）を目標にしています。</p></div>' +
       '<div class="card"><h2>6か月のロードマップ</h2><table>' + C.PHASES.map(function (p, i) {
         return '<tr' + (i === ph.index ? ' style="background:var(--accent-soft)"' : '') + '><td><b>' + esc(p.name.split(': ')[0]) + '</b><br><span class="small">' + esc(p.name.split(': ')[1]) + '</span></td><td class="small">文法の型: 1〜' + p.grammar[1] + '<br>出す: ' + esc(p.out) + '<br>話す: ' + esc(p.speak) + '</td></tr>';
@@ -1168,7 +1252,7 @@
       '<div class="card"><h2>語彙の状況</h2>' + levelBar(lv) + '<h3>単語を追加（CSV）</h3><p class="muted small">1行に「英語,意味」の形で書いてください（タブ区切りでもかまいません）。NGSL(New General Service List)や、お手持ちの単語帳の範囲などを入れられます。追加した語は、収録語のあとに順番に出題されます。</p>' +
       '<textarea id="csv" placeholder="suggest,提案する\nconvenient,便利な" style="min-height:80px"></textarea><div class="row" style="margin-top:6px"><input type="file" id="csvf" accept=".csv,.tsv,.txt" class="grow"><button id="csvadd">追加</button></div></div>' +
       '<div class="card"><h2>設定</h2>' +
-      '<div class="row"><label class="grow">開始日<input type="date" id="start" value="' + dkey(S.start) + '"></label><label class="grow">目標語数<input type="number" id="target" value="' + tg + '" min="1000" max="10000" step="100"></label></div>' +
+      '<div class="row"><label class="grow">開始日<input type="date" id="start" value="' + dkey(S.start) + '"></label><label class="grow">目標語数（収録の語数まで）<input type="number" id="target" value="' + (+S.settings.target || 3500) + '" min="1000" max="10000" step="100"></label></div>' +
       '<div class="row" style="margin-top:8px"><label class="grow">新出の上限/日<input type="number" id="maxNew" value="' + S.settings.maxNew + '" min="5" max="80"></label><label class="grow">瞬間英作文 新しい文/日<input type="number" id="sentNew" value="' + S.settings.sentNew + '" min="1" max="30"></label></div>' +
       '<h3>読み上げ（発音）</h3><div class="row"><label class="grow">英語の声<select id="voiceSrc"><option value="claude">Claude の声（高品質・推奨）</option><option value="device">端末の声</option></select></label>' +
       '<label class="grow">Claude の声の種類<select id="cvoice"><option value="buttery">buttery（標準）</option><option value="airy">airy</option><option value="glassy">glassy</option><option value="rounded">rounded</option></select></label></div>' +
@@ -1187,8 +1271,9 @@
       '<div class="row" style="margin-top:12px"><button id="exp">記録を書き出す</button><label class="btn">記録を読み込む<input type="file" id="imp" accept=".json" class="hide"></label><button id="reset" class="ghost" style="color:var(--warn)">最初からやり直す</button></div>' +
       '<h3>スマホで使う</h3><p class="muted small">スマホのブラウザ（Safari / Chrome）で claude.ai にログインしてこのページを開けば、パソコンと同じ記録の続きから使えます。毎日開くなら、共有ボタン › 「ホーム画面に追加」でアプリのように開けます。マイク（音声入力）はスマホでは使えない場合があり、その時は入力か電車モード（口パク）で答えてください。</p>' +
       '<p class="muted small">保存先: <b id="sync">' + (CAP.home ? 'クラウド（claude.ai のあなたのアカウント。本人だけが読める）と、この端末' : 'この端末のブラウザ') + '</b>。念のための保存や機種変更の際は、「記録を書き出す」を使ってください。</p></div>';
+    bindPlan(el);
     function set(id, fn) { $('#' + id).onchange = function () { fn(this.value); save(); toast('保存しました'); }; }
-    set('start', function (v) { var t = new Date(v + 'T00:00:00').getTime(); if (t) S.start = t; route(); });
+    set('start', function (v) { var t = new Date(v + 'T00:00:00').getTime(); if (t) { S.start = t; S.rp = null; } route(); });
     set('target', function (v) { S.settings.target = Math.max(1000, +v || 3500); });
     set('maxNew', function (v) { S.settings.maxNew = Math.max(5, +v || 35); });
     set('sentNew', function (v) { S.settings.sentNew = Math.max(1, +v || 5); });
