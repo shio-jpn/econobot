@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
-"""アプリの通知(Web Push)。朝8:00の投稿と17:30の夕方の更新の後に、いちばん大事なニュースを1件だけ送る(2026-12-26)
+"""アプリの通知(Web Push)。朝8:00と夕方17:30ちょうどに、いちばん大事なニュースを1件だけ送る(2026-12-26)
+
+・時刻(2026-12-30 Shio「時間通りに自動で」): 通知だけの係(notify.yml → run_slot)が、更新とは別に動く。ニュースは7:26・17:16ごろに先に用意され、
+  この係が時刻まで待って送る。更新が間に合わない・つまずいた時も、WAIT_MIN 分だけ待って、分かる範囲の内容で必ず送る(fallback)。
+  この係が動かなかった時は、更新の実行(econobot.py の push_top)が BACKUP_MIN 分後から代わりに送る。二重には送らない(state/last_push.txt)
 
 ・宛先: GitHub Secrets の PUSH_KEY(2台目・3台目は PUSH_KEY_2・PUSH_KEY_3)。アプリの「通知」の画面が作る登録コードで、
   端末ごとの宛先と、送り主を証明する鍵が入っている。このリポジトリは公開なので、コードも宛先もログに出さない
 ・中身は端末の鍵で暗号化する(RFC 8291)。Apple・Google には読めない
 ・AIは使わない。選び方は pick() を見る
 ・通知の失敗で、投稿やデータの更新を止めない
-手動: python push.py --test (いまのデータで試しに送る。push.yml から動かす)
+手動: python push.py --slot morning|evening (notify.yml)
+      python push.py --test (いまのデータで試しに送る。push.yml から動かす)
 """
 import base64
 import hashlib
@@ -27,6 +32,10 @@ TOLD_PATH = "state/push_told.txt"   # 知らせた失敗。予備の起動のた
 NEWS_PATH, ANALYSIS_PATH = "learn/data/news.json", "learn/data/analysis.json"
 FRESH_H = 3            # これより古いデータは「今回の投稿」とみなさない
 TTL = 12 * 3600        # 端末が電源オフの時に、Apple・Google が預かる時間。次の投稿までに届かない分は捨てる
+DUE = {"morning": (8, 0), "evening": (17, 30)}      # 送る時刻(JST)
+UNTIL = {"morning": (12, 0), "evening": (23, 30)}   # 動き出しが遅れた時も、この時刻までなら送る
+WAIT_MIN = 4           # 時刻になってもニュースが無い時に待つ長さ。過ぎたら fallback を送る
+BACKUP_MIN = 7         # 更新の実行が代わりに送るのは、この分数を過ぎてから
 SUBJECT = "mailto:push@example.com"   # 規格で要る連絡先。個人の情報は入れない
 TITLE_FITS = 8         # 閉じた通知の題名に収まる字数(実機の画面で確かめた)
 
@@ -127,13 +136,13 @@ def send(t, msg, opener=urllib.request.urlopen, sleep=time.sleep):
 
 
 # ---------- 何を送るか ----------
-def _fresh(ts, now):
+def _fresh(ts, now, hours=FRESH_H):
     try:
         t = datetime.fromisoformat(ts)
     except (TypeError, ValueError):
         return False
     t = t if t.tzinfo else t.replace(tzinfo=JST)
-    return timedelta(minutes=-10) <= now - t <= timedelta(hours=FRESH_H)
+    return timedelta(minutes=-10) <= now - t <= timedelta(hours=hours)
 
 
 def _cut(s, n):
@@ -147,12 +156,15 @@ def _cut(s, n):
     return out or (s if len(s) <= n else s[:n - 1] + "…")
 
 
-def _moves(an, slot):
-    """「日経平均 -0.61%(12/25)」。夕方は日本だけ、朝は米国が先"""
+def _moves(an, slot, news=None):
+    """「日経平均 -0.61%(12/25)」。夕方は日本だけ、朝は米国が先。朝8:00は分析がまだ前の日の夕方のものなので、米国はニュースの数値を使う"""
     out, asof = [], an.get("asof") or {}
     md = lambda d: f"{int(d[5:7])}/{int(d[8:10])}"
     lv = (((an.get("strategy") or {}).get("us") or {}).get("levels")) or {}
-    if slot == "morning" and lv.get("close") and lv.get("prev") and asof.get("us"):
+    td = (((news or {}).get("market")) or {}).get("today") or {}
+    if slot == "morning" and re.fullmatch(r"[−+-]?\d+(?:\.\d+)?%", td.get("sp_text") or "") and td.get("trade_date"):
+        out.append(f"S&P 500 {td['sp_text'].replace('−', '-')}({md(td['trade_date'])})")
+    elif slot == "morning" and lv.get("close") and lv.get("prev") and asof.get("us"):
         out.append(f"S&P 500 {(lv['close'] / lv['prev'] - 1) * 100:+.2f}%({md(asof['us'])})")
     n = (an.get("features") or {}).get("^N225") or {}
     if n.get("c1") is not None and n.get("date") and not n.get("stale"):
@@ -174,8 +186,43 @@ def pick(news, an, slot, now):
     if not x or not x.get("title"):
         return None
     src = f"出典: {x['source']}" + ("(見出しを翻訳)" if x.get("translated") else "") if x.get("source") else ""
-    moves = _moves(an, slot) if _fresh(an.get("updated"), now) else ""
+    moves = _moves(an, slot, news) if _fresh(an.get("updated"), now, 16 if slot == "morning" else FRESH_H) else ""   # 朝の日経平均は前の夕方の分析の値(日付つき)
     return {"title": x["title"], "body": "\n".join(t for t in (moves, src) if t), "url": "#news"}
+
+
+def live_moves(slot):
+    """株価を直接取る。[(名前, 騰落率, 日付)]。取れないものは飛ばす"""
+    import econobot as eb
+    out = []
+    for name, sym in ([("S&P 500", "^GSPC")] if slot == "morning" else []) + [("日経平均", "^N225")]:
+        for i, host in enumerate(("query1", "query2", "query1")):   # 混雑(HTTP 429)の時は、間を置いて別の窓口で取り直す
+            try:
+                rows = eb._parse_yahoo(eb._yahoo_chart(sym, "1mo", "1d", host=host), None)
+                out.append((name, (rows[-1][1] / rows[-2][1] - 1) * 100, str(rows[-1][0])))
+                break
+            except Exception as e:
+                print(f"  [WARN] {name} を取れない({type(e).__name__})")
+                if i < 2:
+                    time.sleep(5)
+    return out
+
+
+def fallback(news, slot, now, live=live_moves):
+    """トップニュースが決まらなかった時に送る内容。夕方は東京の大引けの記事、次に株価そのもの。どれも無ければ、遅れていることを伝える"""
+    import news_rank
+    news = news or {}
+    if slot == "evening" and _fresh(news.get("updated"), now):
+        arts = [a for a in (news.get("articles") or {}).get("econ") or [] if a.get("time") and a.get("title")]
+        n = news_rank.tokyo_close([{"title": a["title"], "publishedAt": f"{a['time']}:00+09:00"} for a in arts])
+        if n:
+            return {"title": arts[n - 1]["title"], "body": f"出典: {arts[n - 1].get('source') or ''}", "url": "#news"}
+    late = "ニュースの更新が遅れています。もう少し後にアプリを開いてください"
+    mv = []
+    try:
+        mv = [f"{n} {c:+.2f}%({int(d[5:7])}/{int(d[8:10])})" for n, c, d in live(slot)]
+    except Exception as e:
+        print(f"  [WARN] 株価を取れない({type(e).__name__})")
+    return {"title": "・".join(mv) or "ニュースの更新が遅れています", "body": late if mv else "もう少し後にアプリを開いてください", "url": "#home"}
 
 
 # ---------- 送る流れ ----------
@@ -204,7 +251,7 @@ def _mark_of(x):
     return hashlib.sha256(x.encode("utf-8")).hexdigest()[:16]
 
 
-def notify(slot, get, put=None, alert=None, now=None, force=False, test=False, env=None, sender=send, wait=wait_public):
+def notify(slot, get, put=None, alert=None, now=None, force=False, test=False, env=None, sender=send, wait=wait_public, last=None):
     """通知を送る。戻り値: 届け先の数。失敗しても例外を出さない"""
     now = now or datetime.now(JST)
     alert = alert or (lambda stage, error: print(f"  [WARN] {stage}: {error}"))
@@ -255,7 +302,11 @@ def notify(slot, get, put=None, alert=None, now=None, force=False, test=False, e
             at = at if at.tzinfo else at.replace(tzinfo=JST)
             m = pick(news, an, "morning" if at.hour < 15 else "evening", at)
         if not m and test:
-            m = {"title": "通知の試験です", "body": "朝8:00と夕方17:30の更新の後に、いちばん大事なニュースを1件お届けします。", "url": "#home"}
+            m = {"title": "通知の試験です", "body": "朝8:00と夕方17:30に、いちばん大事なニュースを1件お届けします。", "url": "#home"}
+        if not m and last:
+            m = last(news, slot, now)
+            print("🔔 トップニュースが間に合わないため、分かる範囲の内容で送る")
+            alert(stage="アプリの通知", error="ニュースの更新が間に合わず、予備の内容で送りました")
         if not m:
             alert(stage="アプリの通知", error="今回の投稿の新しいニュースが見つからないため、通知を送りませんでした")
             return 0
@@ -277,7 +328,7 @@ def notify(slot, get, put=None, alert=None, now=None, force=False, test=False, e
             except Exception as e:
                 alert(stage="アプリの通知", error=f"{name} に送れませんでした: {type(e).__name__} {e}")
         if n and put and not test:
-            put(STATE_PATH, f"{mark} {now:%H:%M} JST {n}台\n".encode("utf-8"), f"econobot: {mark} の通知を記録")
+            _put_retry(put, STATE_PATH, f"{mark} {now:%H:%M} JST {n}台\n".encode("utf-8"), f"econobot: {mark} の通知を記録")
         return n
     except Exception as e:
         try:
@@ -294,11 +345,77 @@ def notify(slot, get, put=None, alert=None, now=None, force=False, test=False, e
                 print(f"  [WARN] 知らせた記録を書けない({type(e).__name__})")
 
 
+def _put_retry(put, path, body, note, tries=4):
+    """記録を書く。ほかの書き込みと重なった時(HTTP 409)は間を置いてやり直す。書けなくても、送ったことを失敗にしない"""
+    for i in range(tries):
+        try:
+            return put(path, body, note)
+        except Exception as e:
+            print(f"  [WARN] 通知の記録を書けない({i + 1}回目 {type(e).__name__})")
+            if i < tries - 1:
+                time.sleep(5 * (i + 1))
+
+
+def slot_of(now):
+    return "morning" if now.hour < 12 else "evening"
+
+
+def due_at(slot, now):
+    return now.replace(hour=DUE[slot][0], minute=DUE[slot][1], second=0, microsecond=0)
+
+
+def run_slot(slot, get, put, alert, clock=lambda: datetime.now(JST), sleep=time.sleep, wait=wait_public, last=fallback, record_delay=20, **kw):
+    """通知だけの係。時刻ちょうどに送る。ニュースが無ければ WAIT_MIN 分まで待ち、それでも無ければ予備の内容で送る"""
+    now = clock()
+    due, end = due_at(slot, now), now.replace(hour=UNTIL[slot][0], minute=UNTIL[slot][1], second=0, microsecond=0)
+    if now > end:
+        print(f"🔔 {now:%H:%M} は {slot} の締め切りを過ぎているため、送らない")
+        return 0
+    print(f"🔔 通知の係: {slot} {due:%H:%M} に送る(いま {now:%H:%M:%S})")
+    while clock() < due - timedelta(minutes=6):   # 用意ができる時刻まで待つ
+        sleep(min(60, max(1, (due - timedelta(minutes=6) - clock()).total_seconds())))
+    seen = None
+    while True:
+        now = clock()
+        try:
+            news = _json(get, NEWS_PATH)
+            m = pick(news, _json(get, ANALYSIS_PATH), slot, now)
+        except Exception as e:
+            print(f"  [WARN] ニュースを読めない({type(e).__name__})")
+            m = None
+        if m:
+            if seen != news.get("updated"):   # 押した時に古い画面が出ないよう、公開ページに出ているかを先に確かめる
+                seen = news.get("updated")
+                wait(os.environ.get("GITHUB_REPOSITORY", ""), NEWS_PATH, seen, limit=min(180, max(30, int((due - clock()).total_seconds()))))
+            left = (due - clock()).total_seconds()
+            if left <= 0:
+                break
+            sleep(min(left, 60))
+            if clock() >= due:
+                break
+        elif now >= due + timedelta(minutes=WAIT_MIN):
+            break
+        else:
+            sleep(15)
+
+    def later(*a):   # 8:00 は更新の実行も書き込むので、記録は少し後にずらす(同時に書くと片方が失敗する)
+        sleep(record_delay)
+        return put(*a)
+    return notify(slot, get, later, alert, now=clock(), wait=lambda *a, **k: True, last=last, **kw)
+
+
 def _old_marks(get):
     return (get(TOLD_PATH)[1] or b"").decode("utf-8", "replace").split()
 
 
 def main():
+    if "--slot" in sys.argv:
+        import econobot as eb
+        slot = sys.argv[sys.argv.index("--slot") + 1:][:1]
+        slot = slot[0] if slot and slot[0] in DUE else slot_of(datetime.now(JST))
+        run_slot(slot, eb._gh_get_file, eb._gh_put_file, eb.notify_failure)
+        return
+
     def get(path):
         with open(path, "rb") as f:
             return None, f.read()

@@ -2195,7 +2195,7 @@
     return '<p class="notice"><a href="#notify">' + (lost ? '通知の登録が切れています。登録し直す ›' : '朝と夕方のトップニュースを通知で受け取る ›') + '</a></p>';
   }
   function viewNotify() {
-    var v = pushEnv(), s = pushStore(), h = '<div class="page-head"><h1>通知</h1><p class="lead">朝8:00と夕方17:30の更新の後に、いちばん大事なニュースを1件お届けします</p></div>';
+    var v = pushEnv(), s = pushStore(), h = '<div class="page-head"><h1>通知</h1><p class="lead">朝8:00と夕方17:30に、いちばん大事なニュースを1件お届けします</p></div>';
     var sec = function (t, b) { return '<section><h2>' + ico('bell') + t + '</h2>' + b + '</section>'; };
     if (PUSH.msg) h += '<p class="notice">' + esc(PUSH.msg) + '</p>';
     if (v.ios && !v.app) return h + sec('ホーム画面のアプリで開いてください', '<p>iPhone・iPad では、ホーム画面に追加したアプリだけが通知を受け取れます。</p><ol><li>Safari の共有ボタンを押す</li><li>「ホーム画面に追加」を選ぶ</li><li>ホーム画面の「stocks」を開き、メニューの「通知」へ</li></ol>');
@@ -2208,7 +2208,7 @@
         '<li>GitHub の登録画面を開く<div class="actions"><a class="btn ghost" href="' + esc(url) + '" target="_blank" rel="noopener">GitHub を開く</a></div></li>' +
         '<li>' + (s.again ? '一覧の <b>PUSH_KEY</b> の鉛筆を押し(無ければ「New repository secret」で Name に PUSH_KEY)、' : 'Name に <b>PUSH_KEY</b>、') + 'Secret にコードを貼り、緑のボタンを押す</li></ol>' +
         '<p class="sub">コードは、この端末に通知を送るための鍵です。GitHub のこの欄以外(チャットやメモ)には貼らないでください。2台目の端末は Name を PUSH_KEY_2、3台目は PUSH_KEY_3 にします。</p>') +
-        sec('届くか確かめる', '<p>貼り付けた後の、次の更新(8:00か17:30)で届きます。届くと、この画面が「届いています」に変わります。</p>' + (v.android ? '<p class="sub">届くのが遅い時は、端末の「設定」→「アプリ」→「Chrome」→「バッテリー」を「制限なし」にしてください。</p>' : '') + pushBtns());
+        sec('届くか確かめる', '<p>貼り付けた後の、次の8:00か17:30に届きます。届くと、この画面が「届いています」に変わります。</p>' + (v.android ? '<p class="sub">届くのが遅い時は、端末の「設定」→「アプリ」→「Chrome」→「バッテリー」を「制限なし」にしてください。</p>' : '') + pushBtns());
     }
     if (PUSH.sub && s.on && !PUSH.dead) return h + sec(s.last ? '届いています' : '登録済みです', (s.last ? '<p>最後の通知: <b>' + esc(s.last.title) + '</b></p><p class="sub">' + esc(new Date(s.last.got).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })) + ' に受信</p>' : '') + pushBtns()) + pushLogView();
     return h + sec(s.on ? '登録し直してください' : '通知を受け取る', '<p>' + (s.on ? '通知の登録が切れました。下のボタンを押し、出てきたコードを GitHub に貼ると、また届きます。' : 'ボタンを押すと、端末が通知の許可を聞きます。') + '</p><div class="actions"><button type="button" class="btn" data-push="start"' + (PUSH.busy ? ' disabled' : '') + '>' + (s.on ? '登録し直す' : '通知を許可する') + '</button></div>') + pushLogView();

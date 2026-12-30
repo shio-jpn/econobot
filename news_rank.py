@@ -600,6 +600,7 @@ def tokyo_close(arts):
     new = max(t for _, _, t in ts)
     hit = [(i, a) for i, a, t in ts if new - t <= timedelta(hours=4) and t.astimezone(_JST).hour in (15, 16, 17, 18)
            and re.search(r"大引け|日経平均.{0,20}(?:続伸|続落|反発|反落|上昇|下落|高値|安値|割れ)", str(a.get("title") or "")) and not re.search(r"寄り|前引け|後場|\d時", str(a.get("title") or ""))]
+    hit = [x for x in hit if "日経平均" in x[1]["title"]]   # JPX日経400・グロースなど、ほかの指数の大引けは選ばない(2026-12-30)
     return min(hit, key=lambda x: "大引け" not in x[1]["title"])[0] if hit else None
 
 

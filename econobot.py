@@ -3168,11 +3168,12 @@ FETCH_AFTER = (7, 25)        # scheduleの起動はこの時刻(JST)まで待っ
 SCHEDULE_EARLIEST = (2, 15)  # これより前に始まったscheduleの起動は何もせず終える(理由はmainに書いた)
 EARLY_LIMIT_HOUR = 7         # 手動実行だけ:これより前の起動は8:00を待たずに投稿する(今までどおり)
 STATE_PATH = "state/last_posted.txt"
-# 夕方の更新(学習アプリのデータだけ。公開・投稿はしない)。17:30は、日本の引け(15:30)の後で業種ETFの日足もそろいやすく、
+# 夕方の更新(学習アプリのデータだけ。公開・投稿はしない)。17:15は、日本の引け(15:30)の後で業種ETFの日足もそろいやすく、
 # CBOEの確定値(前の米国の取引日)も出ていて、Geminiの1日の枠の切り替わり(太平洋時間0時 = JST 17:00、夏は16:00)の後。
 # そのため枠は季節によらず「夕方 + 翌朝」の2回で1日分になる
-EVENING_AT = (17, 30)
-EVENING_EARLIEST = (11, 50)  # これより前に始まった夕方の起動は何もせず終える(17:30までの待ち+作り直し約15分が6時間の上限に収まるように)
+# 2026-12-30: 通知を17:30ちょうどに送るため、作り始めを17:30から17:15に早めた(ふだんは約2分、混雑時の取り直しでも約10分で終わる)
+EVENING_AT = (17, 15)
+EVENING_EARLIEST = (11, 50)  # これより前に始まった夕方の起動は何もせず終える(17:15までの待ち+作り直し約15分が6時間の上限に収まるように)
 EVENING_STATE = "state/last_learn.txt"
 MORNING_CRONS = ["17 2", "47 2", "17 3", "47 3", "17 4", "47 4", "17 5", "47 5", "17 6", "47 6", "17 7"]
 BACKUP_CRON = "10 8"
@@ -4049,9 +4050,12 @@ def evening_update():
 
 
 def push_top(slot, force=False):
-    """アプリの通知: いちばん大事なニュースを1件送る。失敗しても何も止めない(push.py)"""
+    """アプリの通知の予備。ふだんは通知だけの係(notify.yml)が8:00・17:30ちょうどに送る。その係が送れなかった時だけ、ここで送る(送信済みなら何もしない)"""
     try:
         import push
+        if not force and _now_jst() < push.due_at(slot, _now_jst()) + timedelta(minutes=push.BACKUP_MIN):
+            print("🔔 通知は、通知の係(notify.yml)が時刻ちょうどに送る")
+            return
         push.notify(slot, _gh_get_file, _gh_put_file, notify_failure, now=_now_jst(), force=force)
     except Exception as e:
         print(f"  [WARN] 通知に失敗: {type(e).__name__}: {e}")
@@ -4119,6 +4123,10 @@ def main():
         if out["html"]:
             out["html"] = out["html"].replace("<body>", f"<body>\n<!-- 起動: {trigger} JST {started:%Y-%m-%d %H:%M} -->", 1)
 
+        # 2026-12-30: アプリのニュースは待つ前に書き出す(8:00ちょうどの通知を押した時に、もう新しい画面が出るように)
+        print("📰 学習アプリのニュースを書き出し中...")
+        publish_news_json(out)
+
         print(f"⏳ 公開・投稿の時刻(JST {POST_HOUR}:00)を待つ...")
         wait_for_post_time()
         if not force:
@@ -4158,8 +4166,6 @@ def main():
             print(f"  [WARN] 投稿済みの記録を書けない({type(e).__name__}: {e})")
             warnings.append(f"投稿は済みましたが、投稿済みの記録を書けませんでした({type(e).__name__})。予備の起動で二重に投稿される場合があります")
 
-        print("📰 学習アプリのニュースを書き出し中...")
-        publish_news_json(out)
         print("📈 学習アプリ用の市場データを更新中...")
         learn_data = None
         try:
