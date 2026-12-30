@@ -259,7 +259,8 @@ def ground(econ, earts, major, marts, ask, numbers=None):
         if ld:
             econ["headline"] = ld["title"]
             if not any(ld["n"] in _srcs(k, earts) for k in econ["key_points"]):   # トップの出来事は、要点にも必ず入れる
-                econ["key_points"].insert(0, {"text": ld["title"], "detail": None, "why": None, "sources": [ld["n"]], "from": ld["n"], "ja": ld["translated"]})
+                import news_rank
+                econ["key_points"].insert(0, {"category": "株式" if ld["n"] == news_rank.tokyo_close(earts) else "その他", "text": ld["title"], "detail": None, "why": None, "sources": [ld["n"]], "from": ld["n"], "ja": ld["translated"]})
     if major.get("ok"):
         major["items"] = keep(major.get("items"))
     print(f"  報道との照合: 原文 {len(units)}行のうち {sum(len(v) for v in good.values())}行が一致・訳 {len(ja)}件・外した話題 {len(gone)}件")
