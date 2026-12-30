@@ -60,15 +60,14 @@ test('完全習得は両方向で21日以上', function () {
   assert.strictEqual(C.wordLevel(r, p), 2); p.ivl = 21; assert.strictEqual(C.wordLevel(r, p), 3);
   assert.strictEqual(C.wordLevel(null, null), 0); assert.strictEqual(C.wordLevel({ state: 'learning' }), 1);
 });
-test('逆算: (4000語 − 既知1500語) / 168日 ≒ 15語、遅れは上乗せ、復習の渋滞で減らす', function () {
-  assert.strictEqual(C.newPerDay({ day: 0, introduced: 0 }).n, 15);
-  assert.strictEqual(C.newPerDay({ day: 0, introduced: 0, plan: { target: 3000, known: 0 } }).n, 18);
-  assert.strictEqual(C.newPerDay({ day: 100, introduced: 1000 }).n, 23);
-  assert.strictEqual(C.newPerDay({ day: 100, introduced: 0 }).n, 35);
-  assert(C.newPerDay({ day: 0, introduced: 0, dueCount: 400 }).n < 10);
-  assert.strictEqual(C.newPerDay({ day: 0, introduced: 0, dueCount: 150 }).n, 15);   // ふつうの量の復習では新出を減らさない
-  assert.strictEqual(C.newPerDay({ day: 170, introduced: 100 }).n, 0);
-  assert.strictEqual(C.newPerDay({ day: 10, introduced: 2500 }).n, 0);
+test('1日の量: 残りの語を予備日つきで割り、決めた時間に必ず収める', function () {
+  assert.strictEqual(C.paceWords(986, 120), 11); assert.strictEqual(C.paceWords(0, 50), 0); assert(C.paceWords(100, 0) >= 100);
+  var a = C.dayQuota({ minutes: 18, sec: 7, due: 80, pace: 9 }); assert.deepStrictEqual(a, { n: 9, rev: 80 });       // ふつうの日はすべて出す
+  var b = C.dayQuota({ minutes: 18, sec: 7, due: 400, pace: 9 }); assert.strictEqual(b.n, 3); assert(b.rev < 400);   // 休み明けは絞る
+  [0, 50, 120, 150, 300, 900].forEach(function (d) { [3, 6, 8, 15].forEach(function (sec) { [11, 18, 30].forEach(function (m) {
+    var q = C.dayQuota({ minutes: m, sec: sec, due: d, pace: 10 }); assert(q.n * 30 + q.rev * sec <= m * 60 + 1, [d, sec, m, q.n, q.rev]); assert(q.n >= 3 && q.n <= 10);
+  }); }); });
+  assert(C.sustainable(C.BUDGET[45].w, 7) > C.sustainable(C.BUDGET[30].w, 7) && C.sustainable(C.BUDGET[30].w, 7) >= 10);
 });
 test('段階', function () { assert.strictEqual(C.phaseOf(0).index, 0); assert.strictEqual(C.phaseOf(60).index, 2); assert.strictEqual(C.phaseOf(181).index, 5); assert(C.phaseOf(200).done); });
 test('文の採点: 短縮形・句読点・大文字を無視', function () {
@@ -87,7 +86,6 @@ test('週5日: 学習日だけで数え、復習の予定日を休みからず�
   var off = [0, 6], mon = new Date(2026, 11, 14).getTime();   // 2026-12-14 は月曜
   assert.strictEqual(C.studyDays(mon, mon + 7 * D, off), 5);
   assert.strictEqual(C.studyDays(mon, mon + 14 * D, []), 14);
-  assert.strictEqual(C.newPerDay({ day: 0, introduced: 0, remainDays: 120 }).n, 21);
   var fri = mon + 4 * D + 9 * 3600000;
   var a = C.adjustDue({ state: 'review', ivl: 1, due: fri + D, last: fri }, off);       // 土曜 → 月曜
   assert.strictEqual(new Date(a.due).getDay(), 1);
@@ -114,15 +112,6 @@ test('単語の答え合わせ: 原形・例文の形・規則変化を、単語
 test('自動判定は前回の評価を基準に: 正解はそのまま/上げる、惜しいは1つ下げる、まったく違うはもう一度', function () {
   assert.strictEqual(C.carryGrade(3, 4), 4); assert.strictEqual(C.carryGrade(3, 2), 3); assert.strictEqual(C.carryGrade(4, 3), 4); assert.strictEqual(C.carryGrade(3), 3);
   assert.strictEqual(C.carryGrade(2, 4), 3); assert.strictEqual(C.carryGrade(2, 1), 1); assert.strictEqual(C.carryGrade(1, 4), 1);
-});
-test('遅れの取り戻し: 予定より遅れた分を約5学習日(1週間)で取り戻す', function () {
-  var o = { plan: { target: 3500, known: 1500 }, totalDays: 120, day: 20 };
-  var a = C.newPerDay(Object.assign({ introduced: 170, doneDays: 10, remainDays: 110 }, o));   // 予定 167語 → 遅れなし
-  assert.strictEqual(a.behind, 0); assert.strictEqual(a.n, 17);
-  var b = C.newPerDay(Object.assign({ introduced: 87, doneDays: 10, remainDays: 110 }, o));    // 80語遅れ → 17 + 16 = 33
-  assert.strictEqual(b.behind, 80); assert.strictEqual(b.n, 33);
-  var c = C.newPerDay(Object.assign({ introduced: 0, doneDays: 30, remainDays: 90 }, o));      // 大きく遅れても上限 35語
-  assert.strictEqual(c.n, 35);
 });
 test('忘却曲線: 安定度の日数で90%、時間とともに下がり、思い出すたびにゆるやかになる', function () {
   assert(Math.abs(C.retr(10, 10) - 0.9) < 1e-6); assert(C.retr(1, 5) > C.retr(3, 5)); assert(C.retr(3, 10) > C.retr(3, 5));

@@ -174,41 +174,24 @@
     return 2;
   }
 
-  /* ---------- 3. 半年からの逆算 ----------
-     目標語数(既定 3,000語 = 話し言葉の約95%をカバー)を、最後の2週間(仕上げ・新出なし)を除いた日数で割る。
-     遅れた日は残りの日に自動で上乗せ、ただし1日の上限(既定35語)と復習の渋滞(期限切れが多い日は新出を減らす)で抑える。 */
-  var PLAN = { days: 182, finalDays: 14, target: 4000, known: 1500, maxNew: 35, minNew: 5, reviewCap: 250 };
+  /* ---------- 3. 完遂できる計画 ----------
+     1日の時間を先に決め、その中で必ず終わる量だけを出す。
+     ・新しい語の数 = 残りの語 ÷ 残りの学習日。2割は予備日にするので、週に1日ほど休んでも間に合う
+     ・その日の復習が多い時は、新しい語を減らし、復習も時間に入る枚数までにする(残りは翌日以降へ自動で回る) */
+  var PLAN = { days: 182, finalDays: 14 };
+  var BUDGET = { 20: { w: 11, s: 3, sn: 3 }, 30: { w: 22, s: 4, sn: 5 }, 45: { w: 30, s: 8, sn: 7 } };   // 1日の分数 → 単語・瞬間英作文の分数、新しい文の数(残りは素材 約6〜7分)
+  var NEW_SEC = 30, AGAIN = 1.25, LOAD = 9.5;   // 新しい語1つに、その日のうちにかかる秒数 / 忘れた語の出し直しで増える分 / 新しい語1つあたりの、1日の復習の枚数(模擬計算の実測)
+  function paceWords(words, days) { return words <= 0 ? 0 : Math.ceil(words / Math.max(1, days * 0.8)); }
+  function sustainable(minutes, sec) { return Math.max(3, Math.floor(minutes * 60 / (NEW_SEC + LOAD * AGAIN * sec))); }   // その時間で、ずっと続けられる新しい語の数
+  function dayQuota(o) {               // o: minutes, sec(1枚の秒数), due(今日の復習の枚数), pace(新しい語の予定)
+    var T = o.minutes * 60, n = o.pace, sec = o.sec * AGAIN;
+    // 復習が多い日は新しい語を減らすが、ふだんは予定の8割までにする(間隔の長い復習を数枚、翌日に回すほうが損が小さい)。大きくたまっている休み明けだけ3語まで絞る
+    var low = Math.min(o.pace, o.due * sec > T * 1.7 ? 3 : Math.ceil(o.pace * 0.8));
+    if (o.due * sec + n * NEW_SEC > T) n = Math.min(o.pace, Math.max(low, Math.floor((T - o.due * sec) / NEW_SEC)));
+    return { n: n, rev: Math.min(o.due, Math.max(10, Math.floor((T - n * NEW_SEC) / sec))) };
+  }
   function dayIndex(startMs, now) { return Math.floor((startOfDay(now) - startOfDay(startMs)) / DAY); }
   function startOfDay(ms) { var d = new Date(ms); d.setHours(0, 0, 0, 0); return d.getTime(); }
-  function newPerDay(opts) {
-    var p = Object.assign({}, PLAN, opts.plan || {});
-    var day = opts.day, introduced = opts.introduced, dueCount = opts.dueCount || 0;
-    var newDays = p.days - p.finalDays;
-    var remainDays = Math.max(1, opts.remainDays != null ? opts.remainDays : newDays - day);   // remainDays: 休みの曜日を除いた、残りの学習日
-    var remainWords = Math.max(0, p.target - p.known - introduced);   // 中学英語と当たり前の語(約1,500語)は最初から知っている数に入れる
-    if (day >= newDays) return { n: 0, base: 0, behind: 0, reason: '仕上げの期間のため、新しい語は出しません。復習とアウトプットに集中しましょう' };
-    var base = Math.ceil(remainWords / remainDays), n = base, behind = 0, reason = '残り' + remainWords + '語 ÷ 残り' + remainDays + (opts.remainDays != null ? '学習日' : '日');
-    /* 遅れの取り戻し: 予定のペース(全体 ÷ 新出を出す学習日)で今日までに出ているはずの語数と比べ、
-       足りない分は残りの全日数に薄く広げるのではなく、約1週間(CATCH 学習日)で取り戻す */
-    if (opts.totalDays && opts.doneDays != null) {
-      var pace = (p.target - p.known) / opts.totalDays;
-      behind = Math.max(0, Math.round(pace * opts.doneDays) - introduced);
-      if (behind > 0) {
-        n = Math.max(base, Math.ceil(pace + behind / Math.min(CATCH, remainDays)));
-        reason = '予定のペース ' + Math.ceil(pace) + '語 + 遅れ' + behind + '語を約' + Math.min(CATCH, remainDays) + '学習日で取り戻す分';
-      }
-    }
-    n = Math.max(p.minNew, Math.min(p.maxNew, n));
-    /* 復習の渋滞: ふだんの復習(新出×8枚)の2倍を超えたら新出を控える。以前は150枚で減らしていたが、
-       これは1日17語のふつうの量とほぼ同じで、毎日のように新出が減って遅れの原因になっていた */
-    var normal = Math.max(80, Math.ceil(pace0(p, opts)) * 8);
-    if (dueCount > normal * 3) { n = Math.max(p.minNew, Math.round(n * 0.4)); reason += '（復習が' + dueCount + '枚たまっているため、まず復習を優先します）'; }
-    else if (dueCount > normal * 2) { n = Math.round(n * 0.7); reason += '（復習が多めのため、新しい語を少し控えています）'; }
-    if (remainWords === 0) { n = 0; reason = '目標の語数に到達しました。復習で「完全習得」を増やしましょう'; }
-    return { n: n, base: base, behind: behind, reason: reason };
-  }
-  var CATCH = 5;   // 1週間 = 5学習日
-  function pace0(p, opts) { return opts.totalDays ? (p.target - p.known) / opts.totalDays : (p.target - p.known) / (p.days - p.finalDays); }
   /* ---------- 休みの曜日(週5日など) ----------
      off: 休みの曜日の配列(0=日 … 6=土)。学習日だけで逆算し、復習の予定日が休みに当たる時は学習日へずらす */
   function isOff(ms, off) { return !!off && off.indexOf(new Date(ms).getDay()) >= 0; }
@@ -265,9 +248,6 @@
   function passageNext(prev, weak, total, now) {
     var st = !prev ? (weak ? 0 : 2) : !weak ? prev.st + 2 : weak > total / 2 ? prev.st : prev.st + 1;
     return st >= PGAPS.length ? { st: st, due: 0 } : { st: st, due: now + PGAPS[st] * DAY };
-  }
-  function estimateReviews(nNew) {     // 定常状態の目安: 1日の復習 ≒ 新出 × 8(2方向で) 。1枚 6〜8秒
-    var reviews = nNew * 8; return { reviews: reviews, minutes: Math.round((reviews * 7 + nNew * 20) / 60) };
   }
   // 6か月の段階。週で切る
   var PHASES = [
@@ -354,7 +334,7 @@
   var api = { DAY: DAY, STEPS: STEPS, MASTER_DAYS: MASTER_DAYS, PLAN: PLAN, PHASES: PHASES,
     parseWords: parseWords, parseCsv: parseCsv, judgeWord: judgeWord, carryGrade: carryGrade, parseSentences: parseSentences, parseExamples: parseExamples, exParts: exParts, exPlain: exPlain, exAnswer: exAnswer,
     newCard: newCard, review: review, missFactor: missFactor, retr: retr, recallNow: recallNow, personalFactor: personalFactor, MAX_IVL: MAX_IVL, markKnown: markKnown, preview: preview, fmtIvl: fmtIvl, wordLevel: wordLevel,
-    dayIndex: dayIndex, startOfDay: startOfDay, isOff: isOff, studyDays: studyDays, adjustDue: adjustDue, spreadDue: spreadDue, creditRecognition: creditRecognition, patternReady: patternReady, passageNext: passageNext, firstGrade: firstGrade, pickSentence: pickSentence, newPerDay: newPerDay, estimateReviews: estimateReviews, phaseOf: phaseOf,
+    dayIndex: dayIndex, startOfDay: startOfDay, isOff: isOff, studyDays: studyDays, adjustDue: adjustDue, spreadDue: spreadDue, creditRecognition: creditRecognition, patternReady: patternReady, passageNext: passageNext, firstGrade: firstGrade, pickSentence: pickSentence, paceWords: paceWords, sustainable: sustainable, dayQuota: dayQuota, BUDGET: BUDGET, phaseOf: phaseOf,
     tokens: tokens, diffWords: diffWords, bestMatch: bestMatch, gradeFromScore: gradeFromScore };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Core = api;
 })(this);
